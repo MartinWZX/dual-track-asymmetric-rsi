@@ -76,6 +76,40 @@
 - `SystemConfig.eval_manifest_anchor_sha256: str | None = None` (when non-None, validated as 64-char lowercase hex).
 - `runtime_profile: Literal["ci_mock", "live_gpu"] = "ci_mock"`; global `min_trials >= 2`, `max_consecutive_rollbacks >= 1`, `cooldown_cycles >= 1`, `slope_epsilon > 0`, `0.0 < min_valid_rate_floor <= 1.0`; `live_gpu` cross-field check requires `min_trials >= 5` AND (`len(eval_seeds) >= 2` or `fixed_val_subset is True`).
 
+### `MS1` Frozen L0 Contracts (`src/contracts/`)
+
+- **`src/contracts/redactor.py`**:
+  - `REDACTED_PLACEHOLDER: str = "[REDACTED]"`
+  - `redact_url(url: str) -> str`
+  - `redact_text(text: str) -> str`
+  - `redact_mapping(mapping: Mapping[str, object]) -> dict[str, object]`
+  - `redact_exception_message(exc: BaseException) -> str`
+  - `contains_sensitive_data(text: str) -> list[str]`
+- **`src/contracts/schemas/common.py`**:
+  - `TrackId(StrEnum)` (`TRACK_A`, `TRACK_B`), `VramScope`, `RuntimeProfile`, `SandboxMode`, `RunStatus`, `AbArm`
+  - `BENCHMARK_ID_PATTERN`, `SHA256_HEX_PATTERN`, `BenchmarkId`, `Sha256Hex`, `StrictContractModel`
+  - `ReproQuadruple`, `CanonicalTokenUsage`, `ApiCostRecord`
+- **`src/contracts/schemas/config.py`**:
+  - `TrackSpec`, `SystemConfig`, `ModelPricing`, `PricingConfig` (`get_model_pricing(model: str) -> ModelPricing`), `AxisSpec`, `TrackScheduleConfig`, `BenchmarkSpec`, `ExtrapolationBenchConfig`, `EffectiveRunConfig` (`compute_config_sha256() -> str`)
+  - Loaders: `load_system_config`, `load_pricing_config`, `load_track_schedule_config`, `load_extrapolation_bench_config`, `load_effective_run_config`
+- **`src/contracts/schemas/evolution_diff.py`**:
+  - `PaperGenealogyNode`, `EvolutionDiffTriplet`, `SanitizedKnowledgeBatch`
+- **`src/contracts/schemas/hypothesis.py`**:
+  - `FailureSliceSummary`, `FileEditProposal`, `EvolutionHypothesis`, `PatchApplyResult`
+- **`src/contracts/schemas/eval_report.py`**:
+  - `HardwareTelemetry`, `JudgeOutput`, `EvalReport`, `ExperimentRecord`
+  - `frontier_rank_key(report: EvalReport, experiment_id: int) -> tuple[float, float, float, int]`
+  - `is_better_frontier_candidate(cand_report: EvalReport, cand_experiment_id: int, inc_report: EvalReport, inc_experiment_id: int) -> bool`
+- **`src/contracts/schemas/meta_review.py`**:
+  - `MetaDecisionKind`, `HarnessRevisionProposal`, `FsmStateRecord`, `MetaRevisionDecision`
+- **`src/contracts/interfaces/`** (`@runtime_checkable Protocol` classes):
+  - `s1_outer.py`: `ApiRouterProtocol`, `HarnessRegistryProtocol`, `PlannerProtocol`, `MetaEvolverProtocol`
+  - `s2_knowledge.py`: `GenealogyParserProtocol`, `DiffSanitizerProtocol`, `KnowledgeRetrieverProtocol`
+  - `s3_orchestrator.py`: `PatchEngineProtocol`, `IslandRatchetProtocol`, `SchedulerProtocol`
+  - `s4_track_a.py`: `TrackARunnerProtocol`
+  - `s5_track_b.py`: `TrackBRunnerProtocol`
+  - `s6_runtime.py`: `CostStoreProtocol`, `HardwareMonitorProtocol`, `SandboxRunnerProtocol`, `JudgeAdapterProtocol`, `LedgerProtocol`
+
 ---
 
 ## 4. `MS0` Frozen Auditor Signatures & CLI Specifications
