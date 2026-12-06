@@ -231,7 +231,7 @@ def test_cli_ingest_fail_closed_and_drop_post_cutoff(
     assert knowledge_db.is_file()
 
     with sqlite3.connect(knowledge_db) as conn:
-        triplet_rows = conn.execute("SELECT triplet_id FROM triplets;").fetchall()
+        triplet_rows = conn.execute("SELECT triplet_id FROM evolution_triplets;").fetchall()
         indexed_ids = {str(row[0]) for row in triplet_rows}
     assert "llm_t1_tool_retry" in indexed_ids
     assert "vis_t1_copy_paste" in indexed_ids

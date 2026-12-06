@@ -1,0 +1,12 @@
+{"sample_id": "lin_llm_001", "target": {"answer_text": "fallback parser"}, "error_bucket": "tool_parse_error"}
+{"sample_id": "lin_llm_002", "target": {"answer_text": "retry json"}, "error_bucket": "json_format_error"}
+{"sample_id": "lin_llm_003", "target": {"answer_text": "paged kv"}, "error_bucket": "kv_oom"}
+{"sample_id": "lin_llm_004", "target": {"answer_text": "two red squares"}, "error_bucket": "long_context_timeout"}
+{"sample_id": "lin_llm_005", "target": {"answer_text": "fp16 sink"}, "error_bucket": "quant_drop"}
+{"sample_id": "lin_llm_006", "target": {"answer_text": "three white trucks"}, "error_bucket": "long_context_timeout"}
+{"sample_id": "lin_llm_007", "target": {"answer_text": "closed green"}, "error_bucket": "tool_parse_error"}
+{"sample_id": "lin_llm_008", "target": {"answer_text": "int4 calibrated"}, "error_bucket": "quant_drop"}
+{"sample_id": "lin_llm_009", "target": {"answer_text": "eviction active"}, "error_bucket": "kv_oom"}
+{"sample_id": "lin_llm_010", "target": {"answer_text": "one amber traffic signal"}, "error_bucket": "json_format_error"}
+{"sample_id": "lin_llm_011", "target": {"answer_text": "occluded pedestrian"}, "error_bucket": "long_context_timeout"}
+{"sample_id": "lin_llm_012", "target": {"answer_text": "outlier scaled"}, "error_bucket": "quant_drop"}

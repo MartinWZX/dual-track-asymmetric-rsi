@@ -1,0 +1,12 @@
+{"sample_id": "ood_llm_001", "target": {"answer_text": "closed amber"}, "error_bucket": "negation_logic"}
+{"sample_id": "ood_llm_002", "target": {"answer_text": "two yellow triangles"}, "error_bucket": "counting_reasoning"}
+{"sample_id": "ood_llm_003", "target": {"answer_text": "three pedestrians"}, "error_bucket": "counting_reasoning"}
+{"sample_id": "ood_llm_004", "target": {"answer_text": "closed red"}, "error_bucket": "negation_logic"}
+{"sample_id": "ood_llm_005", "target": {"answer_text": "one blue bus"}, "error_bucket": "shape_classification"}
+{"sample_id": "ood_llm_006", "target": {"answer_text": "one orange traffic cone"}, "error_bucket": "tool_parse_error"}
+{"sample_id": "ood_llm_007", "target": {"answer_text": "occluded motorcycle"}, "error_bucket": "occlusion_boundary"}
+{"sample_id": "ood_llm_008", "target": {"answer_text": "two green circles"}, "error_bucket": "shape_classification"}
+{"sample_id": "ood_llm_009", "target": {"answer_text": "valid quantized"}, "error_bucket": "quant_drop"}
+{"sample_id": "ood_llm_010", "target": {"answer_text": "two cyclists"}, "error_bucket": "counting_reasoning"}
+{"sample_id": "ood_llm_011", "target": {"answer_text": "malformed retry"}, "error_bucket": "json_format_error"}
+{"sample_id": "ood_llm_012", "target": {"answer_text": "occluded bicycle"}, "error_bucket": "occlusion_boundary"}

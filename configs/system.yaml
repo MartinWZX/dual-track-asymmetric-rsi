@@ -4,7 +4,7 @@ sandbox_mode: subprocess_pgroup
 workspace_root: workspace
 ledger_db_path: workspace/ledger.sqlite
 eval_manifest_path: eval_readonly/integrity_manifest.sha256
-eval_manifest_anchor_sha256: "02c27e8ee59e5a81db33629505699a915b70c0d0b84aab6c95ea991ed0ef7fcb"
+eval_manifest_anchor_sha256: "85dc937d33dfe4b731910184a86d2580b42a01a203447a6b5b18a9bb2f0f64d9"
 
 api_timeout_sec: 60.0
 max_http_retries: 3
