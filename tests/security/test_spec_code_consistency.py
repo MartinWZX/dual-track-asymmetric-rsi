@@ -190,6 +190,16 @@ def _active_stage_and_prefixes() -> tuple[str, tuple[str, ...]]:
     return "ms9", ("tests/security/", "PROGRESS.md")
 
 
+def _current_stage() -> str:
+    stage, _ = _active_stage_and_prefixes()
+    if stage == "ms9":
+        if (REPO_ROOT / "scripts" / "generate_readme_diagrams.py").is_file():
+            return "ms11"
+        if (REPO_ROOT / "tests" / "integration" / "test_e2e_four_loops.py").is_file():
+            return "ms10"
+    return stage
+
+
 def _extract_protocol_methods(proto_cls: type[Any]) -> list[str]:
     methods: list[str] = []
     seen: set[str] = set()
@@ -221,9 +231,18 @@ def test_r_audit_1_2_3_5_6_zero_findings_across_repository() -> None:
 
 
 def test_r_audit_1_independent_ast_no_stubs_or_banned_markers() -> None:
-    """Independently verify zero stubs or banned markers across all 69 code Python files."""
+    """Independently verify zero stubs or banned markers across registered code Python files."""
     code_files = _iter_code_py_files()
-    assert len(code_files) == 69
+    current_stage = _current_stage()
+    expected_code_paths = {
+        path
+        for path, ms in FILE_MILESTONE_REGISTRY.items()
+        if path.startswith(("src/", "tracks/", "eval_readonly/", "scripts/"))
+        and path.endswith(".py")
+        and _milestone_num(ms) <= _milestone_num(current_stage)
+    }
+    assert len(code_files) == len(expected_code_paths)
+    assert {rel_path for rel_path, _ in code_files} == expected_code_paths
 
     for rel_path, file_path in code_files:
         source = file_path.read_text(encoding="utf-8")

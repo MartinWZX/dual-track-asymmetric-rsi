@@ -16,8 +16,8 @@
 | `MS7` | `VERIFIED` | `feat/milestone-7` | `milestone-7-verified` | `89e6350` | 139 tracked files (+18); S4 Track A LLM (`M11`–`M13`), baseline, Layer A/B LLM datasets, `src/cli.py`, `export_pareto_dashboard.py`, manifest re-signed, 491/491 tests passed |
 | `MS8` | `VERIFIED` | `feat/milestone-8` | `milestone-8-verified` | `51860a3` | 140 tracked files (+1); `M1`–`M18` edge & config-sensitivity matrix (106 tests) + `DEF-MS8-001` NUL-byte egress fix in `src/outer/planner.py`, 597/597 tests passed |
 | `MS9` | `VERIFIED` | `feat/milestone-9` | `milestone-9-verified` | `bfc2e73` | 142 tracked files (+2); A5 5-class red-team suite (104 tests) + A4/A3 spec-code consistency suite (13 tests) + `DEF-MS9-001..003` remediations, 714/714 tests passed |
-| `MS10` | `VERIFIED` | `feat/milestone-10` | `milestone-10-verified` | *(pending merge)* | 143 tracked files (+1); Layer A+B dual-track E2E 4-loop integration & L4 scientific verification (5 E2E tests), 719/719 tests passed |
-| `MS11` | `PENDING` | — | — | — | Bilingual README, SVGs, readiness report & release |
+| `MS10` | `VERIFIED` | `feat/milestone-10` | `milestone-10-verified` | `5c8f39a` | 143 tracked files (+1); Layer A+B dual-track E2E 4-loop integration & L4 scientific verification (5 E2E tests), 719/719 tests passed |
+| `MS11` | `VERIFIED` | `feat/milestone-11` | `milestone-11-verified` | *(pending merge)* | 150 tracked files (+7); 3 validated SVGs, bilingual `README.md`/`README.en.md` (0 warnings), `PROJECT_READINESS_REPORT.md`, 719/719 tests passed |
 
 ## Scope Deviation Log
 
@@ -30,6 +30,7 @@
 | `ms9` | `src/runtime/sandbox_runner.py` | `DEF-MS9-001` | Stage only the inputs file into `<run_dir>/phase2_inputs/` before mounting `:/inputs:ro` in Docker Phase 2 infer so sibling `*_truth.jsonl` files are never exposed (`FINDING-MS9-DOCKER-MOUNT-1`). |
 | `ms9` | `src/outer/api_router.py` | `DEF-MS9-002` | Validate `base_url` in `ApiRouter._build_request` via `urlsplit()` to fail closed with `CloudEgressPrivacyError` on query, fragment, or userinfo credentials (`FINDING-MS9-API-URL-QUERY-1`). |
 | `ms9` | `src/contracts/redactor.py` | `DEF-MS9-003` | Detect `_URL_QUERY_SECRET_RE` in `contains_sensitive_data()` so URL query secrets fail closed in planner/patch egress checks (`FINDING-MS9-REDACTOR-QUERY-1`). |
+| `ms11` | `tests/security/test_spec_code_consistency.py` | `DEF-MS11-001` | Replace hardcoded `len(code_files) == 69` in `test_r_audit_1_independent_ast_no_stubs_or_banned_markers` with stage-aware count derived from `FILE_MILESTONE_REGISTRY` (`69` for `ms7`–`ms10`, `70` for `ms11` after adding `scripts/generate_readme_diagrams.py`). |
 
 ## MS0 Empirical Verification Evidence
 
@@ -108,4 +109,10 @@
 - **Tracked File Count**: `143` (`git ls-files | wc -l`, `MS9=142` + `MS10=1`, matching `docs/SPEC_MODULES.md:326` and `FILE_MILESTONE_REGISTRY`).
 - **Four-Loop Dual-Layer E2E**: `tests/integration/test_e2e_four_loops.py` (5 comprehensive integration tests) verified L1 (`rsi ingest --drop-post-cutoff` + Layer A/B baselines), L2 (6+ ratchet rounds + 2-phase prediction isolation + per-benchmark refs/cursors + dual-repo crash self-heal), L3 (hyphenated slice FTS5 -> `M12`/`M14` zero-leak feedback), L4 (consecutive `ACCEPT_MERGE` -> `ROLLBACK_REGRESSION` + `COOLDOWN` countdown), and `rsi report` / scripts / `ReproQuadruple` consistency.
 - **Checks**: `uv run --frozen ruff check src tracks eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src tracks eval_readonly scripts` (exit 0, 69 files) + `uv run --frozen mypy tests` (exit 0, 21 files), `audit_consistency.py --stage ms10` (exit 0), `audit_privacy.py --all` (exit 0, 143 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (719 passed).
+
+## MS11 Empirical Verification Evidence
+
+- **Tracked File Count**: `150` (`git ls-files | wc -l`, `MS10=143` + `MS11=7`, matching `docs/SPEC_MODULES.md:327` and `FILE_MILESTONE_REGISTRY`).
+- **Bilingual Documentation & SVGs**: `scripts/generate_readme_diagrams.py` generated 3 XML/geometry-validated SVGs (`docs/assets/*.svg`); `README.md` & `README.en.md` verified with 1:1 10-section parity (19 headings, 6 code blocks, 0 Advisory Warnings); `PROJECT_READINESS_REPORT.md` finalized.
+- **Release Checks**: `ruff check src tracks eval_readonly scripts tests` (exit 0), `mypy --strict src tracks eval_readonly scripts && mypy tests` (exit 0), `audit_consistency.py --stage ms11` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, 150 scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `smoke_live_check.py --dry-run` (exit 0), `poc_vertical_slice.py --mock` (exit 0), `pytest -m "not hardware and not live_api" --cov=src --cov=tracks` (719 passed).
 

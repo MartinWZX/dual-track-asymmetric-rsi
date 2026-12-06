@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 740" width="1200" height="740" role="img" aria-label="Dual-Track Asymmetric L4 RSI Security, Privacy and Isolation Boundaries">
+  <defs>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: "DejaVu Sans", "Liberation Sans", Arial, sans-serif; }
+  </style>
+  <rect x="0" y="0" width="1200" height="740" fill="#f8fafc" rx="10"/>
+  <rect x="24.0" y="74.0" width="564.0" height="314.0" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+  <text x="38.0" y="95.0" font-size="13" font-weight="700" fill="#1e40af">1. Cloud Egress &amp; Dual-Budget Firewall (R-M1-COST, R-M4-EGRESS)</text>
+  <rect x="612.0" y="74.0" width="564.0" height="314.0" rx="10" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.5"/>
+  <text x="626.0" y="95.0" font-size="13" font-weight="700" fill="#115e59">2. Two-Phase Sandbox &amp; Eval Isolation (R-M16-SANDBOX, R-M17-PARETO)</text>
+  <rect x="24.0" y="408.0" width="564.0" height="308.0" rx="10" fill="#fefce8" stroke="#fde047" stroke-width="1.5"/>
+  <text x="38.0" y="429.0" font-size="13" font-weight="700" fill="#854d0e">3. AST Patch Guard &amp; Temporal Cutoff (R-M9-AST, R-M6-TIME, R-M7-FTS)</text>
+  <rect x="612.0" y="408.0" width="564.0" height="308.0" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+  <text x="626.0" y="429.0" font-size="13" font-weight="700" fill="#991b1b">4. Ledger Path Guard &amp; Git Privacy Gates (R-M18-LEDGER, R-PRIV-1..5)</text>
+  <polyline points="294.0,172.0 318.0,172.0" fill="none" stroke="#dc2626" stroke-width="2.0" stroke-dasharray="5,4" marker-end="url(#arrow-red)"/>
+  <polyline points="884.0,172.0 904.0,172.0" fill="none" stroke="#0d9488" stroke-width="2.0" marker-end="url(#arrow-teal)"/>
+  <polyline points="294.0,507.0 318.0,507.0" fill="none" stroke="#d97706" stroke-width="2.0" marker-end="url(#arrow-amber)"/>
+  <rect x="44.0" y="114.0" width="250.0" height="116.0" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="169.0" y="141.1" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">Allowed Outbound (M4)</text>
+  <text x="169.0" y="158.7" text-anchor="middle" font-size="11.0" fill="#334155">Aggregated metrics &amp; scores</text>
+  <text x="169.0" y="176.2" text-anchor="middle" font-size="11.0" fill="#334155">FailureSliceSummary buckets</text>
+  <text x="169.0" y="193.8" text-anchor="middle" font-size="11.0" fill="#334155">Sanitized EvolutionDiffTriplet</text>
+  <text x="169.0" y="211.3" text-anchor="middle" font-size="11.0" fill="#334155">tracks/ unlocked source snippet</text>
+  <rect x="318.0" y="114.0" width="250.0" height="116.0" rx="8" fill="#fee2e2" stroke="#ef4444" stroke-width="1.5"/>
+  <text x="443.0" y="141.1" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">Blocked -&gt; CloudEgressPrivacyError</text>
+  <text x="443.0" y="158.7" text-anchor="middle" font-size="11.0" fill="#334155">Raw sample text / image binaries</text>
+  <text x="443.0" y="176.2" text-anchor="middle" font-size="11.0" fill="#334155">Validation *_truth.jsonl rows</text>
+  <text x="443.0" y="193.8" text-anchor="middle" font-size="11.0" fill="#334155">Host paths, NUL bytes, PII/secrets</text>
+  <text x="443.0" y="211.3" text-anchor="middle" font-size="11.0" fill="#334155">API keys in URL query / error msgs</text>
+  <rect x="44.0" y="250.0" width="524.0" height="118.0" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="306.0" y="286.9" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">ApiRouter Pre-Flight &amp; Atomic Cost Ledger (M1 + M18)</text>
+  <text x="306.0" y="304.4" text-anchor="middle" font-size="11.0" fill="#334155">Every HTTP/schema retry checks UTC daily_budget_usd &amp; run_budget_usd</text>
+  <text x="306.0" y="322.0" text-anchor="middle" font-size="11.0" fill="#334155">Upper bound: (len(utf8)+1)//2 + max_output_tokens at uncached rates</text>
+  <text x="306.0" y="339.5" text-anchor="middle" font-size="11.0" fill="#334155">Billable HTTP 200 logged FIRST via BEGIN IMMEDIATE in api_cost_ledger</text>
+  <rect x="632.0" y="114.0" width="252.0" height="116.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
+  <text x="758.0" y="141.1" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">Phase 1 (--phase train)</text>
+  <text x="758.0" y="158.7" text-anchor="middle" font-size="11.0" fill="#334155">RO /workspace (island worktree)</text>
+  <text x="758.0" y="176.2" text-anchor="middle" font-size="11.0" fill="#334155">RO /train_data (never eval_readonly/)</text>
+  <text x="758.0" y="193.8" text-anchor="middle" font-size="11.0" fill="#334155">RW /outputs -&gt; artifact directory</text>
+  <text x="758.0" y="211.3" text-anchor="middle" font-size="11.0" fill="#334155">--read-only --network=none (docker)</text>
+  <rect x="904.0" y="114.0" width="252.0" height="116.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
+  <text x="1030.0" y="141.1" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">Phase 2 (--phase infer)</text>
+  <text x="1030.0" y="158.7" text-anchor="middle" font-size="11.0" fill="#334155">RO /workspace &amp; RO /artifact</text>
+  <text x="1030.0" y="176.2" text-anchor="middle" font-size="11.0" fill="#334155">RO /inputs/&lt;single_inputs_file&gt;</text>
+  <text x="1030.0" y="193.8" text-anchor="middle" font-size="11.0" fill="#334155">Sibling *_truth.jsonl NEVER mounted</text>
+  <text x="1030.0" y="211.3" text-anchor="middle" font-size="11.0" fill="#334155">RW /outputs/predictions.jsonl &lt;=20MB</text>
+  <rect x="632.0" y="250.0" width="524.0" height="118.0" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="894.0" y="286.9" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">Subprocess Strip &amp; Pure-Stdlib Judge Gate (M16 + M17)</text>
+  <text x="894.0" y="304.4" text-anchor="middle" font-size="11.0" fill="#334155">Stripped env + PYTHONUTF8=1 + isolated TMP/HOME + terminate_process_tree</text>
+  <text x="894.0" y="322.0" text-anchor="middle" font-size="11.0" fill="#334155">Never mounts src/, configs/, harnesses/, or eval_readonly/judges/</text>
+  <text x="894.0" y="339.5" text-anchor="middle" font-size="11.0" fill="#334155">Judge enforces 100% sample_id alignment &amp; applied_constraints_sha256</text>
+  <rect x="44.0" y="448.0" width="250.0" height="118.0" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
+  <text x="169.0" y="476.1" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">PatchEngine AST Whitelist (M9)</text>
+  <text x="169.0" y="493.7" text-anchor="middle" font-size="11.0" fill="#334155">0-indent EVOLVE-BLOCK boundary</text>
+  <text x="169.0" y="511.2" text-anchor="middle" font-size="11.0" fill="#334155">Exterior bytes strictly unchanged</text>
+  <text x="169.0" y="528.8" text-anchor="middle" font-size="11.0" fill="#334155">Blocks os/sys/io/BANNED_IO_METHODS</text>
+  <text x="169.0" y="546.3" text-anchor="middle" font-size="11.0" fill="#334155">Blocks frames, getattr unpacking</text>
+  <rect x="318.0" y="448.0" width="250.0" height="118.0" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
+  <text x="443.0" y="476.1" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">Scaffold-Owns-IO &amp; Prompt Guard</text>
+  <text x="443.0" y="493.7" text-anchor="middle" font-size="11.0" fill="#334155">runner.py [ABS-RO] owns all I/O</text>
+  <text x="443.0" y="511.2" text-anchor="middle" font-size="11.0" fill="#334155">Axis files [EVOLVE] pure compute</text>
+  <text x="443.0" y="528.8" text-anchor="middle" font-size="11.0" fill="#334155">local_prompt.md HTML comment lock</text>
+  <text x="443.0" y="546.3" text-anchor="middle" font-size="11.0" fill="#334155">Rejects secrets, host paths, symlinks</text>
+  <rect x="44.0" y="586.0" width="524.0" height="110.0" rx="8" fill="#ffffff" stroke="#ca8a04" stroke-width="1.5"/>
+  <text x="306.0" y="618.9" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">S2 Temporal &amp; FTS5 Injection Guard (M6 + M7)</text>
+  <text x="306.0" y="636.4" text-anchor="middle" font-size="11.0" fill="#334155">Missing/malformed/post-cutoff date -&gt; fail-closed TemporalLeakageError</text>
+  <text x="306.0" y="654.0" text-anchor="middle" font-size="11.0" fill="#334155">ingest --drop-post-cutoff quarantines post-cutoff nodes before SQLite</text>
+  <text x="306.0" y="671.5" text-anchor="middle" font-size="11.0" fill="#334155">M7 tokenizes queries into quoted alphanumeric/underscore OR clauses</text>
+  <rect x="632.0" y="448.0" width="524.0" height="114.0" rx="8" fill="#ffffff" stroke="#ef4444" stroke-width="1.5"/>
+  <text x="894.0" y="491.7" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">M18 Ledger &amp; Artifact Pruning Path Guard (R-M18-LEDGER)</text>
+  <text x="894.0" y="509.2" text-anchor="middle" font-size="11.0" fill="#334155">5-table SQLite WAL SSOT | Preserves Pareto fronts &amp; active A/B anchors</text>
+  <text x="894.0" y="526.8" text-anchor="middle" font-size="11.0" fill="#334155">prune_non_frontier_artifacts checks is_relative_to(workspace_root)</text>
+  <rect x="632.0" y="582.0" width="524.0" height="114.0" rx="8" fill="#ffffff" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="894.0" y="625.7" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">Audit &amp; Privacy Gates (R-AUDIT-1..7 &amp; R-PRIV-1..5)</text>
+  <text x="894.0" y="643.2" text-anchor="middle" font-size="11.0" fill="#334155">Blocks secrets, host paths, RFC1918, proxy URLs, PII, symlinks, &gt;2MB</text>
+  <text x="894.0" y="660.8" text-anchor="middle" font-size="11.0" fill="#334155">Strict email whitelist &amp; MIT/Apache-2.0 only (zero ultralytics)</text>
+  <text x="600.0" y="34.0" text-anchor="middle" font-size="20.0" font-weight="700" fill="#0f172a">Security, Privacy &amp; Isolation Boundaries (R-* &amp; R-PRIV-1..5)</text>
+  <text x="600.0" y="56.0" text-anchor="middle" font-size="12.5" fill="#475569">Fail-Closed Cloud Egress, Two-Phase Docker/Subprocess Sandbox, AST Whitelist &amp; Local Repo Hygiene</text>
+</svg>
