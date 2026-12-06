@@ -15,8 +15,8 @@
 | `MS6` | `VERIFIED` | `feat/milestone-6` | `milestone-6-verified` | `894e290` | 121 tracked files (+18); S5 Track B Vision (`M14`–`M15`), baseline, Layer A/B vision datasets, manifest re-signed, mock PoC `GO` (`LIVE_POC_DEFERRED_AWAITING_GPU_API`), 479/479 tests passed |
 | `MS7` | `VERIFIED` | `feat/milestone-7` | `milestone-7-verified` | `89e6350` | 139 tracked files (+18); S4 Track A LLM (`M11`–`M13`), baseline, Layer A/B LLM datasets, `src/cli.py`, `export_pareto_dashboard.py`, manifest re-signed, 491/491 tests passed |
 | `MS8` | `VERIFIED` | `feat/milestone-8` | `milestone-8-verified` | `51860a3` | 140 tracked files (+1); `M1`–`M18` edge & config-sensitivity matrix (106 tests) + `DEF-MS8-001` NUL-byte egress fix in `src/outer/planner.py`, 597/597 tests passed |
-| `MS9` | `VERIFIED` | `feat/milestone-9` | `milestone-9-verified` | *(pending merge)* | 142 tracked files (+2); A5 5-class red-team suite (104 tests) + A4/A3 spec-code consistency suite (13 tests) + `DEF-MS9-001..003` remediations, 714/714 tests passed |
-| `MS10` | `PENDING` | — | — | — | Dual-layer E2E four-loop integration verification |
+| `MS9` | `VERIFIED` | `feat/milestone-9` | `milestone-9-verified` | `bfc2e73` | 142 tracked files (+2); A5 5-class red-team suite (104 tests) + A4/A3 spec-code consistency suite (13 tests) + `DEF-MS9-001..003` remediations, 714/714 tests passed |
+| `MS10` | `VERIFIED` | `feat/milestone-10` | `milestone-10-verified` | *(pending merge)* | 143 tracked files (+1); Layer A+B dual-track E2E 4-loop integration & L4 scientific verification (5 E2E tests), 719/719 tests passed |
 | `MS11` | `PENDING` | — | — | — | Bilingual README, SVGs, readiness report & release |
 
 ## Scope Deviation Log
@@ -102,4 +102,10 @@
 - **Red-Team & Consistency Suites**: `tests/security/test_redteam_guardrails.py` (104 tests across 5 threat classes + full Git history privacy + MIT/Apache-2.0 verification) and `tests/security/test_spec_code_consistency.py` (13 tests automating `.agents/handoff/CONSISTENCY_AUDIT_CHECKLIST.md`).
 - **Bounded Rework (`DEF-MS9-001..003`)**: Remediated `sandbox_runner.py` Phase 2 Docker `/inputs` staging, `api_router.py` `base_url` validation, and `redactor.py` URL query secret detection in 1 rework cycle.
 - **Checks**: `uv run --frozen ruff check src tracks eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src tracks eval_readonly scripts` (exit 0, 69 files) + `uv run --frozen mypy tests` (exit 0, 20 files), `audit_consistency.py --stage ms9` (exit 0), `audit_privacy.py --all` (exit 0, 142 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (714 passed).
+
+## MS10 Empirical Verification Evidence
+
+- **Tracked File Count**: `143` (`git ls-files | wc -l`, `MS9=142` + `MS10=1`, matching `docs/SPEC_MODULES.md:326` and `FILE_MILESTONE_REGISTRY`).
+- **Four-Loop Dual-Layer E2E**: `tests/integration/test_e2e_four_loops.py` (5 comprehensive integration tests) verified L1 (`rsi ingest --drop-post-cutoff` + Layer A/B baselines), L2 (6+ ratchet rounds + 2-phase prediction isolation + per-benchmark refs/cursors + dual-repo crash self-heal), L3 (hyphenated slice FTS5 -> `M12`/`M14` zero-leak feedback), L4 (consecutive `ACCEPT_MERGE` -> `ROLLBACK_REGRESSION` + `COOLDOWN` countdown), and `rsi report` / scripts / `ReproQuadruple` consistency.
+- **Checks**: `uv run --frozen ruff check src tracks eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src tracks eval_readonly scripts` (exit 0, 69 files) + `uv run --frozen mypy tests` (exit 0, 21 files), `audit_consistency.py --stage ms10` (exit 0), `audit_privacy.py --all` (exit 0, 143 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (719 passed).
 
