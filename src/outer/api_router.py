@@ -8,10 +8,11 @@ import json
 import os
 import re
 from collections.abc import Mapping
+from urllib.parse import urlsplit
 
 import httpx
 
-from src.contracts.exceptions import BudgetExceededError, RsiBaseError
+from src.contracts.exceptions import BudgetExceededError, CloudEgressPrivacyError, RsiBaseError
 from src.contracts.interfaces.s6_runtime import CostStoreProtocol
 from src.contracts.redactor import redact_exception_message, redact_text
 from src.contracts.schemas.common import ApiCostRecord, CanonicalTokenUsage
@@ -259,7 +260,22 @@ class ApiRouter:
         user_prompt: str,
         max_output_tokens: int,
     ) -> tuple[str, dict[str, str], bytes]:
+        if provider not in self._base_urls:
+            raise RsiBaseError(f"Unsupported HTTP provider {provider!r}")
         base_url = self._base_urls[provider]
+        parsed = urlsplit(base_url)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+            or parsed.username is not None
+            or parsed.password is not None
+            or bool(parsed.query)
+            or bool(parsed.fragment)
+        ):
+            raise CloudEgressPrivacyError(
+                f"Blocked unsafe base_url for provider {provider!r}: "
+                "non-HTTP(S) scheme, empty host, userinfo, query, or fragment is forbidden"
+            )
         api_key = self._resolve_api_key(provider)
         if provider == "openai":
             url = f"{base_url}/chat/completions"

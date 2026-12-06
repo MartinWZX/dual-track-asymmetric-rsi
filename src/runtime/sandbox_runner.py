@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import sys
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -249,13 +250,32 @@ class SandboxRunner:
         phase2_out = (run_dir / "phase2_out").resolve()
         phase2_out.mkdir(parents=True, exist_ok=True)
         resolved_inputs = inputs_path.resolve()
+        if "_truth" in resolved_inputs.name or "_truth" in inputs_path.name:
+            raise ReadOnlyViolationError(
+                f"Infer inputs_path cannot reference truth file: {inputs_path}"
+            )
+
+        raw_phase2_inputs = run_dir / "phase2_inputs"
+        if raw_phase2_inputs.is_symlink():
+            raise ReadOnlyViolationError(
+                f"phase2_inputs staging directory cannot be a symlink: {raw_phase2_inputs}"
+            )
+        phase2_inputs = raw_phase2_inputs.resolve()
+        phase2_inputs.mkdir(parents=True, exist_ok=True)
+        for existing in list(phase2_inputs.iterdir()):
+            if existing.is_symlink() or not existing.is_dir():
+                existing.unlink()
+            else:
+                shutil.rmtree(existing)
+        if resolved_inputs.is_file():
+            shutil.copy2(resolved_inputs, phase2_inputs / resolved_inputs.name)
 
         cmd.extend(
             [
                 "-v",
                 f"{artifact_dir}:/artifact:ro",
                 "-v",
-                f"{resolved_inputs.parent}:/inputs:ro",
+                f"{phase2_inputs}:/inputs:ro",
                 "-v",
                 f"{phase2_out}:/outputs",
                 docker_image,
