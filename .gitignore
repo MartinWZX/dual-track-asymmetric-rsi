@@ -1,0 +1,40 @@
+# Local handoff & multi-agent runtime directories (strictly untracked)
+HANDOFF.md
+.agents/handoff/
+.worktrees/
+workspace/
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Python environments & caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Databases, weights, binaries & private keys
+*.sqlite
+*.sqlite3
+*.db
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.engine
+*.gguf
+*.safetensors
+*.bin
+*.pem
+*.key
