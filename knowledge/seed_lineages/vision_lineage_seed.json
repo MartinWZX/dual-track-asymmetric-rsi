@@ -1,0 +1,128 @@
+{
+  "nodes": [
+    {
+      "node_id": "vis_gen0_baseline",
+      "title": "Single-Scale Strided Detector with Standard NMS",
+      "published_date": "2024-05-12",
+      "track_id": "track_b",
+      "architecture_dim": "strided residual backbone with single-scale decoupled head",
+      "objective_dim": "standard ciou box regression and cross-entropy classification",
+      "data_dim": "uniform random crop and horizontal flip augmentation",
+      "training_dim": "sgd momentum with step learning-rate decay",
+      "inference_dim": "fp32 onnx runtime with greedy iou non-maximum suppression",
+      "failure_modes_addressed": [
+        "small_object_miss"
+      ],
+      "source_concept": "single_scale_strided_detector_baseline"
+    },
+    {
+      "node_id": "vis_gen1_mosaic_copy_paste",
+      "title": "Scale-Jittered Copy-Paste Augmentation for Dense Small Targets",
+      "published_date": "2025-01-25",
+      "track_id": "track_b",
+      "architecture_dim": "residual backbone with preserved high-resolution stride-4 stage",
+      "objective_dim": "focal classification loss weighted by inverse box area",
+      "data_dim": "adaptive small-object copy-paste and bounded scale-jitter augmentation",
+      "training_dim": "cosine annealing with exponential moving average weights",
+      "inference_dim": "fp16 static-shape inference with batched box decoding",
+      "failure_modes_addressed": [
+        "small_object_miss",
+        "occlusion_false_negative"
+      ],
+      "source_concept": "scale_jitter_small_target_copy_paste"
+    },
+    {
+      "node_id": "vis_gen2_bifpn_dfl",
+      "title": "Bidirectional Multi-Scale Neck with Distribution Focal Regression",
+      "published_date": "2025-07-30",
+      "track_id": "track_b",
+      "architecture_dim": "weighted bidirectional depthwise-separable feature pyramid neck",
+      "objective_dim": "distribution focal box regression paired with task-aligned assigner",
+      "data_dim": "occlusion-aware cutout and dense crowd tile mixing",
+      "training_dim": "adamw decoupled weight decay with ema stabilization",
+      "inference_dim": "fused conv-bn graph with tensorized box projection",
+      "failure_modes_addressed": [
+        "small_object_miss",
+        "occlusion_false_negative"
+      ],
+      "source_concept": "bidirectional_fpn_distribution_focal_head"
+    },
+    {
+      "node_id": "vis_gen3_int8_qdq_softnms",
+      "title": "Symmetric Per-Channel INT8 Export with Matrix Soft-NMS",
+      "published_date": "2025-12-22",
+      "track_id": "track_b",
+      "architecture_dim": "reparameterized depthwise blocks friendly to symmetric int8 folding",
+      "objective_dim": "logit-matching distillation for post-training calibration stability",
+      "data_dim": "representative dense-scene calibration batch selection",
+      "training_dim": "qat fine-tuning on final five epochs with frozen batchnorm",
+      "inference_dim": "per-channel int8 export with vectorized gaussian soft-nms",
+      "failure_modes_addressed": [
+        "int8_calibration_drop",
+        "occlusion_false_negative"
+      ],
+      "source_concept": "per_channel_int8_export_soft_nms"
+    },
+    {
+      "node_id": "vis_gen4_post_cutoff_sparse_query",
+      "title": "Post-Cutoff Dynamic Sparse Query Routing for High-Res Tiles",
+      "published_date": "2026-03-15",
+      "track_id": "track_b",
+      "architecture_dim": "sparse deformable token router over stride-4 feature maps",
+      "objective_dim": "bipartite matching loss with auxiliary density regularization",
+      "data_dim": "post-cutoff synthetic aerial dense-tile benchmark stream",
+      "training_dim": "two-stage progressive resolution warmup",
+      "inference_dim": "dynamic top-k spatial query scatter kernel",
+      "failure_modes_addressed": [
+        "small_object_miss"
+      ],
+      "source_concept": "post_cutoff_dynamic_sparse_query_routing"
+    }
+  ],
+  "triplets": [
+    {
+      "triplet_id": "vis_t1_copy_paste",
+      "parent_node_id": "vis_gen0_baseline",
+      "child_node_id": "vis_gen1_mosaic_copy_paste",
+      "track_id": "track_b",
+      "axis_hint": "data_augment",
+      "problem_slice": "small_object_miss underpopulated tiny bounding boxes in training batches",
+      "mechanism_delta": "oversample small-area instances via scale-jittered copy-paste without occluding existing foreground boxes",
+      "expected_tradeoff": "improves tiny-target recall substantially at modest data-loader cpu overhead",
+      "published_date": "2025-01-25"
+    },
+    {
+      "triplet_id": "vis_t2_bifpn_neck",
+      "parent_node_id": "vis_gen1_mosaic_copy_paste",
+      "child_node_id": "vis_gen2_bifpn_dfl",
+      "track_id": "track_b",
+      "axis_hint": "model_and_loss",
+      "problem_slice": "small_object_miss occlusion_false_negative coarse stride-16 feature loss",
+      "mechanism_delta": "add stride-4 top-down lateral fusion in depthwise pyramid neck with task-aligned focal assignment",
+      "expected_tradeoff": "boosts small_object recall and localization precision with minor vram increase",
+      "published_date": "2025-07-30"
+    },
+    {
+      "triplet_id": "vis_t3_int8_softnms",
+      "parent_node_id": "vis_gen2_bifpn_dfl",
+      "child_node_id": "vis_gen3_int8_qdq_softnms",
+      "track_id": "track_b",
+      "axis_hint": "export_and_kernel",
+      "problem_slice": "int8_calibration_drop occlusion_false_negative hard nms suppression in crowds",
+      "mechanism_delta": "fuse conv-bn layers with per-channel symmetric int8 scales and replace hard iou cutoff with vectorized gaussian soft-nms",
+      "expected_tradeoff": "recovers int8 mAP and crowd recall while preserving low-latency tensorized post-processing",
+      "published_date": "2025-12-22"
+    },
+    {
+      "triplet_id": "vis_t4_post_cutoff_future",
+      "parent_node_id": "vis_gen3_int8_qdq_softnms",
+      "child_node_id": "vis_gen4_post_cutoff_sparse_query",
+      "track_id": "track_b",
+      "axis_hint": "model_and_loss",
+      "problem_slice": "small_object_miss post_cutoff_sparse_query_routing_leak",
+      "mechanism_delta": "route stride-4 spatial tokens through dynamic sparse query selector",
+      "expected_tradeoff": "higher dense-tile recall at custom scatter operator export complexity",
+      "published_date": "2026-03-15"
+    }
+  ]
+}

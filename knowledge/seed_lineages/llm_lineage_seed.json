@@ -1,0 +1,128 @@
+{
+  "nodes": [
+    {
+      "node_id": "llm_gen0_baseline",
+      "title": "Standard Causal Decoder with Static Retry Harness",
+      "published_date": "2024-06-15",
+      "track_id": "track_a",
+      "architecture_dim": "dense causal transformer with standard multi-head attention",
+      "objective_dim": "token-level cross-entropy on instruction-response pairs",
+      "data_dim": "uniform mixture of tool-call and reasoning traces",
+      "training_dim": "full-rank AdamW warmup-cosine schedule",
+      "inference_dim": "fp16 contiguous kv cache with greedy decoding",
+      "failure_modes_addressed": [
+        "tool_parse_error"
+      ],
+      "source_concept": "canonical causal decoder baseline"
+    },
+    {
+      "node_id": "llm_gen1_schema_retry",
+      "title": "Grammar-Constrained Tool Retry and Verifier Loop",
+      "published_date": "2025-02-20",
+      "track_id": "track_a",
+      "architecture_dim": "dense causal decoder paired with deterministic schema validator",
+      "objective_dim": "sequence cross-entropy with syntactic validity reward shaping",
+      "data_dim": "hard-case replay oversampling malformed argument invocations",
+      "training_dim": "low-rank adapter tuning with gradient norm clipping",
+      "inference_dim": "constrained decoding mask with bounded retry budget",
+      "failure_modes_addressed": [
+        "tool_parse_error",
+        "json_format_error"
+      ],
+      "source_concept": "deterministic grammar-guided tool retry"
+    },
+    {
+      "node_id": "llm_gen2_gqa_paged_kv",
+      "title": "Grouped-Query Attention with Paged Block KV Allocation",
+      "published_date": "2025-08-10",
+      "track_id": "track_a",
+      "architecture_dim": "grouped-query projection sharing key-value heads across query groups",
+      "objective_dim": "group-relative policy optimization over multi-step tool chains",
+      "data_dim": "curriculum of long-context retrieval and multi-turn repair slices",
+      "training_dim": "lora rank adaptation with activation checkpointing",
+      "inference_dim": "non-contiguous paged kv block allocator with prefix reuse",
+      "failure_modes_addressed": [
+        "kv_oom",
+        "long_context_timeout"
+      ],
+      "source_concept": "grouped_query_attention_kv_paging"
+    },
+    {
+      "node_id": "llm_gen3_salience_int4_kv",
+      "title": "Outlier-Aware Groupwise KV Quantization with Sink Retention",
+      "published_date": "2025-12-18",
+      "track_id": "track_a",
+      "architecture_dim": "grouped-query attention with per-channel activation scaling",
+      "objective_dim": "kl-distillation loss preserving quantized logit calibration",
+      "data_dim": "calibration slice targeting rare numerical and structured tokens",
+      "training_dim": "quantization-aware lora fine-tuning on failure replay",
+      "inference_dim": "mixed-precision int4 kv blocks with fp16 attention sink tokens",
+      "failure_modes_addressed": [
+        "quant_drop",
+        "kv_oom"
+      ],
+      "source_concept": "attention_sink_mixed_precision_kv_quantization"
+    },
+    {
+      "node_id": "llm_gen4_post_cutoff_spec",
+      "title": "Post-Cutoff Self-Speculative Tree Drafting Study",
+      "published_date": "2026-03-15",
+      "track_id": "track_a",
+      "architecture_dim": "early-exit layer-skipping draft head inside unified backbone",
+      "objective_dim": "speculative acceptance-rate regularized policy objective",
+      "data_dim": "post-cutoff synthetic multi-hop verification trajectories",
+      "training_dim": "joint draft-verifier distillation schedule",
+      "inference_dim": "tree-attention parallel token verification",
+      "failure_modes_addressed": [
+        "long_context_timeout"
+      ],
+      "source_concept": "post_cutoff_self_speculative_tree_verification"
+    }
+  ],
+  "triplets": [
+    {
+      "triplet_id": "llm_t1_tool_retry",
+      "parent_node_id": "llm_gen0_baseline",
+      "child_node_id": "llm_gen1_schema_retry",
+      "track_id": "track_a",
+      "axis_hint": "harness_prompt",
+      "problem_slice": "tool_parse_error json_format_error malformed argument payloads",
+      "mechanism_delta": "inject concise schema contract preamble and single-step diagnostic retry prompt on parser mismatch",
+      "expected_tradeoff": "reduces tool_parse_error significantly with minor retry latency overhead on malformed turns",
+      "published_date": "2025-02-20"
+    },
+    {
+      "triplet_id": "llm_t2_paged_kv",
+      "parent_node_id": "llm_gen1_schema_retry",
+      "child_node_id": "llm_gen2_gqa_paged_kv",
+      "track_id": "track_a",
+      "axis_hint": "data_train_arch",
+      "problem_slice": "kv_oom long_context_timeout memory fragmentation under batched traces",
+      "mechanism_delta": "switch to grouped-query key-value sharing and replay hard multi-turn failures in lora curriculum",
+      "expected_tradeoff": "cuts kv cache footprint by 4x at long context lengths with slight prefill projection overhead",
+      "published_date": "2025-08-10"
+    },
+    {
+      "triplet_id": "llm_t3_quant_sink",
+      "parent_node_id": "llm_gen2_gqa_paged_kv",
+      "child_node_id": "llm_gen3_salience_int4_kv",
+      "track_id": "track_a",
+      "axis_hint": "infra",
+      "problem_slice": "quant_drop kv_oom accuracy degradation under aggressive kv compression",
+      "mechanism_delta": "retain initial attention sink tokens in fp16 while applying groupwise symmetric int4 quantization to tail kv blocks",
+      "expected_tradeoff": "recovers quantized reasoning accuracy and prevents kv_oom at small group-scale metadata cost",
+      "published_date": "2025-12-18"
+    },
+    {
+      "triplet_id": "llm_t4_post_cutoff_future",
+      "parent_node_id": "llm_gen3_salience_int4_kv",
+      "child_node_id": "llm_gen4_post_cutoff_spec",
+      "track_id": "track_a",
+      "axis_hint": "infra",
+      "problem_slice": "long_context_timeout post_cutoff_speculative_decoding_leak",
+      "mechanism_delta": "enable early-exit layer-skipping draft verification across kv pages",
+      "expected_tradeoff": "higher decode throughput at increased peak memory pressure",
+      "published_date": "2026-03-15"
+    }
+  ]
+}

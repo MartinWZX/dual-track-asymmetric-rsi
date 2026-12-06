@@ -1,0 +1,190 @@
+"""M7 pure-Python SQLite WAL + FTS5 strategy retriever (R-M7-FTS)."""
+
+from __future__ import annotations
+
+import contextlib
+import re
+import sqlite3
+from pathlib import Path
+
+from src.contracts.schemas.common import TrackId
+from src.contracts.schemas.evolution_diff import (
+    EvolutionDiffTriplet,
+    SanitizedKnowledgeBatch,
+)
+
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_]+")
+
+_SCHEMA_SQL = """
+PRAGMA journal_mode=WAL;
+PRAGMA synchronous=NORMAL;
+
+CREATE TABLE IF NOT EXISTS evolution_triplets (
+    triplet_id TEXT PRIMARY KEY,
+    parent_node_id TEXT NOT NULL,
+    child_node_id TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    axis_hint TEXT NOT NULL,
+    problem_slice TEXT NOT NULL,
+    mechanism_delta TEXT NOT NULL,
+    expected_tradeoff TEXT NOT NULL,
+    published_date TEXT NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS evolution_triplets_fts USING fts5(
+    triplet_id UNINDEXED,
+    track_id UNINDEXED,
+    axis_hint,
+    problem_slice,
+    mechanism_delta,
+    expected_tradeoff
+);
+"""
+
+
+def _build_safe_fts_query(query_text: str) -> str | None:
+    """Tokenize query_text into [A-Za-z0-9_]+ tokens, double-quote each, and join with OR."""
+    tokens = _TOKEN_RE.findall(query_text)
+    if not tokens:
+        return None
+    unique_tokens = list(dict.fromkeys(tokens))
+    return " OR ".join(f'"{token}"' for token in unique_tokens)
+
+
+class KnowledgeRetriever:
+    """SQLite WAL + FTS5 retriever indexing sanitized evolution-diff triplets."""
+
+    def __init__(self, db_path: Path) -> None:
+        self._db_path = Path(db_path)
+        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(self._db_path)) as conn, conn:
+            conn.executescript(_SCHEMA_SQL)
+
+    def index_batch(self, batch: SanitizedKnowledgeBatch) -> int:
+        """Idempotently upsert sanitized triplets into SQLite and FTS5."""
+        if not batch.triplets:
+            return 0
+
+        upsert_sql = """
+            INSERT INTO evolution_triplets (
+                triplet_id,
+                parent_node_id,
+                child_node_id,
+                track_id,
+                axis_hint,
+                problem_slice,
+                mechanism_delta,
+                expected_tradeoff,
+                published_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(triplet_id) DO UPDATE SET
+                parent_node_id = excluded.parent_node_id,
+                child_node_id = excluded.child_node_id,
+                track_id = excluded.track_id,
+                axis_hint = excluded.axis_hint,
+                problem_slice = excluded.problem_slice,
+                mechanism_delta = excluded.mechanism_delta,
+                expected_tradeoff = excluded.expected_tradeoff,
+                published_date = excluded.published_date;
+        """
+        delete_fts_sql = "DELETE FROM evolution_triplets_fts WHERE triplet_id = ?;"
+        insert_fts_sql = """
+            INSERT INTO evolution_triplets_fts (
+                triplet_id,
+                track_id,
+                axis_hint,
+                problem_slice,
+                mechanism_delta,
+                expected_tradeoff
+            ) VALUES (?, ?, ?, ?, ?, ?);
+        """
+
+        with contextlib.closing(sqlite3.connect(self._db_path)) as conn, conn:
+            for triplet in batch.triplets:
+                conn.execute(
+                    upsert_sql,
+                    (
+                        triplet.triplet_id,
+                        triplet.parent_node_id,
+                        triplet.child_node_id,
+                        triplet.track_id.value,
+                        triplet.axis_hint,
+                        triplet.problem_slice,
+                        triplet.mechanism_delta,
+                        triplet.expected_tradeoff,
+                        triplet.published_date,
+                    ),
+                )
+                conn.execute(delete_fts_sql, (triplet.triplet_id,))
+                conn.execute(
+                    insert_fts_sql,
+                    (
+                        triplet.triplet_id,
+                        triplet.track_id.value,
+                        triplet.axis_hint,
+                        triplet.problem_slice,
+                        triplet.mechanism_delta,
+                        triplet.expected_tradeoff,
+                    ),
+                )
+        return len(batch.triplets)
+
+    def retrieve_for_slice(
+        self,
+        query_text: str,
+        *,
+        track_id: TrackId | None = None,
+        limit: int = 5,
+    ) -> list[EvolutionDiffTriplet]:
+        """Search indexed triplets via FTS5 with safe token quoting and optional track filter."""
+        if limit <= 0:
+            return []
+
+        fts_query = _build_safe_fts_query(query_text)
+        if fts_query is None:
+            return []
+
+        base_sql = """
+            SELECT
+                t.triplet_id,
+                t.parent_node_id,
+                t.child_node_id,
+                t.track_id,
+                t.axis_hint,
+                t.problem_slice,
+                t.mechanism_delta,
+                t.expected_tradeoff,
+                t.published_date
+            FROM evolution_triplets_fts AS f
+            JOIN evolution_triplets AS t ON t.triplet_id = f.triplet_id
+            WHERE evolution_triplets_fts MATCH ?
+        """
+        params: list[str | int] = [fts_query]
+        if track_id is not None:
+            base_sql += " AND t.track_id = ?"
+            params.append(track_id.value)
+
+        base_sql += " ORDER BY bm25(evolution_triplets_fts) ASC, t.published_date DESC"
+        base_sql += ", t.triplet_id ASC LIMIT ?;"
+        params.append(limit)
+
+        with contextlib.closing(sqlite3.connect(self._db_path)) as conn:
+            rows = conn.execute(base_sql, tuple(params)).fetchall()
+
+        return [
+            EvolutionDiffTriplet(
+                triplet_id=str(row[0]),
+                parent_node_id=str(row[1]),
+                child_node_id=str(row[2]),
+                track_id=TrackId(str(row[3])),
+                axis_hint=str(row[4]),
+                problem_slice=str(row[5]),
+                mechanism_delta=str(row[6]),
+                expected_tradeoff=str(row[7]),
+                published_date=str(row[8]),
+            )
+            for row in rows
+        ]
+
+
+__all__ = ["KnowledgeRetriever"]
