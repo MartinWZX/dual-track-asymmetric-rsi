@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+
 from scripts.audit_consistency import (
     FILE_MILESTONE_REGISTRY,
     RUNTIME_AND_IGNORED_WHITELIST,

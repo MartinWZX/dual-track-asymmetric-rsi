@@ -1,0 +1,19 @@
+# Track A (LLM) alternating axis-freeze schedule (M11-M13)
+track_id: track_a
+max_cycles_per_axis: 1
+axes:
+  - axis_id: harness_prompt
+    description: Local system prompt and visual-token/tool-retry harness (M11)
+    mutable_files:
+      - tracks/track_a_llm/local_prompt.md
+      - tracks/track_a_llm/local_harness.py
+  - axis_id: data_train_arch
+    description: Hard-case flywheel, LoRA/GRPO recipe, and proxy architecture ablation (M12)
+    mutable_files:
+      - tracks/track_a_llm/data_flywheel.py
+      - tracks/track_a_llm/train_lora.py
+      - tracks/track_a_llm/proxy_arch.py
+  - axis_id: infra
+    description: Quantization and KV-cache inference recipe (M13)
+    mutable_files:
+      - tracks/track_a_llm/infra_config.py

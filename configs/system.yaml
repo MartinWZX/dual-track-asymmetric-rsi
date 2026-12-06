@@ -1,0 +1,49 @@
+# Global system configuration (SSOT for runtime, outer budget, OLS meta-evolution, and track registry)
+runtime_profile: ci_mock
+sandbox_mode: subprocess_pgroup
+workspace_root: workspace
+ledger_db_path: workspace/ledger.sqlite
+eval_manifest_path: eval_readonly/integrity_manifest.sha256
+eval_manifest_anchor_sha256: null
+
+api_timeout_sec: 60.0
+max_http_retries: 3
+max_schema_retries: 2
+default_max_output_tokens: 4096
+daily_budget_usd: 10.0
+run_budget_usd: 2.0
+
+judge_timeout_sec: 30.0
+sandbox_train_timeout_sec: 120.0
+sandbox_infer_timeout_sec: 60.0
+hardware_poll_interval_sec: 0.1
+max_predictions_bytes: 20971520
+
+min_trials: 2
+max_consecutive_rollbacks: 3
+cooldown_cycles: 2
+slope_epsilon: 0.005
+min_valid_rate_floor: 0.6
+eval_seeds:
+  - 42
+  - 1337
+fixed_val_subset: true
+knowledge_cutoff_date: "2026-01-01"
+
+tracks:
+  track_a:
+    track_id: track_a
+    track_dir: tracks/track_a_llm
+    runner_module: tracks.track_a_llm.runner
+    harness_dir: harnesses/track_a_llm
+    judge_module: eval_readonly.judges.track_a_judge
+    baseline_runner_module: eval_readonly.baselines.llm_baseline_runner
+    schedule_path: configs/schedule_track_a.yaml
+  track_b:
+    track_id: track_b
+    track_dir: tracks/track_b_vision
+    runner_module: tracks.track_b_vision.runner
+    harness_dir: harnesses/track_b_vision
+    judge_module: eval_readonly.judges.track_b_judge
+    baseline_runner_module: eval_readonly.baselines.vision_baseline_runner
+    schedule_path: configs/schedule_track_b.yaml

@@ -1,0 +1,18 @@
+# Track B (Vision) alternating axis-freeze schedule (M14-M15)
+track_id: track_b
+max_cycles_per_axis: 1
+axes:
+  - axis_id: data_augment
+    description: Hard-case vision augmentation recipe (M14)
+    mutable_files:
+      - tracks/track_b_vision/data_augment.py
+  - axis_id: model_and_loss
+    description: Micro-architecture blocks, loss/optimizer, and training recipe (M14)
+    mutable_files:
+      - tracks/track_b_vision/model_blocks.py
+      - tracks/track_b_vision/loss_and_optim.py
+      - tracks/track_b_vision/train_vision.py
+  - axis_id: export_and_kernel
+    description: ONNX/INT8 export recipe and pure-tensor post-processing operators (M15)
+    mutable_files:
+      - tracks/track_b_vision/export_and_kernel.py
