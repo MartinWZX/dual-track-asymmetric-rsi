@@ -14,8 +14,8 @@
 | `MS5` | `VERIFIED` | `feat/milestone-5` | `milestone-5-verified` | `2273187` | 103 tracked files (+10); S2 genealogy parser, fail-closed sanitizer, FTS5 retriever, seed lineages, 469/469 tests passed |
 | `MS6` | `VERIFIED` | `feat/milestone-6` | `milestone-6-verified` | `894e290` | 121 tracked files (+18); S5 Track B Vision (`M14`–`M15`), baseline, Layer A/B vision datasets, manifest re-signed, mock PoC `GO` (`LIVE_POC_DEFERRED_AWAITING_GPU_API`), 479/479 tests passed |
 | `MS7` | `VERIFIED` | `feat/milestone-7` | `milestone-7-verified` | `89e6350` | 139 tracked files (+18); S4 Track A LLM (`M11`–`M13`), baseline, Layer A/B LLM datasets, `src/cli.py`, `export_pareto_dashboard.py`, manifest re-signed, 491/491 tests passed |
-| `MS8` | `VERIFIED` | `feat/milestone-8` | `milestone-8-verified` | *(pending merge)* | 140 tracked files (+1); `M1`–`M18` edge & config-sensitivity matrix (106 tests) + `DEF-MS8-001` NUL-byte egress fix in `src/outer/planner.py`, 597/597 tests passed |
-| `MS9` | `PENDING` | — | — | — | Independent adversarial red-team & consistency audit |
+| `MS8` | `VERIFIED` | `feat/milestone-8` | `milestone-8-verified` | `51860a3` | 140 tracked files (+1); `M1`–`M18` edge & config-sensitivity matrix (106 tests) + `DEF-MS8-001` NUL-byte egress fix in `src/outer/planner.py`, 597/597 tests passed |
+| `MS9` | `VERIFIED` | `feat/milestone-9` | `milestone-9-verified` | *(pending merge)* | 142 tracked files (+2); A5 5-class red-team suite (104 tests) + A4/A3 spec-code consistency suite (13 tests) + `DEF-MS9-001..003` remediations, 714/714 tests passed |
 | `MS10` | `PENDING` | — | — | — | Dual-layer E2E four-loop integration verification |
 | `MS11` | `PENDING` | — | — | — | Bilingual README, SVGs, readiness report & release |
 
@@ -27,6 +27,9 @@
 | `ms2` | `tests/unit/test_contracts_and_config.py` | `DEF-MS2-001` | Allow MS2-signed 64-hex `eval_manifest_anchor_sha256` (or `None`) in `test_real_configs_load_and_validate_successfully` after `eval_readonly` manifest generation. |
 | `ms4` | `tests/unit/test_s3_orchestrator.py` | `DEF-MS4-001` | Fix `ruff` `I001` import sorting between third-party `pytest` and first-party `src.orchestrator.*` in `tests/unit/test_s3_orchestrator.py:8-56`. |
 | `ms8` | `src/outer/planner.py` | `DEF-MS8-001` | Validate raw NUL bytes (`\x00`) across unescaped string fields of `FailureSliceSummary` and `EvolutionDiffTriplet` before `json.dumps` escaping in `planner.py:_validate_egress_inputs`. |
+| `ms9` | `src/runtime/sandbox_runner.py` | `DEF-MS9-001` | Stage only the inputs file into `<run_dir>/phase2_inputs/` before mounting `:/inputs:ro` in Docker Phase 2 infer so sibling `*_truth.jsonl` files are never exposed (`FINDING-MS9-DOCKER-MOUNT-1`). |
+| `ms9` | `src/outer/api_router.py` | `DEF-MS9-002` | Validate `base_url` in `ApiRouter._build_request` via `urlsplit()` to fail closed with `CloudEgressPrivacyError` on query, fragment, or userinfo credentials (`FINDING-MS9-API-URL-QUERY-1`). |
+| `ms9` | `src/contracts/redactor.py` | `DEF-MS9-003` | Detect `_URL_QUERY_SECRET_RE` in `contains_sensitive_data()` so URL query secrets fail closed in planner/patch egress checks (`FINDING-MS9-REDACTOR-QUERY-1`). |
 
 ## MS0 Empirical Verification Evidence
 
@@ -92,4 +95,11 @@
 - **Tracked File Count**: `140` (`git ls-files | wc -l`, `MS7=139` + `MS8=1`, matching `docs/SPEC_MODULES.md:324` and `FILE_MILESTONE_REGISTRY`).
 - **Edge Matrix & Bounded Rework**: `tests/unit/test_m1_m18_edge_matrix.py` (106 tests across `M1`–`M18` edge & config-sensitivity matrix) uncovered `DEF-MS8-001` (escaped NUL bytes in `src/outer/planner.py`), logged under `ms8` in `## Scope Deviation Log` and fixed in 1 rework cycle.
 - **Checks**: `uv run --frozen ruff check src tracks eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src tracks eval_readonly scripts` (exit 0, 69 files) + `uv run --frozen mypy tests` (exit 0, 18 files), `audit_consistency.py --stage ms8` (exit 0), `audit_privacy.py --all` (exit 0, 140 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (597 passed).
+
+## MS9 Empirical Verification Evidence
+
+- **Tracked File Count**: `142` (`git ls-files | wc -l`, `MS8=140` + `MS9=2`, matching `docs/SPEC_MODULES.md:325` and `FILE_MILESTONE_REGISTRY`).
+- **Red-Team & Consistency Suites**: `tests/security/test_redteam_guardrails.py` (104 tests across 5 threat classes + full Git history privacy + MIT/Apache-2.0 verification) and `tests/security/test_spec_code_consistency.py` (13 tests automating `.agents/handoff/CONSISTENCY_AUDIT_CHECKLIST.md`).
+- **Bounded Rework (`DEF-MS9-001..003`)**: Remediated `sandbox_runner.py` Phase 2 Docker `/inputs` staging, `api_router.py` `base_url` validation, and `redactor.py` URL query secret detection in 1 rework cycle.
+- **Checks**: `uv run --frozen ruff check src tracks eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src tracks eval_readonly scripts` (exit 0, 69 files) + `uv run --frozen mypy tests` (exit 0, 20 files), `audit_consistency.py --stage ms9` (exit 0), `audit_privacy.py --all` (exit 0, 142 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (714 passed).
 

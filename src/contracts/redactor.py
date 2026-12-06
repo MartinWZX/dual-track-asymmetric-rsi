@@ -234,6 +234,11 @@ def contains_sensitive_data(text: str) -> list[str]:
         categories.add("pem_key")
     if _URL_CRED_RE.search(text):
         categories.add("url_credentials")
+    if any(
+        m.group(2) not in {REDACTED_PLACEHOLDER, "%5BREDACTED%5D"}
+        for m in _URL_QUERY_SECRET_RE.finditer(text)
+    ):
+        categories.add("url_query_secret")
     if _WIN_DRIVE_RE.search(text) or _UNC_PATH_RE.search(text) or _UNIX_HOST_PATH_RE.search(text):
         categories.add("host_path")
     if _RFC1918_RE.search(text):
