@@ -260,7 +260,10 @@ def test_real_configs_load_and_validate_successfully() -> None:
     assert isinstance(bench, ExtrapolationBenchConfig)
 
     assert system.runtime_profile == "ci_mock"
-    assert system.eval_manifest_anchor_sha256 is None
+    assert (
+        system.eval_manifest_anchor_sha256 is None
+        or len(system.eval_manifest_anchor_sha256) == 64
+    )
     assert system.api_timeout_sec == pytest.approx(60.0)
     assert system.max_http_retries == 3
     assert system.max_schema_retries == 2

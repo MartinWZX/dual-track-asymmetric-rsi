@@ -7,8 +7,8 @@
 | Milestone | Status | Branch | Tag | Main HEAD SHA | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `MS0` | `VERIFIED` | `feat/milestone-0` | `milestone-0-verified` | `f17329f` | 30 tracked files; 23/23 blind unit tests passed; 0 lint/mypy/audit/privacy findings |
-| `MS1` | `VERIFIED` | `feat/milestone-1` | `milestone-1-verified` | *(pending merge)* | 53 tracked files (+23); 34/34 unit tests passed; 0 lint/mypy/audit/privacy findings |
-| `MS2` | `PENDING` | — | — | — | S6 runtime, pure-stdlib judges, 5-table ledger (`M16`–`M18`) |
+| `MS1` | `VERIFIED` | `feat/milestone-1` | `milestone-1-verified` | `4630381` | 53 tracked files (+23); 34/34 unit tests passed; 0 lint/mypy/audit/privacy findings |
+| `MS2` | `VERIFIED` | `feat/milestone-2` | `milestone-2-verified` | *(pending merge)* | 71 tracked files (+18); S6 runtime, pure-stdlib judges, 5-table ledger, manifest anchor, 66/66 tests passed |
 | `MS3` | `PENDING` | — | — | — | S3 scheduler, AST patch engine, island ratchet (`M8`–`M10`) |
 | `MS4` | `PENDING` | — | — | — | S1 cloud gateway & L4 paired A/B OLS (`M1`–`M4`) |
 | `MS5` | `PENDING` | — | — | — | S2 genealogy knowledge engine (`M5`–`M7`) |
@@ -24,6 +24,7 @@
 | milestone | file_path | defect_id | reason |
 | :--- | :--- | :--- | :--- |
 | `ms1` | `tests/unit/test_audit_and_privacy.py` | `DEF-MS1-001` | Add missing blank line between third-party `pytest` and first-party `scripts` import (`ruff` `I001`) so Gate 1 `ruff check src scripts tests` exits 0. |
+| `ms2` | `tests/unit/test_contracts_and_config.py` | `DEF-MS2-001` | Allow MS2-signed 64-hex `eval_manifest_anchor_sha256` (or `None`) in `test_real_configs_load_and_validate_successfully` after `eval_readonly` manifest generation. |
 
 ## MS0 Empirical Verification Evidence
 
@@ -38,4 +39,12 @@
 - **A4 Review Verdict**: `APPROVE` in `.agents/handoff/REVIEW_VERDICT.json` (0 defects, 0 advisory warnings).
 - **Blind TDD Order**: `tests/unit/test_contracts_and_config.py` committed in `c95eb38` prior to `A2` implementation in `2f58005`; L0 frozen signatures synced back to `docs/SPEC_MODULES.md` in `050c657`.
 - **Checks**: `uv run --frozen ruff check src scripts tests` (exit 0), `uv run --frozen mypy --strict src scripts` (exit 0, 21 files) + `uv run --frozen mypy tests` (exit 0, 6 files), `audit_consistency.py --stage ms1` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, 53 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (34 passed).
+
+## MS2 Empirical Verification Evidence
+
+- **Tracked File Count**: `71` (`git ls-files | wc -l`, `MS1=53` + `MS2=18`, matching `docs/SPEC_MODULES.md:318` and `FILE_MILESTONE_REGISTRY`).
+- **A1 Compliance**: `karpathy/autoresearch` (`MIT`) recorded in `docs/references/s6_reference_analysis.md` and `THIRD_PARTY_NOTICES.md`.
+- **Blind TDD & Red-Team**: `tests/unit/test_s6_runtime_and_judge.py` committed in `eb66dcf` prior to A2 S6 implementation; `tests/security/test_s6_tamper.py` (9 tamper tests) passed.
+- **Manifest Anchor**: `eval_readonly/integrity_manifest.sha256` generated via `verify_readonly_hash.py --generate` (`44f5faa2fc3863f17a59981431f1e0c53446843f89a86ffa7a7b99a68e1154ed`) and synced to `configs/system.yaml`.
+- **Checks**: `uv run --frozen ruff check src eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src eval_readonly scripts` (exit 0) + `uv run --frozen mypy tests` (exit 0), `audit_consistency.py --stage ms2` (exit 0), `audit_privacy.py --all` (exit 0, 71 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (66 passed).
 

@@ -299,12 +299,10 @@ def test_hardware_monitor_timeout_and_missing_nvml(
 def test_terminate_process_tree_stops_running_process(tmp_path: Path) -> None:
     from src.runtime.hardware_monitor import terminate_process_tree
 
-    popen_kwargs: dict[str, object] = {"cwd": tmp_path}
-    if os.name == "posix":
-        popen_kwargs["start_new_session"] = True
     proc = subprocess.Popen(
         [sys.executable, "-c", "import time; time.sleep(30)"],
-        **popen_kwargs,  # type: ignore[arg-type]
+        cwd=tmp_path,
+        start_new_session=(os.name == "posix"),
     )
     try:
         assert proc.poll() is None
