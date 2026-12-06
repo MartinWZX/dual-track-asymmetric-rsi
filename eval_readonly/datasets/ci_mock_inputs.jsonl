@@ -1,0 +1,6 @@
+{"sample_id": "ci_001", "payload": {"prompt": "Identify the primary geometric object and count: one red circle at top-left.", "image_features": [[0.9, 0.1, 0.2, 0.8]], "width": 64, "height": 64}}
+{"sample_id": "ci_002", "payload": {"prompt": "Identify the primary vehicle and count: two blue cars in lane two.", "image_features": [[0.2, 0.8, 0.7, 0.4]], "width": 64, "height": 64}}
+{"sample_id": "ci_003", "payload": {"prompt": "Read the sign status when the gate is closed and signal is amber.", "image_features": [[0.6, 0.5, 0.1, 0.9]], "width": 64, "height": 64}}
+{"sample_id": "ci_004", "payload": {"prompt": "Count the pedestrians crossing the marked crosswalk.", "image_features": [[0.4, 0.3, 0.8, 0.6]], "width": 64, "height": 64}}
+{"sample_id": "ci_005", "payload": {"prompt": "Detect the small traffic cone positioned near the curb.", "image_features": [[0.7, 0.4, 0.3, 0.2]], "width": 64, "height": 64}}
+{"sample_id": "ci_006", "payload": {"prompt": "Determine whether the bicycle is occluded behind the bus.", "image_features": [[0.3, 0.6, 0.5, 0.7]], "width": 64, "height": 64}}

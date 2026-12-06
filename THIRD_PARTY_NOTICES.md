@@ -8,4 +8,5 @@ Entries are added by **A1 (OSS Scout)** prior to implementing each subsystem, re
 
 | Subsystem | Reference Repository | SPDX License | Copyright Holder(s) | Analysis Card |
 | :--- | :--- | :--- | :--- | :--- |
-| *(Pending MS2–MS7 A1 verification)* | — | — | — | — |
+| S6 | karpathy/autoresearch | MIT | Andrej Karpathy (2026; declared in `README.md`, no standalone `LICENSE` file) | `docs/references/s6_reference_analysis.md` |
+| *(Pending MS3–MS7 A1 verification)* | — | — | — | — |
