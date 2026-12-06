@@ -10,8 +10,8 @@
 | `MS1` | `VERIFIED` | `feat/milestone-1` | `milestone-1-verified` | `4630381` | 53 tracked files (+23); 34/34 unit tests passed; 0 lint/mypy/audit/privacy findings |
 | `MS2` | `VERIFIED` | `feat/milestone-2` | `milestone-2-verified` | `8676630` | 71 tracked files (+18); S6 runtime, pure-stdlib judges, 5-table ledger, manifest anchor, 66/66 tests passed |
 | `MS3` | `VERIFIED` | `feat/milestone-3` | `milestone-3-verified` | `be10515` | 78 tracked files (+7); S3 scheduler, AST whitelist patch engine, per-benchmark island ratchet, 317/317 tests passed |
-| `MS4` | `VERIFIED` | `feat/milestone-4` | `milestone-4-verified` | *(pending merge)* | 93 tracked files (+15); S1 cloud router, harness registry, OLS meta-evolver, planner, harnesses, 340/340 tests passed |
-| `MS5` | `PENDING` | — | — | — | S2 genealogy knowledge engine (`M5`–`M7`) |
+| `MS4` | `VERIFIED` | `feat/milestone-4` | `milestone-4-verified` | `ee7e67d` | 93 tracked files (+15); S1 cloud router, harness registry, OLS meta-evolver, planner, harnesses, 340/340 tests passed |
+| `MS5` | `VERIFIED` | `feat/milestone-5` | `milestone-5-verified` | *(pending merge)* | 103 tracked files (+10); S2 genealogy parser, fail-closed sanitizer, FTS5 retriever, seed lineages, 469/469 tests passed |
 | `MS6` | `PENDING` | — | — | — | S5 Track B vision & vertical-slice PoC (`M14`–`M15`) |
 | `MS7` | `PENDING` | — | — | — | S4 Track A LLM & unified CLI (`M11`–`M13`) |
 | `MS8` | `PENDING` | — | — | — | Full `M1`–`M18` edge & sensitivity matrix |
@@ -62,4 +62,11 @@
 - **A1 Compliance**: `GAIR-NLP/ASI-Arch` (`Apache-2.0`) verified and recorded in `docs/references/s1_reference_analysis.md` and `THIRD_PARTY_NOTICES.md`.
 - **Blind TDD Order**: `tests/unit/test_s1_outer_and_meta.py` (23 tests) committed in `b7cfa6d` prior to `src/outer/` and `harnesses/` implementation.
 - **Checks**: `uv run --frozen ruff check src eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src eval_readonly scripts` (exit 0) + `uv run --frozen mypy tests` (exit 0), `audit_consistency.py --stage ms4` (exit 0), `audit_privacy.py --all` (exit 0, 93 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (340 passed).
+
+## MS5 Empirical Verification Evidence
+
+- **Tracked File Count**: `103` (`git ls-files | wc -l`, `MS4=93` + `MS5=10`, matching `docs/SPEC_MODULES.md:321` and `FILE_MILESTONE_REGISTRY`).
+- **A1 Compliance**: `GAIR-NLP/ASI-Arch` (`Apache-2.0`) Cognition Base analysis recorded in `docs/references/s2_reference_analysis.md` and `THIRD_PARTY_NOTICES.md`.
+- **Blind TDD & Red-Team**: `tests/unit/test_s2_knowledge_engine.py` (35 tests) committed in `c2dfcfb` prior to `src/knowledge_engine/` implementation; `tests/security/test_s2_temporal_leakage.py` (94 adversarial temporal/concept/FTS5 tests) passed after `FINDING-MS5-SANITIZER-1` remediation in `src/knowledge_engine/diff_sanitizer.py`.
+- **Checks**: `uv run --frozen ruff check src eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src eval_readonly scripts` (exit 0) + `uv run --frozen mypy tests` (exit 0), `audit_consistency.py --stage ms5` (exit 0), `audit_privacy.py --all` (exit 0, 103 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (469 passed).
 

@@ -8,12 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from scripts.ingest_lineage import main as ingest_main
 from scripts.ingest_lineage import run_ingest
-from src.knowledge_engine.diff_sanitizer import DiffSanitizer
-from src.knowledge_engine.genealogy_parser import GenealogyParser
-from src.knowledge_engine.retriever import KnowledgeRetriever
-
 from src.contracts.exceptions import RsiBaseError, TemporalLeakageError
 from src.contracts.interfaces.s2_knowledge import (
     DiffSanitizerProtocol,
@@ -26,6 +23,9 @@ from src.contracts.schemas.evolution_diff import (
     PaperGenealogyNode,
     SanitizedKnowledgeBatch,
 )
+from src.knowledge_engine.diff_sanitizer import DiffSanitizer
+from src.knowledge_engine.genealogy_parser import GenealogyParser
+from src.knowledge_engine.retriever import KnowledgeRetriever
 
 
 def _make_node(
