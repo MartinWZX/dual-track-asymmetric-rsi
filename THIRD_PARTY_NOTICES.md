@@ -13,4 +13,6 @@ Entries are added by **A1 (OSS Scout)** prior to implementing each subsystem, re
 | S3 | algorithmicsuperintelligence/openevolve | Apache-2.0 | algorithmicsuperintelligence / codelion (2025; `LICENSE` and `pyproject.toml`) | `docs/references/s3_reference_analysis.md` |
 | S1 | GAIR-NLP/ASI-Arch | Apache-2.0 | GAIR-NLP / ASI-Arch authors (2025; `LICENSE` at repository root and `arXiv:2507.18074`) | `docs/references/s1_reference_analysis.md` |
 | S2 | GAIR-NLP/ASI-Arch (Cognition Base) | Apache-2.0 | GAIR-NLP / ASI-Arch authors (2025; `LICENSE` at repository root and `arXiv:2507.18074`) | `docs/references/s2_reference_analysis.md` |
-| *(Pending MS6–MS7 A1 verification)* | — | — | — | — |
+| S5 | lyuwenyu/RT-DETR | Apache-2.0 | lyuwenyu / RT-DETR authors (2023–2024; `LICENSE` at repository root) | `docs/references/s5_reference_analysis.md` |
+| S5 | facebookresearch/sam2 | Apache-2.0 | Meta Platforms, Inc. and affiliates (2024; `LICENSE` at repository root and source headers) | `docs/references/s5_reference_analysis.md` |
+| *(Pending MS7 A1 verification)* | — | — | — | — |

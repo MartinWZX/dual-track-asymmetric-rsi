@@ -1,0 +1,12 @@
+{"sample_id": "lin_vis_001", "target": {"label": "cone", "boxes": [[24.0, 24.0, 36.0, 42.0]]}, "error_bucket": "small_object_miss"}
+{"sample_id": "lin_vis_002", "target": {"label": "person", "boxes": [[14.0, 18.0, 28.0, 48.0], [32.0, 18.0, 46.0, 48.0]]}, "error_bucket": "occlusion_false_negative"}
+{"sample_id": "lin_vis_003", "target": {"label": "traffic_signal", "boxes": [[22.0, 12.0, 38.0, 36.0]]}, "error_bucket": "int8_calibration_drop"}
+{"sample_id": "lin_vis_004", "target": {"label": "bicycle", "boxes": [[18.0, 22.0, 44.0, 48.0]]}, "error_bucket": "occlusion_false_negative"}
+{"sample_id": "lin_vis_005", "target": {"label": "person", "boxes": [[10.0, 18.0, 22.0, 48.0], [26.0, 18.0, 38.0, 48.0], [42.0, 18.0, 54.0, 48.0]]}, "error_bucket": "occlusion_false_negative"}
+{"sample_id": "lin_vis_006", "target": {"label": "car", "boxes": [[10.0, 20.0, 30.0, 42.0], [34.0, 20.0, 54.0, 42.0]]}, "error_bucket": "occlusion_false_negative"}
+{"sample_id": "lin_vis_007", "target": {"label": "circle", "boxes": [[20.0, 20.0, 36.0, 36.0]]}, "error_bucket": "small_object_miss"}
+{"sample_id": "lin_vis_008", "target": {"label": "truck", "boxes": [[12.0, 16.0, 50.0, 46.0]]}, "error_bucket": "int8_calibration_drop"}
+{"sample_id": "lin_vis_009", "target": {"label": "motorcycle", "boxes": [[18.0, 22.0, 42.0, 46.0]]}, "error_bucket": "occlusion_false_negative"}
+{"sample_id": "lin_vis_010", "target": {"label": "cone", "boxes": [[16.0, 24.0, 28.0, 42.0], [36.0, 24.0, 48.0, 42.0]]}, "error_bucket": "small_object_miss"}
+{"sample_id": "lin_vis_011", "target": {"label": "bus", "boxes": [[12.0, 16.0, 52.0, 46.0]]}, "error_bucket": "occlusion_false_negative"}
+{"sample_id": "lin_vis_012", "target": {"label": "triangle", "boxes": [[18.0, 14.0, 42.0, 38.0]]}, "error_bucket": "int8_calibration_drop"}
