@@ -13,8 +13,8 @@
 | `MS4` | `VERIFIED` | `feat/milestone-4` | `milestone-4-verified` | `ee7e67d` | 93 tracked files (+15); S1 cloud router, harness registry, OLS meta-evolver, planner, harnesses, 340/340 tests passed |
 | `MS5` | `VERIFIED` | `feat/milestone-5` | `milestone-5-verified` | `2273187` | 103 tracked files (+10); S2 genealogy parser, fail-closed sanitizer, FTS5 retriever, seed lineages, 469/469 tests passed |
 | `MS6` | `VERIFIED` | `feat/milestone-6` | `milestone-6-verified` | `894e290` | 121 tracked files (+18); S5 Track B Vision (`M14`–`M15`), baseline, Layer A/B vision datasets, manifest re-signed, mock PoC `GO` (`LIVE_POC_DEFERRED_AWAITING_GPU_API`), 479/479 tests passed |
-| `MS7` | `VERIFIED` | `feat/milestone-7` | `milestone-7-verified` | *(pending merge)* | 139 tracked files (+18); S4 Track A LLM (`M11`–`M13`), baseline, Layer A/B LLM datasets, `src/cli.py`, `export_pareto_dashboard.py`, manifest re-signed, 491/491 tests passed |
-| `MS8` | `PENDING` | — | — | — | Full `M1`–`M18` edge & sensitivity matrix |
+| `MS7` | `VERIFIED` | `feat/milestone-7` | `milestone-7-verified` | `89e6350` | 139 tracked files (+18); S4 Track A LLM (`M11`–`M13`), baseline, Layer A/B LLM datasets, `src/cli.py`, `export_pareto_dashboard.py`, manifest re-signed, 491/491 tests passed |
+| `MS8` | `VERIFIED` | `feat/milestone-8` | `milestone-8-verified` | *(pending merge)* | 140 tracked files (+1); `M1`–`M18` edge & config-sensitivity matrix (106 tests) + `DEF-MS8-001` NUL-byte egress fix in `src/outer/planner.py`, 597/597 tests passed |
 | `MS9` | `PENDING` | — | — | — | Independent adversarial red-team & consistency audit |
 | `MS10` | `PENDING` | — | — | — | Dual-layer E2E four-loop integration verification |
 | `MS11` | `PENDING` | — | — | — | Bilingual README, SVGs, readiness report & release |
@@ -26,6 +26,7 @@
 | `ms1` | `tests/unit/test_audit_and_privacy.py` | `DEF-MS1-001` | Add missing blank line between third-party `pytest` and first-party `scripts` import (`ruff` `I001`) so Gate 1 `ruff check src scripts tests` exits 0. |
 | `ms2` | `tests/unit/test_contracts_and_config.py` | `DEF-MS2-001` | Allow MS2-signed 64-hex `eval_manifest_anchor_sha256` (or `None`) in `test_real_configs_load_and_validate_successfully` after `eval_readonly` manifest generation. |
 | `ms4` | `tests/unit/test_s3_orchestrator.py` | `DEF-MS4-001` | Fix `ruff` `I001` import sorting between third-party `pytest` and first-party `src.orchestrator.*` in `tests/unit/test_s3_orchestrator.py:8-56`. |
+| `ms8` | `src/outer/planner.py` | `DEF-MS8-001` | Validate raw NUL bytes (`\x00`) across unescaped string fields of `FailureSliceSummary` and `EvolutionDiffTriplet` before `json.dumps` escaping in `planner.py:_validate_egress_inputs`. |
 
 ## MS0 Empirical Verification Evidence
 
@@ -85,4 +86,10 @@
 - **Blind TDD & CLI Wiring**: `tests/unit/test_s4_track_a.py` (7 tests) and `tests/unit/test_cli_wiring.py` (5 tests) committed in `3ad0304` prior to Track A & CLI implementation (line 234 updated to `evolution_triplets`).
 - **Manifest Anchor**: Re-signed `eval_readonly/integrity_manifest.sha256` (`85dc937d33dfe4b731910184a86d2580b42a01a203447a6b5b18a9bb2f0f64d9`) synced to `configs/system.yaml`.
 - **Checks**: `uv run --frozen ruff check src tracks eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src tracks eval_readonly scripts` (exit 0, 69 files) + `uv run --frozen mypy tests` (exit 0, 17 files), `audit_consistency.py --stage ms7` (exit 0), `audit_privacy.py --all` (exit 0, 139 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (491 passed).
+
+## MS8 Empirical Verification Evidence
+
+- **Tracked File Count**: `140` (`git ls-files | wc -l`, `MS7=139` + `MS8=1`, matching `docs/SPEC_MODULES.md:324` and `FILE_MILESTONE_REGISTRY`).
+- **Edge Matrix & Bounded Rework**: `tests/unit/test_m1_m18_edge_matrix.py` (106 tests across `M1`–`M18` edge & config-sensitivity matrix) uncovered `DEF-MS8-001` (escaped NUL bytes in `src/outer/planner.py`), logged under `ms8` in `## Scope Deviation Log` and fixed in 1 rework cycle.
+- **Checks**: `uv run --frozen ruff check src tracks eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src tracks eval_readonly scripts` (exit 0, 69 files) + `uv run --frozen mypy tests` (exit 0, 18 files), `audit_consistency.py --stage ms8` (exit 0), `audit_privacy.py --all` (exit 0, 140 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (597 passed).
 
