@@ -1,0 +1,20 @@
+#!/usr/bin/env sh
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+cd "$REPO_ROOT"
+
+if [ -x "$REPO_ROOT/.venv/bin/python" ]; then
+    exec "$REPO_ROOT/.venv/bin/python" "$REPO_ROOT/scripts/audit_privacy.py" --staged
+elif [ -x "$REPO_ROOT/.venv/Scripts/python.exe" ]; then
+    exec "$REPO_ROOT/.venv/Scripts/python.exe" "$REPO_ROOT/scripts/audit_privacy.py" --staged
+elif command -v uv >/dev/null 2>&1; then
+    exec uv run --no-sync python "$REPO_ROOT/scripts/audit_privacy.py" --staged
+elif command -v python3 >/dev/null 2>&1; then
+    exec "$(command -v python3)" "$REPO_ROOT/scripts/audit_privacy.py" --staged
+elif command -v python >/dev/null 2>&1; then
+    exec "$(command -v python)" "$REPO_ROOT/scripts/audit_privacy.py" --staged
+else
+    echo "ERROR: No Python interpreter found (.venv, uv, python3, or python); failing closed." >&2
+    exit 1
+fi
