@@ -11,8 +11,8 @@
 | `MS2` | `VERIFIED` | `feat/milestone-2` | `milestone-2-verified` | `8676630` | 71 tracked files (+18); S6 runtime, pure-stdlib judges, 5-table ledger, manifest anchor, 66/66 tests passed |
 | `MS3` | `VERIFIED` | `feat/milestone-3` | `milestone-3-verified` | `be10515` | 78 tracked files (+7); S3 scheduler, AST whitelist patch engine, per-benchmark island ratchet, 317/317 tests passed |
 | `MS4` | `VERIFIED` | `feat/milestone-4` | `milestone-4-verified` | `ee7e67d` | 93 tracked files (+15); S1 cloud router, harness registry, OLS meta-evolver, planner, harnesses, 340/340 tests passed |
-| `MS5` | `VERIFIED` | `feat/milestone-5` | `milestone-5-verified` | *(pending merge)* | 103 tracked files (+10); S2 genealogy parser, fail-closed sanitizer, FTS5 retriever, seed lineages, 469/469 tests passed |
-| `MS6` | `PENDING` | — | — | — | S5 Track B vision & vertical-slice PoC (`M14`–`M15`) |
+| `MS5` | `VERIFIED` | `feat/milestone-5` | `milestone-5-verified` | `2273187` | 103 tracked files (+10); S2 genealogy parser, fail-closed sanitizer, FTS5 retriever, seed lineages, 469/469 tests passed |
+| `MS6` | `VERIFIED` | `feat/milestone-6` | `milestone-6-verified` | *(pending merge)* | 121 tracked files (+18); S5 Track B Vision (`M14`–`M15`), baseline, Layer A/B vision datasets, manifest re-signed, mock PoC `GO` (`LIVE_POC_DEFERRED_AWAITING_GPU_API`), 479/479 tests passed |
 | `MS7` | `PENDING` | — | — | — | S4 Track A LLM & unified CLI (`M11`–`M13`) |
 | `MS8` | `PENDING` | — | — | — | Full `M1`–`M18` edge & sensitivity matrix |
 | `MS9` | `PENDING` | — | — | — | Independent adversarial red-team & consistency audit |
@@ -69,4 +69,12 @@
 - **A1 Compliance**: `GAIR-NLP/ASI-Arch` (`Apache-2.0`) Cognition Base analysis recorded in `docs/references/s2_reference_analysis.md` and `THIRD_PARTY_NOTICES.md`.
 - **Blind TDD & Red-Team**: `tests/unit/test_s2_knowledge_engine.py` (35 tests) committed in `c2dfcfb` prior to `src/knowledge_engine/` implementation; `tests/security/test_s2_temporal_leakage.py` (94 adversarial temporal/concept/FTS5 tests) passed after `FINDING-MS5-SANITIZER-1` remediation in `src/knowledge_engine/diff_sanitizer.py`.
 - **Checks**: `uv run --frozen ruff check src eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src eval_readonly scripts` (exit 0) + `uv run --frozen mypy tests` (exit 0), `audit_consistency.py --stage ms5` (exit 0), `audit_privacy.py --all` (exit 0, 103 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (469 passed).
+
+## MS6 Empirical Verification Evidence
+
+- **Tracked File Count**: `121` (`git ls-files | wc -l`, `MS5=103` + `MS6=18`, matching `docs/SPEC_MODULES.md:322` and `FILE_MILESTONE_REGISTRY`).
+- **A1 Compliance**: `lyuwenyu/RT-DETR` (`Apache-2.0`) and `facebookresearch/sam2` (`Apache-2.0`) verified and recorded in `docs/references/s5_reference_analysis.md` and `THIRD_PARTY_NOTICES.md` (zero `ultralytics`).
+- **Blind TDD & PoC**: `tests/unit/test_s5_track_b.py` (7 tests) and `tests/unit/test_smoke_and_poc_mock.py` (3 tests) committed in `4a74975` prior to Track B & PoC implementation. `smoke_live_check.py --dry-run` (`passed=true`, `$0.10` cap, `64` tokens) and `poc_vertical_slice.py --mock` (`go_nogo="GO"`, `compile_rate=1.0`, `rounds_completed=3`) documented in `docs/POC_VALIDATION_REPORT.md` (`LIVE_POC_DEFERRED_AWAITING_GPU_API`).
+- **Manifest Anchor**: Re-signed `eval_readonly/integrity_manifest.sha256` (`02c27e8ee59e5a81db33629505699a915b70c0d0b84aab6c95ea991ed0ef7fcb`) synced to `configs/system.yaml`.
+- **Checks**: `uv run --frozen ruff check src tracks eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src tracks eval_readonly scripts` (exit 0) + `uv run --frozen mypy tests` (exit 0), `audit_consistency.py --stage ms6` (exit 0), `audit_privacy.py --all` (exit 0, 121 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (479 passed).
 
