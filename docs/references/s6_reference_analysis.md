@@ -37,7 +37,7 @@
   - `src/runtime/sandbox_runner.py` strengthens file-convention discipline into process and filesystem isolation using two-phase execution (`--phase train` followed by `--phase infer`), matching `SandboxRunnerProtocol` in `src/contracts/interfaces/s6_runtime.py`.
   - Under `subprocess_pgroup`, `os.environ` is stripped to a minimal allowlist with `PYTHONDONTWRITEBYTECODE="1"`, `PYTHONUTF8="1"`, `PYTHONIOENCODING="utf-8"`, isolated temporary directories (`<run_dir>/tmp`), and explicit `--train-data` validation prohibiting paths inside `eval_readonly/` (`ReadOnlyViolationError`).
   - Under `docker` mode (`--read-only --network=none`), ground-truth datasets, `eval_readonly/judges/`, `src/`, `configs/`, and `harnesses/` are never mounted into the candidate container.
-  - Resource accounting uses a 3-state `VramScope` (`process_tree_nvml`, `device_fallback_nvml`, `mock`) polled at `hardware_poll_interval_sec`.
+  - Resource accounting uses a 3-state `VramScope` (`process_nvml`, `device_fallback`, `cpu_mock_zero`) polled at `hardware_poll_interval_sec`.
 
 ### 2.3 Single-Scalar Metric Generalized to Constrained Pareto Evaluation (`M17`)
 
