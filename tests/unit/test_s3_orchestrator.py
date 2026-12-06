@@ -6,9 +6,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from src.orchestrator.island_ratchet import IslandRatchet
-from src.orchestrator.patch_engine import PatchEngine
-from src.orchestrator.scheduler import OrchestratorScheduler
 
 from src.contracts.exceptions import IntegrityViolationError, PatchValidationError
 from src.contracts.interfaces.s1_outer import HarnessRegistryProtocol, PlannerProtocol
@@ -54,6 +51,9 @@ from src.contracts.schemas.meta_review import (
     HarnessRevisionProposal,
     MetaRevisionDecision,
 )
+from src.orchestrator.island_ratchet import IslandRatchet
+from src.orchestrator.patch_engine import PatchEngine
+from src.orchestrator.scheduler import OrchestratorScheduler
 
 _HEX64_MANIFEST = "a" * 64
 _HEX64_CONFIG = "b" * 64

@@ -9,8 +9,8 @@
 | `MS0` | `VERIFIED` | `feat/milestone-0` | `milestone-0-verified` | `f17329f` | 30 tracked files; 23/23 blind unit tests passed; 0 lint/mypy/audit/privacy findings |
 | `MS1` | `VERIFIED` | `feat/milestone-1` | `milestone-1-verified` | `4630381` | 53 tracked files (+23); 34/34 unit tests passed; 0 lint/mypy/audit/privacy findings |
 | `MS2` | `VERIFIED` | `feat/milestone-2` | `milestone-2-verified` | `8676630` | 71 tracked files (+18); S6 runtime, pure-stdlib judges, 5-table ledger, manifest anchor, 66/66 tests passed |
-| `MS3` | `VERIFIED` | `feat/milestone-3` | `milestone-3-verified` | *(pending merge)* | 78 tracked files (+7); S3 scheduler, AST whitelist patch engine, per-benchmark island ratchet, 317/317 tests passed |
-| `MS4` | `PENDING` | — | — | — | S1 cloud gateway & L4 paired A/B OLS (`M1`–`M4`) |
+| `MS3` | `VERIFIED` | `feat/milestone-3` | `milestone-3-verified` | `be10515` | 78 tracked files (+7); S3 scheduler, AST whitelist patch engine, per-benchmark island ratchet, 317/317 tests passed |
+| `MS4` | `VERIFIED` | `feat/milestone-4` | `milestone-4-verified` | *(pending merge)* | 93 tracked files (+15); S1 cloud router, harness registry, OLS meta-evolver, planner, harnesses, 340/340 tests passed |
 | `MS5` | `PENDING` | — | — | — | S2 genealogy knowledge engine (`M5`–`M7`) |
 | `MS6` | `PENDING` | — | — | — | S5 Track B vision & vertical-slice PoC (`M14`–`M15`) |
 | `MS7` | `PENDING` | — | — | — | S4 Track A LLM & unified CLI (`M11`–`M13`) |
@@ -25,6 +25,7 @@
 | :--- | :--- | :--- | :--- |
 | `ms1` | `tests/unit/test_audit_and_privacy.py` | `DEF-MS1-001` | Add missing blank line between third-party `pytest` and first-party `scripts` import (`ruff` `I001`) so Gate 1 `ruff check src scripts tests` exits 0. |
 | `ms2` | `tests/unit/test_contracts_and_config.py` | `DEF-MS2-001` | Allow MS2-signed 64-hex `eval_manifest_anchor_sha256` (or `None`) in `test_real_configs_load_and_validate_successfully` after `eval_readonly` manifest generation. |
+| `ms4` | `tests/unit/test_s3_orchestrator.py` | `DEF-MS4-001` | Fix `ruff` `I001` import sorting between third-party `pytest` and first-party `src.orchestrator.*` in `tests/unit/test_s3_orchestrator.py:8-56`. |
 
 ## MS0 Empirical Verification Evidence
 
@@ -54,4 +55,11 @@
 - **A1 Compliance**: `SakanaAI/ShinkaEvolve` (`Apache-2.0`) and `algorithmicsuperintelligence/openevolve` (`Apache-2.0`) verified and recorded in `docs/references/s3_reference_analysis.md` and `THIRD_PARTY_NOTICES.md`.
 - **Blind TDD & Red-Team**: `tests/unit/test_s3_orchestrator.py` (78 tests) committed in `d686e7f` prior to `src/orchestrator/` implementation; `tests/security/test_s3_patch_escape.py` (173 adversarial `R-M9-AST` escape tests) passed.
 - **Checks**: `uv run --frozen ruff check src eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src eval_readonly scripts` (exit 0) + `uv run --frozen mypy tests` (exit 0), `audit_consistency.py --stage ms3` (exit 0), `audit_privacy.py --all` (exit 0, 78 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (317 passed).
+
+## MS4 Empirical Verification Evidence
+
+- **Tracked File Count**: `93` (`git ls-files | wc -l`, `MS3=78` + `MS4=15`, matching `docs/SPEC_MODULES.md:320` and `FILE_MILESTONE_REGISTRY`).
+- **A1 Compliance**: `GAIR-NLP/ASI-Arch` (`Apache-2.0`) verified and recorded in `docs/references/s1_reference_analysis.md` and `THIRD_PARTY_NOTICES.md`.
+- **Blind TDD Order**: `tests/unit/test_s1_outer_and_meta.py` (23 tests) committed in `b7cfa6d` prior to `src/outer/` and `harnesses/` implementation.
+- **Checks**: `uv run --frozen ruff check src eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src eval_readonly scripts` (exit 0) + `uv run --frozen mypy tests` (exit 0), `audit_consistency.py --stage ms4` (exit 0), `audit_privacy.py --all` (exit 0, 93 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (340 passed).
 
