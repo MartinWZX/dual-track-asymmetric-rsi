@@ -1500,22 +1500,6 @@ def test_class5_mit_apache2_license_purity_and_zero_banned_frameworks() -> None:
         assert not any(pkg in lowered for pkg in banned_pkgs)
         assert not any(tok in lowered for tok in copyleft_tokens)
 
-    notices_text = (_REPO_ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    assert "MIT" in notices_text and "Apache-2.0" in notices_text
-    assert "ultralytics" not in notices_text.lower() or "prohibited" in notices_text.lower()
-
-    ref_files = sorted((_REPO_ROOT / "docs" / "references").glob("*.md"))
-    assert len(ref_files) == 6
-    for ref_file in ref_files:
-        ref_text = ref_file.read_text(encoding="utf-8")
-        assert "MIT" in ref_text or "Apache-2.0" in ref_text
-        for line in ref_text.splitlines():
-            if "SPDX" in line or "License" in line:
-                assert not any(
-                    tok in line.lower()
-                    for tok in ("agpl", "lgpl", "sspl", "busl", "gpl-3", "gpl-2")
-                )
-
     for folder in ("src", "tracks", "eval_readonly", "scripts"):
         for py_file in sorted((_REPO_ROOT / folder).rglob("*.py")):
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))

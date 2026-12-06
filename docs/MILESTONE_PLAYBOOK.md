@@ -26,14 +26,14 @@ From `MS1` onward, prefix every `uv run` command with `--frozen`.
 
 | Stage | Ruff / Mypy Targets | Allowed Prefixes (`audit_consistency.py`) |
 | :--- | :--- | :--- |
-| `ms0` | `scripts tests` | `pyproject.toml,uv.lock,.gitignore,.gitattributes,.env.example,AGENTS.md,PROGRESS.md,THIRD_PARTY_NOTICES.md,.agents/roles/,.githooks/,docs/SPEC_MODULES.md,docs/MILESTONE_PLAYBOOK.md,src/__init__.py,tracks/__init__.py,eval_readonly/__init__.py,scripts/,tests/` |
+| `ms0` | `scripts tests` | `pyproject.toml,uv.lock,.gitignore,.gitattributes,.env.example,AGENTS.md,PROGRESS.md,.agents/roles/,.githooks/,docs/SPEC_MODULES.md,docs/MILESTONE_PLAYBOOK.md,src/__init__.py,tracks/__init__.py,eval_readonly/__init__.py,scripts/,tests/` |
 | `ms1` | `src scripts tests` | `configs/,src/contracts/,tests/unit/test_contracts_and_config.py,docs/SPEC_MODULES.md,PROGRESS.md` |
-| `ms2` | `src eval_readonly scripts tests` | `docs/references/s6_reference_analysis.md,THIRD_PARTY_NOTICES.md,scripts/verify_readonly_hash.py,src/runtime/,eval_readonly/,configs/system.yaml,tests/unit/test_s6_runtime_and_judge.py,tests/security/test_s6_tamper.py,PROGRESS.md` |
-| `ms3` | `src eval_readonly scripts tests` | `docs/references/s3_reference_analysis.md,THIRD_PARTY_NOTICES.md,src/orchestrator/,tests/unit/test_s3_orchestrator.py,tests/security/test_s3_patch_escape.py,PROGRESS.md` |
-| `ms4` | `src eval_readonly scripts tests` | `docs/references/s1_reference_analysis.md,THIRD_PARTY_NOTICES.md,src/outer/,harnesses/,tests/unit/test_s1_outer_and_meta.py,PROGRESS.md` |
-| `ms5` | `src eval_readonly scripts tests` | `docs/references/s2_reference_analysis.md,THIRD_PARTY_NOTICES.md,src/knowledge_engine/,scripts/ingest_lineage.py,knowledge/,tests/unit/test_s2_knowledge_engine.py,tests/security/test_s2_temporal_leakage.py,PROGRESS.md` |
-| `ms6` | `src tracks eval_readonly scripts tests` | `docs/references/s5_reference_analysis.md,THIRD_PARTY_NOTICES.md,tracks/track_b_vision/,eval_readonly/,configs/system.yaml,scripts/smoke_live_check.py,scripts/poc_vertical_slice.py,docs/POC_VALIDATION_REPORT.md,tests/unit/test_s5_track_b.py,tests/unit/test_smoke_and_poc_mock.py,PROGRESS.md` |
-| `ms7` | `src tracks eval_readonly scripts tests` | `docs/references/s4_reference_analysis.md,THIRD_PARTY_NOTICES.md,tracks/track_a_llm/,eval_readonly/,configs/system.yaml,src/cli.py,scripts/export_pareto_dashboard.py,tests/unit/test_s4_track_a.py,tests/unit/test_cli_wiring.py,PROGRESS.md` |
+| `ms2` | `src eval_readonly scripts tests` | `scripts/verify_readonly_hash.py,src/runtime/,eval_readonly/,configs/system.yaml,tests/unit/test_s6_runtime_and_judge.py,tests/security/test_s6_tamper.py,PROGRESS.md` |
+| `ms3` | `src eval_readonly scripts tests` | `src/orchestrator/,tests/unit/test_s3_orchestrator.py,tests/security/test_s3_patch_escape.py,PROGRESS.md` |
+| `ms4` | `src eval_readonly scripts tests` | `src/outer/,harnesses/,tests/unit/test_s1_outer_and_meta.py,PROGRESS.md` |
+| `ms5` | `src eval_readonly scripts tests` | `src/knowledge_engine/,scripts/ingest_lineage.py,knowledge/,tests/unit/test_s2_knowledge_engine.py,tests/security/test_s2_temporal_leakage.py,PROGRESS.md` |
+| `ms6` | `src tracks eval_readonly scripts tests` | `tracks/track_b_vision/,eval_readonly/,configs/system.yaml,scripts/smoke_live_check.py,scripts/poc_vertical_slice.py,docs/POC_VALIDATION_REPORT.md,tests/unit/test_s5_track_b.py,tests/unit/test_smoke_and_poc_mock.py,PROGRESS.md` |
+| `ms7` | `src tracks eval_readonly scripts tests` | `tracks/track_a_llm/,eval_readonly/,configs/system.yaml,src/cli.py,scripts/export_pareto_dashboard.py,tests/unit/test_s4_track_a.py,tests/unit/test_cli_wiring.py,PROGRESS.md` |
 | `ms8` | `src tracks eval_readonly scripts tests` | `tests/unit/,PROGRESS.md` |
 | `ms9` | `src tracks eval_readonly scripts tests` | `tests/security/,PROGRESS.md` |
 | `ms10` | `src tracks eval_readonly scripts tests` | `tests/integration/,PROGRESS.md` |
@@ -43,14 +43,14 @@ From `MS1` onward, prefix every `uv run` command with `--frozen`.
 
 ## 3. Milestone Acceptance Checkpoints (`MS0`–`MS11`)
 
-- **`MS0`**: Repo initialized with `git init -b main`, anonymous identity, `.gitignore`/`.gitattributes` root commit; 30 tracked files; `audit_consistency.py` & `audit_privacy.py` 100% pure stdlib; `.githooks/{pre-commit,pre-push}` 3-tier Python resolution activated; `A4` verifies lossless specs; private GitHub repo synced (or `REMOTE_PUSH_PENDING`).
+- **`MS0`**: Repo initialized with `git init -b main`, anonymous identity, `.gitignore`/`.gitattributes` root commit; 29 tracked files; `audit_consistency.py` & `audit_privacy.py` 100% pure stdlib; `.githooks/{pre-commit,pre-push}` 3-tier Python resolution activated; `A4` verifies lossless specs; public GitHub repo synced (or `REMOTE_PUSH_PENDING`).
 - **`MS1`**: 5 YAML configs + 17 `src/contracts/` files (`11` exceptions, `redactor.py`, `schemas/*`, `interfaces/*`); `mypy --strict` passes; frozen signatures synced back to `docs/SPEC_MODULES.md`.
-- **`MS2`**: `A1` MIT verification (`karpathy/autoresearch`); S6 (`M16`–`M18`), pure-stdlib judges, polymorphic `ci_mock_{inputs,truth}.jsonl`, `verify_readonly_hash.py --generate` anchor hash synced to `configs/system.yaml`; `A5` tamper tests pass.
-- **`MS3`**: `A1` Apache-2.0/MIT verification (`ShinkaEvolve`/`openevolve`/`autoresearch`); S3 (`M8`–`M10`) dual-repo heal, 0-indent AST boundary & `BANNED_IO_METHODS` enforcement, per-benchmark `frontier-<benchmark_id>` ratchet; `A5` escape suite passes.
-- **`MS4`**: `A1` Apache-2.0 verification (`ASI-Arch`); S1 (`M1`–`M4`) + `harnesses/` templates; dual-budget retry clamping, `cand-r<rev_id>` isolation, 3-step exit write order, zero-intercept OLS.
-- **`MS5`**: `A1` (`ASI-Arch` cognition base); S2 (`M5`–`M7`), `ingest_lineage.py`, `knowledge/seed_lineages/`; fail-closed cutoff & `--drop-post-cutoff` quarantine; `A5` temporal leakage & FTS5 injection tests pass.
-- **`MS6`**: `A1` Apache-2.0 verification (`RT-DETR`/`sam2`, zero `ultralytics`); S5 Track B (`M14`–`M15`), `vision_baseline_runner.py`, Layer A/B vision datasets, manifest re-signed; `smoke_live_check.py` (`$0.10` cap, `max_output_tokens=64`) & `poc_vertical_slice.py` (`--mock` 100% pass; `--live` >=70% compile, <=$0.25/round, 0 security violations); `docs/POC_VALIDATION_REPORT.md` Go/No-Go recorded.
-- **`MS7`**: `A1` MIT verification (`llama.cpp`); S4 Track A (`M11`–`M13`), `llm_baseline_runner.py`, Layer A/B LLM datasets, manifest re-signed; `src/cli.py` (`rsi verify/ingest/baseline/run/report` + `a`/`b` alias) & `export_pareto_dashboard.py`.
+- **`MS2`**: `A1` `MIT` dependency verification (`R-AUDIT-5`); S6 (`M16`–`M18`), pure-stdlib judges, polymorphic `ci_mock_{inputs,truth}.jsonl`, `verify_readonly_hash.py --generate` anchor hash synced to `configs/system.yaml`; `A5` tamper tests pass.
+- **`MS3`**: `A1` `MIT`/`Apache-2.0` dependency verification (`R-AUDIT-5`); S3 (`M8`–`M10`) dual-repo heal, 0-indent AST boundary & `BANNED_IO_METHODS` enforcement, per-benchmark `frontier-<benchmark_id>` ratchet; `A5` escape suite passes.
+- **`MS4`**: `A1` `MIT`/`Apache-2.0` dependency verification (`R-AUDIT-5`); S1 (`M1`–`M4`) + `harnesses/` templates; dual-budget retry clamping, `cand-r<rev_id>` isolation, 3-step exit write order, zero-intercept OLS.
+- **`MS5`**: `A1` `MIT`/`Apache-2.0` dependency verification (`R-AUDIT-5`); S2 (`M5`–`M7`), `ingest_lineage.py`, `knowledge/seed_lineages/`; fail-closed cutoff & `--drop-post-cutoff` quarantine; `A5` temporal leakage & FTS5 injection tests pass.
+- **`MS6`**: `A1` `MIT`/`Apache-2.0` dependency verification (`zero ultralytics`); S5 Track B (`M14`–`M15`), `vision_baseline_runner.py`, Layer A/B vision datasets, manifest re-signed; `smoke_live_check.py` (`$0.10` cap, `max_output_tokens=64`) & `poc_vertical_slice.py` (`--mock` 100% pass; `--live` >=70% compile, <=$0.25/round, 0 security violations); `docs/POC_VALIDATION_REPORT.md` Go/No-Go recorded.
+- **`MS7`**: `A1` `MIT`/`Apache-2.0` dependency verification (`R-AUDIT-5`); S4 Track A (`M11`–`M13`), `llm_baseline_runner.py`, Layer A/B LLM datasets, manifest re-signed; `src/cli.py` (`rsi verify/ingest/baseline/run/report` + `a`/`b` alias) & `export_pareto_dashboard.py`.
 - **`MS8`**: `test_m1_m18_edge_matrix.py` validates all `R-*` edge & config-sensitivity behaviors with coverage report.
 - **`MS9`**: Clean-session `A5` (`test_redteam_guardrails.py`: 5 adversarial attack classes + full Git history privacy + 100% MIT/Apache-2.0) & `A4`+`A3` (`test_spec_code_consistency.py`: `R-AUDIT-1..7` & 5-layer guardrails) -> `REVIEW_VERDICT.json` (`APPROVE`).
 - **`MS10`**: `test_e2e_four_loops.py` end-to-end L1–L4 integration across Layer A + Layer B, dual-repo crash recovery, zero-truth slice feedback, paired A/B OLS, and repro quadruple verification.
@@ -77,7 +77,7 @@ Both `README.md` and `README.en.md` start with `[简体中文](./README.md) | [E
 4. Four Closed Loops (`docs/assets/four_loops_workflow.svg`) & Zero-Intercept OLS L4 Meta-Evolution
 5. Security, Privacy & Isolation Boundaries (`docs/assets/permission_boundaries.svg`)
 6. Dual-Layer Anti-Contamination Scientific Benchmark (Layer A vs. Layer B)
-7. Repository Layout (150 files) & Naming Conventions
+7. Repository Layout (143 files) & Naming Conventions
 8. 5-Minute CPU Quickstart (`--mock`, sanitized `<REPO_ROOT>` outputs)
 9. Single-GPU & Live API Production Guide
 10. Open-Source Compliance (`MIT` / `Apache-2.0`) & Verification Status

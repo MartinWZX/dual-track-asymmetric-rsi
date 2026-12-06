@@ -149,7 +149,7 @@ class BenchmarkSpec(StrictContractModel):
 
     benchmark_id: BenchmarkId
     track_id: TrackId
-    tier: Literal["ci_mock", "layer_a_ood", "layer_b_lineage"]
+    tier: Literal["ci_mock", "layer_a_lineage", "layer_b_ood"]
     inputs_path: str = Field(min_length=1)
     truth_path: str = Field(min_length=1)
     max_vram_mb: float = Field(gt=0.0)

@@ -72,14 +72,14 @@ from src.runtime.sandbox_runner import SandboxRunner, verify_eval_manifest
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 _EXPECTED_MILESTONE_COUNTS: dict[str, int] = {
-    "ms0": 30,
+    "ms0": 29,
     "ms1": 23,
-    "ms2": 18,
-    "ms3": 7,
-    "ms4": 15,
-    "ms5": 10,
-    "ms6": 18,
-    "ms7": 18,
+    "ms2": 17,
+    "ms3": 6,
+    "ms4": 14,
+    "ms5": 9,
+    "ms6": 17,
+    "ms7": 17,
     "ms8": 1,
     "ms9": 2,
     "ms10": 1,
@@ -100,7 +100,8 @@ _COPYLEFT_RE = re.compile(
     re.IGNORECASE,
 )
 _PROHIBITION_HINT_RE = re.compile(
-    r"\b(?:prohibit\w*|forbid\w*|block\w*|reject\w*|ban\w*|never|zero)\b",
+    r"(?:\b(?:prohibit\w*|forbid\w*|block\w*|reject\w*|ban\w*|never|zero)\b"
+    r"|严禁|禁止|禁用|不允许|不含|零)",
     re.IGNORECASE,
 )
 _ALLOWED_LICENSE_RE = re.compile(r"\b(?:MIT|Apache-2\.0)\b")
@@ -398,20 +399,16 @@ def test_r_audit_4_paths_cli_subcommands_and_evolve_pairing() -> None:
     assert app_commands == {"verify", "ingest", "baseline", "run", "report"}
 
 
-def test_r_audit_5_mit_apache_license_and_reference_cards() -> None:
-    """Verify MIT/Apache-2.0 compliance across pyproject.toml, notices, and reference cards."""
+def test_r_audit_5_mit_apache_license_and_copyleft_guard() -> None:
+    """Verify MIT/Apache-2.0 compliance and zero copyleft/ultralytics in pyproject and READMEs."""
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert pyproject["project"]["license"] == {"text": "MIT"}
 
-    license_docs = [REPO_ROOT / "THIRD_PARTY_NOTICES.md"]
-    for idx in range(1, 7):
-        ref_card = REPO_ROOT / "docs" / "references" / f"s{idx}_reference_analysis.md"
-        assert ref_card.is_file(), f"Missing reference card: {ref_card}"
-        license_docs.append(ref_card)
-
-    for doc in license_docs:
+    for rel_doc in ("README.md", "README.en.md"):
+        doc = REPO_ROOT / rel_doc
+        if not doc.is_file():
+            continue
         text = doc.read_text(encoding="utf-8")
-        assert _ALLOWED_LICENSE_RE.search(text), f"{doc.name} lacks MIT/Apache-2.0 declaration"
         for lineno, line in enumerate(text.splitlines(), 1):
             if _PROHIBITION_HINT_RE.search(line):
                 continue
@@ -554,14 +551,14 @@ def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
     assert "from src.runtime.ledger import SqliteLedger, format_pareto_dashboard" in export_src
 
 
-def test_150_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
-    """Verify exact 150-file FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and disk state."""
-    assert len(FILE_MILESTONE_REGISTRY) == 150
+def test_143_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
+    """Verify exact 143-file FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and disk state."""
+    assert len(FILE_MILESTONE_REGISTRY) == 143
     actual_counts: dict[str, int] = {f"ms{i}": 0 for i in range(12)}
     for ms in FILE_MILESTONE_REGISTRY.values():
         actual_counts[ms] += 1
     assert actual_counts == _EXPECTED_MILESTONE_COUNTS
-    assert sum(actual_counts.values()) == 150
+    assert sum(actual_counts.values()) == 143
 
     spec_text = (REPO_ROOT / "docs" / "SPEC_MODULES.md").read_text(encoding="utf-8")
     in_sec6 = False
@@ -589,10 +586,10 @@ def test_150_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
 
     assert parsed_spec_registry == FILE_MILESTONE_REGISTRY
 
-    # Verify all ms0..ms8 (140) files exist on disk and in git ls-files.
+    # Verify all ms0..ms8 (133) files exist on disk and in git ls-files.
     tracked_files = set(_git_lines("ls-files"))
     ms0_ms8_paths = [p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) <= 8]
-    assert len(ms0_ms8_paths) == 140
+    assert len(ms0_ms8_paths) == 133
     for rel_path in ms0_ms8_paths:
         assert (REPO_ROOT / rel_path).is_file(), f"Missing ms0..ms8 file: {rel_path}"
         assert rel_path in tracked_files, f"Untracked ms0..ms8 file: {rel_path}"
@@ -601,7 +598,7 @@ def test_150_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
     assert (REPO_ROOT / "tests" / "security" / "test_spec_code_consistency.py").is_file()
     if (REPO_ROOT / _REDTEAM_REL_PATH).is_file():
         ms0_ms9_paths = [p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) <= 9]
-        assert len(ms0_ms9_paths) == 142
+        assert len(ms0_ms9_paths) == 135
         for rel_path in ms0_ms9_paths:
             assert (REPO_ROOT / rel_path).is_file(), f"Missing ms0..ms9 file: {rel_path}"
 

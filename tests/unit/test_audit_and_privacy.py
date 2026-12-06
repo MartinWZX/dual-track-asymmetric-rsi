@@ -73,8 +73,6 @@ def _minimal_content_for(rel_path: str, stage: str) -> str:
             "| milestone | file_path | defect_id | reason |\n"
             "| :--- | :--- | :--- | :--- |\n"
         )
-    if rel_path == "THIRD_PARTY_NOTICES.md" or rel_path.startswith("docs/references/"):
-        return "# Notices\n\n- demo-lib: MIT\n- demo-two: Apache-2.0\n"
     if rel_path == "src/cli.py":
         return (
             "def verify() -> int:\n"
@@ -179,7 +177,6 @@ def _all_prefixes() -> Sequence[str]:
         "README.md",
         "README.en.md",
         "pyproject.toml",
-        "THIRD_PARTY_NOTICES.md",
         "PROGRESS.md",
     )
 
@@ -189,22 +186,22 @@ def _all_prefixes() -> Sequence[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_registry_exact_150_files_and_milestone_counts() -> None:
+def test_registry_exact_143_files_and_milestone_counts() -> None:
     expected_counts = {
-        "ms0": 30,
+        "ms0": 29,
         "ms1": 23,
-        "ms2": 18,
-        "ms3": 7,
-        "ms4": 15,
-        "ms5": 10,
-        "ms6": 18,
-        "ms7": 18,
+        "ms2": 17,
+        "ms3": 6,
+        "ms4": 14,
+        "ms5": 9,
+        "ms6": 17,
+        "ms7": 17,
         "ms8": 1,
         "ms9": 2,
         "ms10": 1,
         "ms11": 7,
     }
-    assert len(FILE_MILESTONE_REGISTRY) == 150
+    assert len(FILE_MILESTONE_REGISTRY) == 143
     actual_counts: dict[str, int] = {}
     for ms in FILE_MILESTONE_REGISTRY.values():
         actual_counts[ms] = actual_counts.get(ms, 0) + 1
@@ -434,7 +431,7 @@ def test_r_audit_4_lexical_paths_braces_and_stage_existence(tmp_path: Path) -> N
         '"AGENTS.md:10"和AGENTS.md:1-5以及docs/SPEC_MODULES.md#section-1。\n'
         "Hooks: .githooks/{pre-commit,pre-push} and mount "
         "tracks/track_a_llm/runner.py:/workspace/runner.py:ro。\n"
-        "External: karpathy/autoresearch refs/heads/main feat/milestone-0 "
+        "External: example-org/sample-repo refs/heads/main feat/milestone-0 "
         "HANDOFF.md workspace/ ledger.sqlite src/cli.py\n",
         encoding="utf-8",
     )
@@ -716,9 +713,11 @@ def test_r_audit_5_blocks_ultralytics_gpl_and_requires_mit_apache(tmp_path: Path
     assert any(f.rule_id == "R-AUDIT-5" for f in bad_import.findings)
     (repo / "src" / "bad_ultralytics.py").unlink()
 
-    # Block non-MIT/Apache-2.0 reference doc at ms2+
-    ref_doc = repo / "docs" / "references" / "s6_reference_analysis.md"
-    ref_doc.write_text("# Ref\n\nLicense: GPL-3.0\n", encoding="utf-8")
+    # Block non-MIT/Apache-2.0 project license in pyproject.toml
+    pyproject.write_text(
+        orig_toml.replace('license = { text = "MIT" }', 'license = { text = "GPL-3.0" }'),
+        encoding="utf-8",
+    )
     bad_lic = run_consistency_audit(
         repo,
         "ms2",

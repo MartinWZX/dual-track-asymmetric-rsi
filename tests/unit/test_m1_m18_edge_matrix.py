@@ -1435,7 +1435,7 @@ def _build_stub_scheduler_deps(
             "ood_bench_llm": BenchmarkSpec(
                 benchmark_id="ood_bench_llm",
                 track_id=TrackId.TRACK_A,
-                tier="layer_a_ood",
+                tier="layer_b_ood",
                 inputs_path="eval_readonly/datasets/ood_bench_llm_inputs.jsonl",
                 truth_path="eval_readonly/datasets/ood_bench_llm_truth.jsonl",
                 max_vram_mb=8192.0,

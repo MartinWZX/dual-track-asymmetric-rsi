@@ -11,7 +11,7 @@ This document is the binding engineering constitution for the **Dual-Track Asymm
 ## 2. ADR-001: Pure Python Core & Five-Layer Zero-Cycle Architecture
 
 - **Core Stack**: Pure Python 3.11+, Pydantic v2, `httpx` native REST, and SQLite (WAL) SSOT explicit FSM. Heavy orchestration frameworks (`langchain`, `langchain-*`, `langgraph`, `crewai`, `autogen`, `llama-index`) are strictly forbidden.
-- **License Policy**: Strict **MIT / Apache-2.0 only** policy for upstream references and dependencies. GPL, AGPL, LGPL, SSPL, BUSL, and unlicensed packages (explicitly including `ultralytics`) are strictly forbidden.
+- **License Policy**: Strict **MIT / Apache-2.0 only** policy for project licensing and dependencies. GPL, AGPL, LGPL, SSPL, BUSL, and unlicensed packages (explicitly including `ultralytics`) are strictly forbidden.
 - **Five-Layer Unidirectional Dependency Architecture** (enforced via AST by `R-AUDIT-6`):
   - **L0 (`src/contracts/`)** `[ABS-RO]`: Python stdlib + `pydantic`/`pyyaml` only. Zero upward imports of `src.{outer,knowledge_engine,orchestrator,runtime,cli}`, `scripts.`, `tracks.`, or `eval_readonly.`.
   - **L1 (`eval_readonly/judges/`, `eval_readonly/datasets/`)** `[ABS-RO]`: `eval_readonly/judges/` must be **100% pure Python stdlib** (verified against `sys.stdlib_module_names`; relative imports restricted to `level == 1`). Zero third-party packages, zero `src.`, `tracks.`, `scripts.`, or `eval_readonly.baselines`.
@@ -25,8 +25,8 @@ All roles maintain a single canonical prompt template under `.agents/roles/` and
 
 | Role | Title | Write-Permission Hard Lock |
 | :--- | :--- | :--- |
-| **A0** | Lead Orchestrator | `PROGRESS.md`, untracked `HANDOFF.md`, `.agents/`, `docs/SPEC_MODULES.md` (`MS0`/`MS1` freeze; thereafter only with `A0`+`A4` Contract Amendment), `docs/MILESTONE_PLAYBOOK.md`, `docs/POC_VALIDATION_REPORT.md`, `PROJECT_READINESS_REPORT.md`, root configs (`pyproject.toml`, `uv.lock`, `.gitignore`, `.gitattributes`, `.env.example`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`), `MS0` empty package `__init__.py` skeletons, shared merge/GitHub ops. Never writes core business logic. |
-| **A1** | OSS Scout | `docs/references/*.md` and `THIRD_PARTY_NOTICES.md` incremental entries (no upstream personal emails). |
+| **A0** | Lead Orchestrator | `PROGRESS.md`, untracked `HANDOFF.md`, `.agents/`, `docs/SPEC_MODULES.md` (`MS0`/`MS1` freeze; thereafter only with `A0`+`A4` Contract Amendment), `docs/MILESTONE_PLAYBOOK.md`, `docs/POC_VALIDATION_REPORT.md`, `PROJECT_READINESS_REPORT.md`, root configs (`pyproject.toml`, `uv.lock`, `.gitignore`, `.gitattributes`, `.env.example`, `AGENTS.md`), `MS0` empty package `__init__.py` skeletons, shared merge/GitHub ops. Never writes core business logic. |
+| **A1** | OSS Scout | License & dependency compliance audits (strictly MIT / Apache-2.0; zero copyleft/`ultralytics`, no personal emails). |
 | **A2** | Code Builder | Whitelisted `src/`, `tracks/`, `scripts/`, `configs/`, `.githooks/`, `harnesses/`, `knowledge/`, `eval_readonly/` per active milestone. Strictly forbidden from writing `tests/` or `.git/`. Bounded rework in `MS8`–`MS10` requires defect ticket + `PROGRESS.md` `## Scope Deviation Log` entry for the current milestone. |
 | **A3** | Independent QA | `tests/unit/`, `tests/integration/`, and `tests/security/test_spec_code_consistency.py` (in `MS9`). Never modifies business source code, never uses `sys.path.insert`, never hardcodes loopback IPs in tests (use `httpx.MockTransport`). |
 | **A4** | Spec & Logic Reviewer | Strictly read-only on all source and test code. Writes verdicts/checklists in `.agents/handoff/` only. Holds veto power. |

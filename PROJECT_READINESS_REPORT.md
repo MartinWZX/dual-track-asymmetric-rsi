@@ -7,7 +7,7 @@
 ## 1. Executive Release Verdict
 
 - **Overall Readiness Status**: **PRODUCTION-READY FOR CPU/CI & CONTROLLED GPU DEPLOYMENT** (`LIVE_POC_DEFERRED_AWAITING_GPU_API` for live cloud API & live GPU vertical slice until `[gpu]` optional extras and live API keys are provisioned).
-- **Repository Scope**: `150` / `150` tracked files matching `docs/SPEC_MODULES.md` (`FILE_MILESTONE_REGISTRY`, `ms0`–`ms11`).
+- **Repository Scope**: `143` / `143` tracked files matching `docs/SPEC_MODULES.md` (`FILE_MILESTONE_REGISTRY`, `ms0`–`ms11`).
 - **Global Gate Summary**: `719` / `719` offline automated tests passing (`pytest -m "not hardware and not live_api"`), `0` `ruff` errors, `0` `mypy --strict` errors, `0` `audit_consistency.py --stage ms11` errors/warnings, `0` `audit_privacy.py --all` findings, `verify_readonly_hash.py --verify` passing (`85dc937d33dfe4b731910184a86d2580b42a01a203447a6b5b18a9bb2f0f64d9`).
 
 ---
@@ -45,14 +45,7 @@
   - `L2` (`src/outer/`, `src/knowledge_engine/`, `src/orchestrator/`, `src/runtime/`): zero cross-subsystem imports; strictly coordinated via L0 `Protocol` injection.
   - `L3` (`tracks/`, `eval_readonly/baselines/`): zero `src.`, `scripts.`, or `eval_readonly.judges` imports; `Scaffold-Owns-IO` enforced on all 11 evolvable axis files.
   - `L4` (`src/cli.py`, `scripts/`): `src/cli.py` imports solely `src.{contracts,outer,knowledge_engine,orchestrator,runtime}`; `scripts/` never directly imports `tracks.` or `eval_readonly.`; `scripts/audit_consistency.py` and `scripts/audit_privacy.py` pass 100% pure-stdlib checks.
-- **Zero Heavy Frameworks & Zero `ultralytics`**: Confirmed zero occurrences of `langchain`, `langchain-*`, `langgraph`, `crewai`, `autogen`, `llama-index`, or `ultralytics` across `pyproject.toml`, `uv.lock`, and AST imports.
-- **MIT / Apache-2.0 Attribution (`THIRD_PARTY_NOTICES.md`)**:
-  - `S6`: `karpathy/autoresearch` (`MIT`)
-  - `S3`: `SakanaAI/ShinkaEvolve` (`Apache-2.0`), `algorithmicsuperintelligence/openevolve` (`Apache-2.0`)
-  - `S1`: `GAIR-NLP/ASI-Arch` (`Apache-2.0`)
-  - `S2`: `GAIR-NLP/ASI-Arch` Cognition Base (`Apache-2.0`)
-  - `S5`: `lyuwenyu/RT-DETR` (`Apache-2.0`), `facebookresearch/sam2` (`Apache-2.0`)
-  - `S4`: `ggml-org/llama.cpp` (`MIT`)
+- **Zero Heavy Frameworks & Zero `ultralytics`**: Confirmed zero occurrences of `langchain`, `langchain-*`, `langgraph`, `crewai`, `autogen`, `llama-index`, or `ultralytics` across `pyproject.toml`, `uv.lock`, and AST imports; project license is `MIT` (`R-AUDIT-5`).
 
 ---
 
@@ -64,7 +57,6 @@ All milestones stayed well within the 3-cycle logic rework circuit breaker (max 
 | :--- | :--- | :--- | :--- |
 | `DEF-MS1-001` | `ms1` | `tests/unit/test_audit_and_privacy.py` | Import sort order (`ruff` `I001`) between third-party `pytest` and first-party `scripts`. |
 | `DEF-MS2-001` | `ms2` | `tests/unit/test_contracts_and_config.py` | Updated manifest anchor test assertion to accept MS2-signed 64-hex SHA256. |
-| `A4-MS2-001` | `ms2` | `docs/references/s6_reference_analysis.md` | Aligned `VramScope` literal names (`process_nvml`, `device_fallback`, `cpu_mock_zero`). |
 | `A4-MS3-001/002` | `ms3` | `tests/security/test_s3_patch_escape.py` | Added direct `assert isinstance(err, PatchValidationError)` in `test_s3_vec*` (`R-AUDIT-3`). |
 | `DEF-MS4-001` | `ms4` | `tests/unit/test_s3_orchestrator.py` | Import sort order (`ruff` `I001`) after `src/orchestrator/` creation. |
 | `FINDING-MS5-SANITIZER-1` | `ms5` | `src/knowledge_engine/diff_sanitizer.py` | Extended `NFKC` + concept anonymization across all 5 `PaperGenealogyNode` dimensions and triplets. |
@@ -86,10 +78,10 @@ All milestones stayed well within the 3-cycle logic rework circuit breaker (max 
   - `tests/security/test_redteam_guardrails.py`: `104` / `104` passed across all 5 threat classes (`R-M9-AST` escapes, `R-M7-FTS`/`R-M6-TIME`, `R-M16-SANDBOX`/`R-M18-LEDGER`/Docker `/inputs` isolation, `R-M1-COST`/`R-M4-EGRESS` & zombie process kill, `R-PRIV-1..5` + full Git history privacy).
   - `tests/security/test_spec_code_consistency.py`: `13` / `13` passed automating `.agents/handoff/CONSISTENCY_AUDIT_CHECKLIST.md`.
 - **`MS10` Dual-Layer E2E Four Loops (`tests/integration/test_e2e_four_loops.py`)**:
-  - `5` / `5` integration tests passed across Layer A (`ood_bench_*`) + Layer B (`lineage_bench_*`) and both tracks (`track_a`, `track_b`), verifying L1 (`--drop-post-cutoff` + baselines), L2 (6+ ratchet rounds + 2-phase prediction separation + dual-repo crash recovery), L3 (hyphenated slice FTS5 -> `M12`/`M14` zero-leak feedback), L4 (consecutive paired A/B `ACCEPT_MERGE` -> `ROLLBACK_REGRESSION` + `COOLDOWN`), and `ReproQuadruple` consistency.
+  - `5` / `5` integration tests passed across Layer A (`lineage_bench_*`) + Layer B (`ood_bench_*`) and both tracks (`track_a`, `track_b`), verifying L1 (`--drop-post-cutoff` + baselines), L2 (6+ ratchet rounds + 2-phase prediction separation + dual-repo crash recovery), L3 (hyphenated slice FTS5 -> `M12`/`M14` zero-leak feedback), L4 (consecutive paired A/B `ACCEPT_MERGE` -> `ROLLBACK_REGRESSION` + `COOLDOWN`), and `ReproQuadruple` consistency.
 - **Anti-Hallucination & Bilingual Parity (`MS11`)**:
-  - `scripts/audit_consistency.py --stage ms11` exited `0` with `0` errors and `0` Advisory Warnings (`README.md` and `README.en.md` matched on 19 headings, 6 fenced code blocks, 3 XML/geometry-validated SVGs, and `M1`–`M18` coverage).
-  - `scripts/audit_privacy.py --all` exited `0` (`150` tracked files, `0` findings).
+  - `scripts/audit_consistency.py --stage ms11` exited `0` with `0` errors and `0` Advisory Warnings (`README.md` and `README.en.md` matched on matched headings, fenced code blocks, 3 XML/geometry-validated SVGs, and `M1`–`M18` coverage).
+  - `scripts/audit_privacy.py --all` exited `0` (`143` tracked files, `0` findings).
 
 ---
 
@@ -108,4 +100,4 @@ All milestones stayed well within the 3-cycle logic rework circuit breaker (max 
 | `MS8` | `milestone-8-verified` | `d9073df97eca245fc36f559df2d30d62d2d9571a` | `51860a34a9c3aae24ce7c5f2a701f42302645f03` |
 | `MS9` | `milestone-9-verified` | `d42923b5d37ba32e5c6a440c762e07a784766fdf` | `bfc2e73b163bab19b61bcf4852304b62f5b19702` |
 | `MS10` | `milestone-10-verified` | `a1b5c2af00865c597ebf931aa2cc1f72bd45ccd7` | `5c8f39a11f73d659561d856ea9ca545ef594c0b0` |
-| `MS11` | `milestone-11-verified` / `v1.0.0-l4-rsi-ready` | *(created upon Gate 7 closeout)* | *(merged from `feat/milestone-11`)* |
+| `MS11` | `milestone-11-verified` / `v1.0.0-l4-rsi-ready` | `ba06dacbc51dd7eb7859a236ba23b40ec7e9983b` / `5d6e75474ecef6a849b99805e8c6600ae4fbf64f` | `37ecf7008da642642af12b32abfe5ec47282e9db` |

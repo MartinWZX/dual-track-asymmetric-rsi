@@ -18,39 +18,39 @@ benchmarks:
     max_vram_mb: 4096.0
     min_fps: 5.0
     description: Deterministic CI mock benchmark for Track B
-  ood_bench_llm:
-    benchmark_id: ood_bench_llm
-    track_id: track_a
-    tier: layer_a_ood
-    inputs_path: eval_readonly/datasets/ood_bench_llm_inputs.jsonl
-    truth_path: eval_readonly/datasets/ood_bench_llm_truth.jsonl
-    max_vram_mb: 8192.0
-    min_fps: 10.0
-    description: Layer A OOD extrapolation benchmark for Track A LLM
   lineage_bench_llm:
     benchmark_id: lineage_bench_llm
     track_id: track_a
-    tier: layer_b_lineage
+    tier: layer_a_lineage
     inputs_path: eval_readonly/datasets/lineage_bench_llm_inputs.jsonl
     truth_path: eval_readonly/datasets/lineage_bench_llm_truth.jsonl
     max_vram_mb: 8192.0
     min_fps: 10.0
-    description: Layer B temporal-lineage benchmark for Track A LLM
-  ood_bench_vision:
-    benchmark_id: ood_bench_vision
-    track_id: track_b
-    tier: layer_a_ood
-    inputs_path: eval_readonly/datasets/ood_bench_vision_inputs.jsonl
-    truth_path: eval_readonly/datasets/ood_bench_vision_truth.jsonl
+    description: Layer A temporal-lineage benchmark for Track A LLM
+  ood_bench_llm:
+    benchmark_id: ood_bench_llm
+    track_id: track_a
+    tier: layer_b_ood
+    inputs_path: eval_readonly/datasets/ood_bench_llm_inputs.jsonl
+    truth_path: eval_readonly/datasets/ood_bench_llm_truth.jsonl
     max_vram_mb: 8192.0
-    min_fps: 20.0
-    description: Layer A OOD extrapolation benchmark for Track B Vision
+    min_fps: 10.0
+    description: Layer B OOD extrapolation benchmark for Track A LLM
   lineage_bench_vision:
     benchmark_id: lineage_bench_vision
     track_id: track_b
-    tier: layer_b_lineage
+    tier: layer_a_lineage
     inputs_path: eval_readonly/datasets/lineage_bench_vision_inputs.jsonl
     truth_path: eval_readonly/datasets/lineage_bench_vision_truth.jsonl
     max_vram_mb: 8192.0
     min_fps: 20.0
-    description: Layer B temporal-lineage benchmark for Track B Vision
+    description: Layer A temporal-lineage benchmark for Track B Vision
+  ood_bench_vision:
+    benchmark_id: ood_bench_vision
+    track_id: track_b
+    tier: layer_b_ood
+    inputs_path: eval_readonly/datasets/ood_bench_vision_inputs.jsonl
+    truth_path: eval_readonly/datasets/ood_bench_vision_truth.jsonl
+    max_vram_mb: 8192.0
+    min_fps: 20.0
+    description: Layer B OOD extrapolation benchmark for Track B Vision

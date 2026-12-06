@@ -562,8 +562,8 @@ def build_architecture_overview() -> DiagramSpec:
                 Rect(610.0, 552.0, 546.0, 76.0),
                 "eval_readonly/datasets/  &  integrity_manifest.sha256",
                 (
-                    "ci_mock | Layer A: ood_bench_{llm,vision} | "
-                    "Layer B: lineage_bench_{llm,vision}",
+                    "ci_mock | Layer A: lineage_bench_{llm,vision} | "
+                    "Layer B: ood_bench_{llm,vision}",
                     "LF deterministic SHA256 anchor checked pre-eval (R-M16-CLI)",
                 ),
                 "#ffffff",

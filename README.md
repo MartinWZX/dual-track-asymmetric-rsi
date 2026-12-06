@@ -128,22 +128,21 @@ r_valid = n_valid_in_prefix / n
 | 层级 | 基准 ID | 轨道 | 硬约束（VRAM / FPS） | 科学验证目标 |
 | :--- | :--- | :--- | :--- | :--- |
 | `ci_mock` | `ci_mock_a` / `ci_mock_b` | Track A / Track B | `4096 MB` / `5.0 FPS` | 离线 CI 确定性验证与四闭环快速回归（6 条共享格式样本） |
-| `layer_a_ood` | `ood_bench_llm` / `ood_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer A 分布外泛化基准**（12 条样本）：检验演化配方在长尾否定、多目标遮挡、小目标及量化受限工况下的跨分布迁移能力 |
-| `layer_b_lineage` | `lineage_bench_llm` / `lineage_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer B 时序谱系基准**（12 条样本）：配合 `knowledge_cutoff_date: "2026-01-01"` 与 `--drop-post-cutoff`，验证跨时间界线的防泄漏文献检索与失败切片归因闭环 |
+| `layer_a_lineage` | `lineage_bench_llm` / `lineage_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer A 时序谱系基准**（12 条样本）：配合 `knowledge_cutoff_date: "2026-01-01"` 与 `--drop-post-cutoff`，验证跨时间界线的防泄漏文献检索与失败切片归因闭环 |
+| `layer_b_ood` | `ood_bench_llm` / `ood_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer B 分布外泛化基准**（12 条样本）：检验演化配方在长尾否定、多目标遮挡、小目标及量化受限工况下的跨分布迁移能力 |
 
 > **参数先验与评测范围诚实声明**：当前仓库内置的 `ci_mock_*`、`ood_bench_*` 与 `lineage_bench_*` JSONL 基准及 `--mock` 运行器均为轻量级确定性科学验证夹具，旨在零外部算力成本下严格验证五层隔离、两阶段数据防漏、Pareto 总序敏感性与四闭环状态机正确性；它们不代表在大型真实基准或商业大模型权重上的最终绝对精度提升。真实单卡 GPU 训练与云端 API 实证流程目前处于 `LIVE_POC_DEFERRED_AWAITING_GPU_API` 待解锁状态（详见第 9 节）。
 
 ---
 
-## 7. 仓库结构（150 个受控文件）与命名规范
+## 7. 仓库结构（143 个受控文件）与命名规范
 
-仓库通过 `FILE_MILESTONE_REGISTRY` 在 `scripts/audit_consistency.py` 中对 `MS0`–`MS11` 共 **150 个** 跟踪文件实施逐阶段清点：
+仓库通过 `FILE_MILESTONE_REGISTRY` 在 `scripts/audit_consistency.py` 中对 `MS0`–`MS11` 共 **143 个** 跟踪文件实施逐阶段清点：
 
 ```text
 <REPO_ROOT>/
 ├── AGENTS.md                        # 全局工程宪章与防幻觉/防碰撞法则
 ├── PROGRESS.md                      # MS0-MS11 实证账本与范围偏离日志
-├── THIRD_PARTY_NOTICES.md           # MIT / Apache-2.0 上游洁净室归因台账
 ├── PROJECT_READINESS_REPORT.md      # MS11 最终交付就绪报告
 ├── README.md / README.en.md         # 1:1 双语文档
 ├── pyproject.toml / uv.lock         # 纯 Python 3.11+ 依赖锁定（可选 [gpu] 组）
@@ -163,14 +162,14 @@ r_valid = n_valid_in_prefix / n
 ├── eval_readonly/                   # L1 [ABS-RO]: integrity_manifest.sha256, judges/, baselines/, datasets/
 ├── harnesses/                       # L4 [M3-RW]: 共享宪章、输出契约与双轨提示词/技能库
 ├── knowledge/seed_lineages/         # L4 [OFF-RO]: LLM 与 Vision 种子谱系 JSON
-├── docs/                            # SPEC_MODULES, MILESTONE_PLAYBOOK, POC_VALIDATION_REPORT, references/, assets/
+├── docs/                            # SPEC_MODULES, MILESTONE_PLAYBOOK, POC_VALIDATION_REPORT, assets/
 ├── scripts/                         # L4 运维脚本、PoC 验证、图表生成与零依赖一致性/隐私审计器
 └── tests/                           # 盲测单测 (unit/)、红队安全测试 (security/) 与端到端集成 (integration/)
 ```
 
 ### 全局命名规范
 
-- **`MS0`–`MS11`**：仅用于构造里程碑阶段编号（总计 12 个里程碑，覆盖 150 个跟踪文件）。
+- **`MS0`–`MS11`**：仅用于构造里程碑阶段编号（总计 12 个里程碑，覆盖 143 个跟踪文件）。
 - **`M1`–`M18`**：仅用于 18 个核心功能模块编号，不得与里程碑编号混用。
 - **`R-*`**：仅用于架构、安全、隐私与审计单一事实来源规则编号（如 `R-M1-COST`、`R-M9-AST`、`R-AUDIT-1..7`、`R-PRIV-1..5`）。
 
@@ -247,24 +246,13 @@ uv run --frozen python scripts/audit_privacy.py --all
 
 ## 10. 开源合规与验证状态
 
-### 上游洁净室参考归因（严格 `MIT` / `Apache-2.0`）
+### 依赖许可策略（严格 `MIT` / `Apache-2.0`）
 
-本项目仅以洁净室方式借鉴架构设计并严格遵守 `MIT` / `Apache-2.0` 单向许可政策，显式禁止 `ultralytics` 及任何 GPL / AGPL / LGPL / SSPL / BUSL 依赖（详见 `THIRD_PARTY_NOTICES.md`）：
+本项目采用 `MIT` 开源许可，依赖策略严格限定 `MIT` / `Apache-2.0` 许可组件，并由 `R-AUDIT-5` 显式禁止 `ultralytics` 及任何 GPL / AGPL / LGPL / SSPL / BUSL 依赖与重型外部编排框架。
 
-| 子系统 | 参考仓库 | SPDX 许可证 | 版权归属 | 分析卡片 |
-| :--- | :--- | :--- | :--- | :--- |
-| S6 | `karpathy/autoresearch` | `MIT` | Andrej Karpathy (2026) | `docs/references/s6_reference_analysis.md` |
-| S3 | `SakanaAI/ShinkaEvolve` | `Apache-2.0` | Sakana AI (2025) | `docs/references/s3_reference_analysis.md` |
-| S3 | `algorithmicsuperintelligence/openevolve` | `Apache-2.0` | algorithmicsuperintelligence / codelion (2025) | `docs/references/s3_reference_analysis.md` |
-| S1 | `GAIR-NLP/ASI-Arch` | `Apache-2.0` | GAIR-NLP / ASI-Arch authors (2025) | `docs/references/s1_reference_analysis.md` |
-| S2 | `GAIR-NLP/ASI-Arch` (Cognition Base) | `Apache-2.0` | GAIR-NLP / ASI-Arch authors (2025) | `docs/references/s2_reference_analysis.md` |
-| S5 | `lyuwenyu/RT-DETR` | `Apache-2.0` | lyuwenyu / RT-DETR authors (2023–2024) | `docs/references/s5_reference_analysis.md` |
-| S5 | `facebookresearch/sam2` | `Apache-2.0` | Meta Platforms, Inc. and affiliates (2024) | `docs/references/s5_reference_analysis.md` |
-| S4 | `ggml-org/llama.cpp` | `MIT` | The ggml authors (2023–2026) | `docs/references/s4_reference_analysis.md` |
+### 工程验证状态（`MS0`–`MS11`）
 
-### 工程验证状态（`MS0`–`MS10`）
-
-截至 `MS10` 收口，全仓七门禁验证结果已完整记录于 `PROGRESS.md`：
+截至 `MS11` 收口，全仓门禁验证结果已完整记录于 `PROGRESS.md`：
 
 - **自动化测试覆盖**：`uv run --frozen pytest -m "not hardware and not live_api"` 共 **719** 项测试全部通过（覆盖 `tests/unit/`、`tests/security/` 与 `tests/integration/` 跨模块边界矩阵、五类红队逃逸攻击与双层四闭环端到端测试）。
 - **静态分析与架构/隐私审计**：`ruff check`、`mypy --strict`、`scripts/audit_consistency.py` 与 `scripts/audit_privacy.py --all` 均以退出码 `0` 通过，`A4` 与 `A5` 审签结论为 `APPROVE`。

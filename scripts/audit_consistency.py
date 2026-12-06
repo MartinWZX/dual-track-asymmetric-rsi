@@ -36,13 +36,12 @@ class AuditResult:
 
 
 FILE_MILESTONE_REGISTRY: dict[str, str] = {
-    # ms0 (30)
+    # ms0 (29)
     ".env.example": "ms0",
     ".gitattributes": "ms0",
     ".gitignore": "ms0",
     "AGENTS.md": "ms0",
     "PROGRESS.md": "ms0",
-    "THIRD_PARTY_NOTICES.md": "ms0",
     "pyproject.toml": "ms0",
     "uv.lock": "ms0",
     ".githooks/pre-commit": "ms0",
@@ -91,8 +90,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "src/contracts/interfaces/s5_track_b.py": "ms1",
     "src/contracts/interfaces/s6_runtime.py": "ms1",
     "tests/unit/test_contracts_and_config.py": "ms1",
-    # ms2 (18)
-    "docs/references/s6_reference_analysis.md": "ms2",
+    # ms2 (17)
     "src/runtime/__init__.py": "ms2",
     "src/runtime/hardware_monitor.py": "ms2",
     "src/runtime/sandbox_runner.py": "ms2",
@@ -110,16 +108,14 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "scripts/verify_readonly_hash.py": "ms2",
     "tests/unit/test_s6_runtime_and_judge.py": "ms2",
     "tests/security/test_s6_tamper.py": "ms2",
-    # ms3 (7)
-    "docs/references/s3_reference_analysis.md": "ms3",
+    # ms3 (6)
     "src/orchestrator/__init__.py": "ms3",
     "src/orchestrator/scheduler.py": "ms3",
     "src/orchestrator/patch_engine.py": "ms3",
     "src/orchestrator/island_ratchet.py": "ms3",
     "tests/unit/test_s3_orchestrator.py": "ms3",
     "tests/security/test_s3_patch_escape.py": "ms3",
-    # ms4 (15)
-    "docs/references/s1_reference_analysis.md": "ms4",
+    # ms4 (14)
     "harnesses/shared/constitution.md": "ms4",
     "harnesses/shared/output_contract.md": "ms4",
     "harnesses/track_a_llm/system_prompt.md": "ms4",
@@ -134,8 +130,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "src/outer/meta_evolver.py": "ms4",
     "src/outer/planner.py": "ms4",
     "tests/unit/test_s1_outer_and_meta.py": "ms4",
-    # ms5 (10)
-    "docs/references/s2_reference_analysis.md": "ms5",
+    # ms5 (9)
     "knowledge/seed_lineages/llm_lineage_seed.json": "ms5",
     "knowledge/seed_lineages/vision_lineage_seed.json": "ms5",
     "src/knowledge_engine/__init__.py": "ms5",
@@ -145,9 +140,8 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "scripts/ingest_lineage.py": "ms5",
     "tests/unit/test_s2_knowledge_engine.py": "ms5",
     "tests/security/test_s2_temporal_leakage.py": "ms5",
-    # ms6 (18)
+    # ms6 (17)
     "docs/POC_VALIDATION_REPORT.md": "ms6",
-    "docs/references/s5_reference_analysis.md": "ms6",
     "tracks/track_b_vision/__init__.py": "ms6",
     "tracks/track_b_vision/runner.py": "ms6",
     "tracks/track_b_vision/data_augment.py": "ms6",
@@ -164,8 +158,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "scripts/poc_vertical_slice.py": "ms6",
     "tests/unit/test_s5_track_b.py": "ms6",
     "tests/unit/test_smoke_and_poc_mock.py": "ms6",
-    # ms7 (18)
-    "docs/references/s4_reference_analysis.md": "ms7",
+    # ms7 (17)
     "src/cli.py": "ms7",
     "tracks/track_a_llm/__init__.py": "ms7",
     "tracks/track_a_llm/runner.py": "ms7",
@@ -234,7 +227,6 @@ _EXACT_ROOT_FILES: frozenset[str] = frozenset(
         "pyproject.toml",
         "uv.lock",
         "PROGRESS.md",
-        "THIRD_PARTY_NOTICES.md",
         "README.md",
         "README.en.md",
         "PROJECT_READINESS_REPORT.md",
@@ -1346,7 +1338,6 @@ def _audit_r4(
 
 def _audit_r5(
     repo_root: Path,
-    stage: str,
     parsed_py: list[tuple[str, ast.Module]],
     findings: list[AuditFinding],
 ) -> None:
@@ -1431,43 +1422,6 @@ def _audit_r5(
                         "Forbidden `ultralytics` import",
                     )
                 )
-
-    if _milestone_num(stage) >= 2:
-        license_docs: list[tuple[str, Path]] = []
-        notices = repo_root / "THIRD_PARTY_NOTICES.md"
-        if notices.exists():
-            license_docs.append(("THIRD_PARTY_NOTICES.md", notices))
-        refs_dir = repo_root / "docs" / "references"
-        if refs_dir.exists():
-            for ref in sorted(refs_dir.glob("*.md")):
-                if ref.is_file() and not ref.is_symlink():
-                    license_docs.append((ref.relative_to(repo_root).as_posix(), ref))
-
-        for rel_path, doc_path in license_docs:
-            text = doc_path.read_text(encoding="utf-8")
-            if not _ALLOWED_LICENSE_RE.search(text):
-                findings.append(
-                    AuditFinding(
-                        "R-AUDIT-5",
-                        "error",
-                        rel_path,
-                        None,
-                        f"`{rel_path}` must declare MIT or Apache-2.0 license",
-                    )
-                )
-            for lineno, line in enumerate(text.splitlines(), 1):
-                if _PROHIBITION_HINT_RE.search(line):
-                    continue
-                if _COPYLEFT_RE.search(line) or re.search(r"\bultralytics\b", line, re.I):
-                    findings.append(
-                        AuditFinding(
-                            "R-AUDIT-5",
-                            "error",
-                            rel_path,
-                            lineno,
-                            f"Forbidden copyleft/ultralytics reference in `{rel_path}`",
-                        )
-                    )
 
 
 def _resolve_import_modules(
@@ -1775,7 +1729,7 @@ def run_consistency_audit(
 
     _audit_r3_tests(repo_root, findings)
     _audit_r4(repo_root, stage, full, findings)
-    _audit_r5(repo_root, stage, parsed_py, findings)
+    _audit_r5(repo_root, parsed_py, findings)
     _audit_r7(repo_root, stage, base_ref, allowed_prefixes, deviation_log, findings)
 
     error_count = sum(1 for f in findings if f.severity == "error")

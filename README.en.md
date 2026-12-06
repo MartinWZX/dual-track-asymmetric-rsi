@@ -128,22 +128,21 @@ r_valid = n_valid_in_prefix / n
 | Tier | Benchmark ID | Track | Hard Constraints (VRAM / FPS) | Scientific Verification Goal |
 | :--- | :--- | :--- | :--- | :--- |
 | `ci_mock` | `ci_mock_a` / `ci_mock_b` | Track A / Track B | `4096 MB` / `5.0 FPS` | Deterministic offline CI verification & rapid four-loop regression checks (6 shared-format samples) |
-| `layer_a_ood` | `ood_bench_llm` / `ood_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer A Out-of-Distribution Benchmark** (12 samples): evaluates transfer across negation tracking, multi-object occlusion, small objects, and tight quantization budgets |
-| `layer_b_lineage` | `lineage_bench_llm` / `lineage_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer B Temporal-Lineage Benchmark** (12 samples): paired with `knowledge_cutoff_date: "2026-01-01"` and `--drop-post-cutoff` to verify leak-free retrieval and failure-slice attribution |
+| `layer_a_lineage` | `lineage_bench_llm` / `lineage_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer A Temporal-Lineage Benchmark** (12 samples): paired with `knowledge_cutoff_date: "2026-01-01"` and `--drop-post-cutoff` to verify leak-free retrieval and failure-slice attribution |
+| `layer_b_ood` | `ood_bench_llm` / `ood_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer B Out-of-Distribution Benchmark** (12 samples): evaluates transfer across negation tracking, multi-object occlusion, small objects, and tight quantization budgets |
 
 > **Honest Parameter-Prior & Benchmark Scope Disclaimer**: The built-in `ci_mock_*`, `ood_bench_*`, and `lineage_bench_*` JSONL fixtures and `--mock` runners are lightweight deterministic scientific verification fixtures designed to validate five-layer isolation, two-phase data separation, Pareto total-order sensitivity, and four-loop FSM mechanics at zero external compute cost; they do not constitute full-scale empirical accuracy claims on large production weights or external public leaderboards. Live single-GPU training and live cloud API runs currently remain in `LIVE_POC_DEFERRED_AWAITING_GPU_API` status (see Section 9).
 
 ---
 
-## 7. Repository Layout (150 Files) & Naming Conventions
+## 7. Repository Layout (143 Files) & Naming Conventions
 
-`FILE_MILESTONE_REGISTRY` in `scripts/audit_consistency.py` inventories all **150** tracked files across `MS0`–`MS11`:
+`FILE_MILESTONE_REGISTRY` in `scripts/audit_consistency.py` inventories all **143** tracked files across `MS0`–`MS11`:
 
 ```text
 <REPO_ROOT>/
 ├── AGENTS.md                        # Global engineering constitution & anti-hallucination laws
 ├── PROGRESS.md                      # MS0-MS11 empirical ledger & scope deviation log
-├── THIRD_PARTY_NOTICES.md           # MIT / Apache-2.0 clean-room upstream attribution
 ├── PROJECT_READINESS_REPORT.md      # MS11 final release readiness report
 ├── README.md / README.en.md         # 1:1 bilingual documentation
 ├── pyproject.toml / uv.lock         # Pure Python 3.11+ dependency lock (optional [gpu] extra)
@@ -163,14 +162,14 @@ r_valid = n_valid_in_prefix / n
 ├── eval_readonly/                   # L1 [ABS-RO]: integrity_manifest.sha256, judges/, baselines/, datasets/
 ├── harnesses/                       # L4 [M3-RW]: shared constitution, output contract & track prompts/skills
 ├── knowledge/seed_lineages/         # L4 [OFF-RO]: LLM & Vision seed lineage JSON files
-├── docs/                            # SPEC_MODULES, MILESTONE_PLAYBOOK, POC_VALIDATION_REPORT, references/, assets/
+├── docs/                            # SPEC_MODULES, MILESTONE_PLAYBOOK, POC_VALIDATION_REPORT, assets/
 ├── scripts/                         # L4 operational CLIs, PoC checks, diagram generator & stdlib auditors
 └── tests/                           # Blind unit (unit/), red-team security (security/) & E2E (integration/)
 ```
 
 ### Global Namespace Conventions
 
-- **`MS0`–`MS11`**: Construction milestones exclusively (12 stages covering 150 tracked files).
+- **`MS0`–`MS11`**: Construction milestones exclusively (12 stages covering 143 tracked files).
 - **`M1`–`M18`**: The 18 core functional modules exclusively, never collided with milestone IDs.
 - **`R-*`**: Single-source-of-truth architectural, security, privacy, and audit rule IDs (e.g., `R-M1-COST`, `R-M9-AST`, `R-AUDIT-1..7`, `R-PRIV-1..5`).
 
@@ -247,24 +246,13 @@ uv run --frozen python scripts/audit_privacy.py --all
 
 ## 10. Open-Source Compliance (`MIT` / `Apache-2.0`) & Verification Status
 
-### Clean-Room Upstream Attribution (Strict `MIT` / `Apache-2.0`)
+### Dependency License Policy (Strict `MIT` / `Apache-2.0`)
 
-This repository draws clean-room architectural inspiration strictly under a `MIT` / `Apache-2.0` policy and explicitly forbids `ultralytics` and all GPL / AGPL / LGPL / SSPL / BUSL dependencies (see `THIRD_PARTY_NOTICES.md`):
+This repository is licensed under `MIT`, restricts dependencies strictly to `MIT` / `Apache-2.0` packages, and relies on `R-AUDIT-5` to explicitly forbid `ultralytics`, copyleft (GPL / AGPL / LGPL / SSPL / BUSL) packages, and heavy external orchestration frameworks.
 
-| Subsystem | Reference Repository | SPDX License | Copyright Holder(s) | Analysis Card |
-| :--- | :--- | :--- | :--- | :--- |
-| S6 | `karpathy/autoresearch` | `MIT` | Andrej Karpathy (2026) | `docs/references/s6_reference_analysis.md` |
-| S3 | `SakanaAI/ShinkaEvolve` | `Apache-2.0` | Sakana AI (2025) | `docs/references/s3_reference_analysis.md` |
-| S3 | `algorithmicsuperintelligence/openevolve` | `Apache-2.0` | algorithmicsuperintelligence / codelion (2025) | `docs/references/s3_reference_analysis.md` |
-| S1 | `GAIR-NLP/ASI-Arch` | `Apache-2.0` | GAIR-NLP / ASI-Arch authors (2025) | `docs/references/s1_reference_analysis.md` |
-| S2 | `GAIR-NLP/ASI-Arch` (Cognition Base) | `Apache-2.0` | GAIR-NLP / ASI-Arch authors (2025) | `docs/references/s2_reference_analysis.md` |
-| S5 | `lyuwenyu/RT-DETR` | `Apache-2.0` | lyuwenyu / RT-DETR authors (2023–2024) | `docs/references/s5_reference_analysis.md` |
-| S5 | `facebookresearch/sam2` | `Apache-2.0` | Meta Platforms, Inc. and affiliates (2024) | `docs/references/s5_reference_analysis.md` |
-| S4 | `ggml-org/llama.cpp` | `MIT` | The ggml authors (2023–2026) | `docs/references/s4_reference_analysis.md` |
+### Verification Status (`MS0`–`MS11`)
 
-### Verification Status (`MS0`–`MS10`)
-
-Seven-gate verification evidence across `MS0`–`MS10` is recorded in `PROGRESS.md`:
+Gate verification evidence across `MS0`–`MS11` is recorded in `PROGRESS.md`:
 
 - **Automated Test Suite**: `uv run --frozen pytest -m "not hardware and not live_api"` passes **719** tests across `tests/unit/`, `tests/security/`, and `tests/integration/`, covering the `M1`–`M18` edge matrix, five red-team attack classes, and dual-layer four-loop E2E workflows.
 - **Static Analysis & Architecture/Privacy Audits**: `ruff check`, `mypy --strict`, `scripts/audit_consistency.py`, and `scripts/audit_privacy.py --all` all exit `0`, with `APPROVE` verdicts from `A4` and `A5`.
