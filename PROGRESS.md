@@ -8,8 +8,8 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `MS0` | `VERIFIED` | `feat/milestone-0` | `milestone-0-verified` | `f17329f` | 30 tracked files; 23/23 blind unit tests passed; 0 lint/mypy/audit/privacy findings |
 | `MS1` | `VERIFIED` | `feat/milestone-1` | `milestone-1-verified` | `4630381` | 53 tracked files (+23); 34/34 unit tests passed; 0 lint/mypy/audit/privacy findings |
-| `MS2` | `VERIFIED` | `feat/milestone-2` | `milestone-2-verified` | *(pending merge)* | 71 tracked files (+18); S6 runtime, pure-stdlib judges, 5-table ledger, manifest anchor, 66/66 tests passed |
-| `MS3` | `PENDING` | — | — | — | S3 scheduler, AST patch engine, island ratchet (`M8`–`M10`) |
+| `MS2` | `VERIFIED` | `feat/milestone-2` | `milestone-2-verified` | `8676630` | 71 tracked files (+18); S6 runtime, pure-stdlib judges, 5-table ledger, manifest anchor, 66/66 tests passed |
+| `MS3` | `VERIFIED` | `feat/milestone-3` | `milestone-3-verified` | *(pending merge)* | 78 tracked files (+7); S3 scheduler, AST whitelist patch engine, per-benchmark island ratchet, 317/317 tests passed |
 | `MS4` | `PENDING` | — | — | — | S1 cloud gateway & L4 paired A/B OLS (`M1`–`M4`) |
 | `MS5` | `PENDING` | — | — | — | S2 genealogy knowledge engine (`M5`–`M7`) |
 | `MS6` | `PENDING` | — | — | — | S5 Track B vision & vertical-slice PoC (`M14`–`M15`) |
@@ -47,4 +47,11 @@
 - **Blind TDD & Red-Team**: `tests/unit/test_s6_runtime_and_judge.py` committed in `eb66dcf` prior to A2 S6 implementation; `tests/security/test_s6_tamper.py` (9 tamper tests) passed.
 - **Manifest Anchor**: `eval_readonly/integrity_manifest.sha256` generated via `verify_readonly_hash.py --generate` (`44f5faa2fc3863f17a59981431f1e0c53446843f89a86ffa7a7b99a68e1154ed`) and synced to `configs/system.yaml`.
 - **Checks**: `uv run --frozen ruff check src eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src eval_readonly scripts` (exit 0) + `uv run --frozen mypy tests` (exit 0), `audit_consistency.py --stage ms2` (exit 0), `audit_privacy.py --all` (exit 0, 71 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (66 passed).
+
+## MS3 Empirical Verification Evidence
+
+- **Tracked File Count**: `78` (`git ls-files | wc -l`, `MS2=71` + `MS3=7`, matching `docs/SPEC_MODULES.md:319` and `FILE_MILESTONE_REGISTRY`).
+- **A1 Compliance**: `SakanaAI/ShinkaEvolve` (`Apache-2.0`) and `algorithmicsuperintelligence/openevolve` (`Apache-2.0`) verified and recorded in `docs/references/s3_reference_analysis.md` and `THIRD_PARTY_NOTICES.md`.
+- **Blind TDD & Red-Team**: `tests/unit/test_s3_orchestrator.py` (78 tests) committed in `d686e7f` prior to `src/orchestrator/` implementation; `tests/security/test_s3_patch_escape.py` (173 adversarial `R-M9-AST` escape tests) passed.
+- **Checks**: `uv run --frozen ruff check src eval_readonly scripts tests` (exit 0), `uv run --frozen mypy --strict src eval_readonly scripts` (exit 0) + `uv run --frozen mypy tests` (exit 0), `audit_consistency.py --stage ms3` (exit 0), `audit_privacy.py --all` (exit 0, 78 scanned, 0 findings), `pytest -m "not hardware and not live_api"` (317 passed).
 
