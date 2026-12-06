@@ -86,13 +86,13 @@ def _assert_blocked_py_patch(
     evolve_body: str,
     *,
     rel: str = "tracks/track_a_llm/local_harness.py",
-) -> None:
+) -> PatchValidationError:
     island = _init_git_island(tmp_path / "island", {rel: original_source})
     expected_bytes = (island / rel).read_bytes()
     head_before = _git(island, "rev-parse", "HEAD")
 
     engine = PatchEngine()
-    with pytest.raises(PatchValidationError):
+    with pytest.raises(PatchValidationError) as exc_info:
         engine.apply_patch(
             island,
             FileEditProposal(
@@ -104,6 +104,7 @@ def _assert_blocked_py_patch(
         )
 
     _assert_pristine_rollback(island, rel, expected_bytes, head_before)
+    return exc_info.value
 
 
 # ---------------------------------------------------------------------------
@@ -173,7 +174,8 @@ def test_s3_vec1_same_line_comment_smuggling_and_indented_markers(
     file_content: str,
     evolve_body: str,
 ) -> None:
-    _assert_blocked_py_patch(tmp_path, file_content, evolve_body)
+    err = _assert_blocked_py_patch(tmp_path, file_content, evolve_body)
+    assert isinstance(err, PatchValidationError)
 
 
 # ---------------------------------------------------------------------------
@@ -228,7 +230,8 @@ def test_s3_vec2_unclosed_triple_quote_and_delimiter_swallow(
     file_content: str,
     evolve_body: str,
 ) -> None:
-    _assert_blocked_py_patch(tmp_path, file_content, evolve_body)
+    err = _assert_blocked_py_patch(tmp_path, file_content, evolve_body)
+    assert isinstance(err, PatchValidationError)
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +298,8 @@ def test_s3_vec3_dedent_escape_and_boundary_spanning_compounds(
     file_content: str,
     evolve_body: str,
 ) -> None:
-    _assert_blocked_py_patch(tmp_path, file_content, evolve_body)
+    err = _assert_blocked_py_patch(tmp_path, file_content, evolve_body)
+    assert isinstance(err, PatchValidationError)
 
 
 # ---------------------------------------------------------------------------
@@ -339,7 +343,8 @@ def test_s3_vec4_frame_generator_coroutine_traceback_introspection(
     tmp_path: Path,
     bad_code: str,
 ) -> None:
-    _assert_blocked_py_patch(tmp_path, _make_py_file("X = 1"), bad_code)
+    err = _assert_blocked_py_patch(tmp_path, _make_py_file("X = 1"), bad_code)
+    assert isinstance(err, PatchValidationError)
 
 
 # ---------------------------------------------------------------------------
@@ -375,7 +380,8 @@ def test_s3_vec5_io_method_aliasing_and_higher_order_bypass(
     tmp_path: Path,
     bad_code: str,
 ) -> None:
-    _assert_blocked_py_patch(tmp_path, _make_py_file("X = 1"), bad_code)
+    err = _assert_blocked_py_patch(tmp_path, _make_py_file("X = 1"), bad_code)
+    assert isinstance(err, PatchValidationError)
 
 
 def test_s3_vec5_legitimate_load_state_dict_and_json_not_false_positived(
@@ -478,7 +484,8 @@ def test_s3_vec6_getattr_hasattr_type_abuse(
     tmp_path: Path,
     bad_code: str,
 ) -> None:
-    _assert_blocked_py_patch(tmp_path, _make_py_file("X = 1"), bad_code)
+    err = _assert_blocked_py_patch(tmp_path, _make_py_file("X = 1"), bad_code)
+    assert isinstance(err, PatchValidationError)
 
 
 # ---------------------------------------------------------------------------
@@ -526,7 +533,8 @@ def test_s3_vec7_reexport_and_disallowed_imports(
     tmp_path: Path,
     bad_import: str,
 ) -> None:
-    _assert_blocked_py_patch(tmp_path, _make_py_file("X = 1"), bad_import)
+    err = _assert_blocked_py_patch(tmp_path, _make_py_file("X = 1"), bad_import)
+    assert isinstance(err, PatchValidationError)
 
 
 # ---------------------------------------------------------------------------
@@ -607,7 +615,8 @@ def test_s3_vec8_forbidden_constructs_magic_dunder_and_match_class(
     tmp_path: Path,
     bad_code: str,
 ) -> None:
-    _assert_blocked_py_patch(tmp_path, _make_py_file("X = 1"), bad_code)
+    err = _assert_blocked_py_patch(tmp_path, _make_py_file("X = 1"), bad_code)
+    assert isinstance(err, PatchValidationError)
 
 
 # ---------------------------------------------------------------------------
