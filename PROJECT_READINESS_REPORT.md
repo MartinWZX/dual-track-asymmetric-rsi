@@ -72,6 +72,7 @@ All milestones stayed well within the 3-cycle logic rework circuit breaker (max 
 | `DEF-MS9-001` | `ms9` | `src/runtime/sandbox_runner.py` | Staged only `inputs_path` into `<run_dir>/phase2_inputs/` for Docker `:/inputs:ro` (no sibling `*_truth.jsonl`). |
 | `DEF-MS9-002` | `ms9` | `src/outer/api_router.py` | Validated `base_urls` via `urlsplit()` to block query/fragment/userinfo credentials. |
 | `DEF-MS9-003` | `ms9` | `src/contracts/redactor.py` | Added `_URL_QUERY_SECRET_RE` detection to `contains_sensitive_data()`. |
+| `DEF-MS11-001` | `ms11` | `tests/security/test_spec_code_consistency.py` | Replaced hardcoded `69` code-file count with stage-aware count from `FILE_MILESTONE_REGISTRY` (`70` at `ms11`). |
 
 ---
 

@@ -30,6 +30,7 @@
 | `ms9` | `src/runtime/sandbox_runner.py` | `DEF-MS9-001` | Stage only the inputs file into `<run_dir>/phase2_inputs/` before mounting `:/inputs:ro` in Docker Phase 2 infer so sibling `*_truth.jsonl` files are never exposed (`FINDING-MS9-DOCKER-MOUNT-1`). |
 | `ms9` | `src/outer/api_router.py` | `DEF-MS9-002` | Validate `base_url` in `ApiRouter._build_request` via `urlsplit()` to fail closed with `CloudEgressPrivacyError` on query, fragment, or userinfo credentials (`FINDING-MS9-API-URL-QUERY-1`). |
 | `ms9` | `src/contracts/redactor.py` | `DEF-MS9-003` | Detect `_URL_QUERY_SECRET_RE` in `contains_sensitive_data()` so URL query secrets fail closed in planner/patch egress checks (`FINDING-MS9-REDACTOR-QUERY-1`). |
+| `ms11` | `tests/security/test_spec_code_consistency.py` | `DEF-MS11-001` | Replace hardcoded `len(code_files) == 69` in `test_r_audit_1_independent_ast_no_stubs_or_banned_markers` with stage-aware count derived from `FILE_MILESTONE_REGISTRY` (`69` for `ms7`–`ms10`, `70` for `ms11` after adding `scripts/generate_readme_diagrams.py`). |
 
 ## MS0 Empirical Verification Evidence
 
