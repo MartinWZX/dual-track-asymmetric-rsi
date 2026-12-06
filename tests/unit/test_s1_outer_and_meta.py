@@ -7,10 +7,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-from src.outer.api_router import ApiRouter
-from src.outer.harness_registry import HarnessRegistry
-from src.outer.meta_evolver import MetaEvolver
-from src.outer.planner import CloudPlanner
 
 from src.contracts.exceptions import (
     BudgetExceededError,
@@ -47,6 +43,10 @@ from src.contracts.schemas.meta_review import (
     HarnessRevisionProposal,
     MetaRevisionDecision,
 )
+from src.outer.api_router import ApiRouter
+from src.outer.harness_registry import HarnessRegistry
+from src.outer.meta_evolver import MetaEvolver
+from src.outer.planner import CloudPlanner
 
 _HEX64_A = "a" * 64
 _HEX64_B = "b" * 64
@@ -985,19 +985,21 @@ def test_meta_evolver_fsm_transitions_and_cooldown_lifecycle(tmp_path: Path) -> 
 
     with pytest.raises(MetaCooldownActiveError):
         evolver.propose_revision(TrackId.TRACK_A, "ci_mock_a", _sample_harness_proposal())
-    assert ledger.state.status == "COOLDOWN"
-    assert ledger.state.cooldown_remaining == 1
+    state_1 = ledger.get_fsm_state(TrackId.TRACK_A)
+    assert state_1.status == "COOLDOWN"
+    assert state_1.cooldown_remaining == 1
 
     with pytest.raises(MetaCooldownActiveError):
         evolver.propose_revision(TrackId.TRACK_A, "ci_mock_a", _sample_harness_proposal())
-    assert ledger.state.status == "IDLE"
-    assert ledger.state.cooldown_remaining == 0
-    assert ledger.state.consecutive_rollbacks == 0
+    state_2 = ledger.get_fsm_state(TrackId.TRACK_A)
+    assert state_2.status == "IDLE"
+    assert state_2.cooldown_remaining == 0
+    assert state_2.consecutive_rollbacks == 0
 
     # Now IDLE again -> propose_revision succeeds
     rev_id_2 = evolver.propose_revision(TrackId.TRACK_A, "ci_mock_a", _sample_harness_proposal())
     assert rev_id_2 >= 1
-    assert ledger.state.status == "PENDING_AB_EVAL"
+    assert ledger.get_fsm_state(TrackId.TRACK_A).status == "PENDING_AB_EVAL"
 
 
 def test_meta_evolver_insufficient_trials_keeps_pending_state(tmp_path: Path) -> None:
