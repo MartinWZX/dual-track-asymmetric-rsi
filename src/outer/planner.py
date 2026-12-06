@@ -41,6 +41,26 @@ def _assert_safe_egress_text(label: str, text: str) -> None:
             )
 
 
+def _assert_safe_egress_value(label: str, value: object) -> None:
+    if isinstance(value, str):
+        _assert_safe_egress_text(label, value)
+        return
+    if isinstance(value, (bytes, bytearray)):
+        if b"\x00" in value:
+            raise CloudEgressPrivacyError(
+                f"Blocked outbound payload in {label}: binary NUL byte detected"
+            )
+        return
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            _assert_safe_egress_value(f"{label}[{key!r}].key", key)
+            _assert_safe_egress_value(f"{label}[{key!r}]", item)
+        return
+    if isinstance(value, Sequence):
+        for idx, item in enumerate(value):
+            _assert_safe_egress_value(f"{label}[{idx}]", item)
+
+
 def _build_system_prompt(harness_files: Mapping[str, str]) -> str:
     if not harness_files:
         return (
@@ -92,10 +112,14 @@ class CloudPlanner:
                 )
             _assert_safe_egress_text(f"file_contents[{path!r}].value", content)
 
+        _assert_safe_egress_value("slice_summary", slice_summary.model_dump(mode="python"))
         summary_json = json.dumps(slice_summary.model_dump(mode="json"), ensure_ascii=False)
         _assert_safe_egress_text("slice_summary", summary_json)
 
         for idx, triplet in enumerate(retrieved_triplets):
+            _assert_safe_egress_value(
+                f"retrieved_triplets[{idx}]", triplet.model_dump(mode="python")
+            )
             triplet_json = json.dumps(triplet.model_dump(mode="json"), ensure_ascii=False)
             _assert_safe_egress_text(f"retrieved_triplets[{idx}]", triplet_json)
 
