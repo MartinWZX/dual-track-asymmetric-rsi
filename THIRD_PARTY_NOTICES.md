@@ -9,4 +9,6 @@ Entries are added by **A1 (OSS Scout)** prior to implementing each subsystem, re
 | Subsystem | Reference Repository | SPDX License | Copyright Holder(s) | Analysis Card |
 | :--- | :--- | :--- | :--- | :--- |
 | S6 | karpathy/autoresearch | MIT | Andrej Karpathy (2026; declared in `README.md`, no standalone `LICENSE` file) | `docs/references/s6_reference_analysis.md` |
-| *(Pending MS3–MS7 A1 verification)* | — | — | — | — |
+| S3 | SakanaAI/ShinkaEvolve | Apache-2.0 | Sakana AI (2025; `LICENSE` at repository root) | `docs/references/s3_reference_analysis.md` |
+| S3 | algorithmicsuperintelligence/openevolve | Apache-2.0 | algorithmicsuperintelligence / codelion (2025; `LICENSE` and `pyproject.toml`) | `docs/references/s3_reference_analysis.md` |
+| *(Pending MS4–MS7 A1 verification)* | — | — | — | — |
