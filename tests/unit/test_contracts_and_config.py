@@ -6,6 +6,7 @@ from typing import Protocol
 
 import pytest
 from pydantic import ValidationError
+
 from src.contracts import exceptions as exc_mod
 from src.contracts.interfaces import (
     ApiRouterProtocol,
@@ -194,7 +195,7 @@ def test_strict_contract_model_forbids_mutation_extras_and_non_finite_floats() -
 
     obj = _SampleModel(value=1.5)
     with pytest.raises(ValidationError):
-        obj.value = 2.0  # type: ignore[misc]
+        obj.value = 2.0
     with pytest.raises(ValidationError):
         _SampleModel(value=1.5, extra_field=1)  # type: ignore[call-arg]
     with pytest.raises(ValidationError):
