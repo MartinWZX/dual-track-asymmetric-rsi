@@ -1,0 +1,16 @@
+services:
+  api:
+    build:
+      args:
+        INSTALL_GPU: "true"
+    shm_size: "4g"
+    environment:
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - RSI_RUNTIME_PROFILE=live_gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
