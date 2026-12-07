@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { EChartsCoreOption } from "echarts";
 import { FileCode2, GitCommit, PlayCircle, PlusCircle, X } from "lucide-react";
 import { clsx } from "clsx";
-import type { TrackId } from "../api/types";
+import type { MetaRevisionDecision, TrackId } from "../api/types";
 import { useAuth } from "../state/auth";
 import {
   EmptyState,
@@ -28,6 +28,7 @@ export function MetaHarnessPage(): React.JSX.Element {
   const [proposeTargetFile, setProposeTargetFile] = useState<string>("");
   const [proposeContent, setProposeContent] = useState<string>("");
   const [proposeRationale, setProposeRationale] = useState<string>("");
+  const [lastEvaluation, setLastEvaluation] = useState<MetaRevisionDecision | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
 
   const configQuery = useQuery({
@@ -65,6 +66,7 @@ export function MetaHarnessPage(): React.JSX.Element {
     setSelectedRef("active");
     setCustomRefInput("");
     setSelectedRevisionId(null);
+    setLastEvaluation(null);
     setActionError(null);
   }, [selectedTrack]);
 
@@ -119,8 +121,9 @@ export function MetaHarnessPage(): React.JSX.Element {
         track_id: selectedTrack,
         benchmark_id: benchmarkId,
       }),
-    onSuccess: () => {
+    onSuccess: (decision) => {
       setActionError(null);
+      setLastEvaluation(decision);
       void queryClient.invalidateQueries({ queryKey: ["meta"] });
       void queryClient.invalidateQueries({ queryKey: ["ledger", "meta-revisions"] });
       void queryClient.invalidateQueries({ queryKey: ["tracks"] });
@@ -134,29 +137,37 @@ export function MetaHarnessPage(): React.JSX.Element {
     revisions.find((r) => r.revision_id === selectedRevisionId) ?? revisions[0] ?? null;
 
   const slopeEpsilon = configQuery.data?.slope_epsilon ?? 0.005;
+  const minTrials = configQuery.data?.min_trials ?? 2;
   const maxCooldown = configQuery.data?.cooldown_cycles ?? 2;
   const anchorS0 = fsm?.anchor_frontier ?? 0;
 
+  const evalForTrack =
+    lastEvaluation && lastEvaluation.track_id === selectedTrack ? lastEvaluation : null;
+  const olsSource = activeRevision ?? evalForTrack;
+
   const olsChartOption = useMemo<EChartsCoreOption>(() => {
-    if (!activeRevision) {
-      return {};
-    }
-    const stepsCount = Math.max(2, activeRevision.common_prefix_n);
+    const kBase = olsSource ? olsSource.k_base : 0;
+    const kCand = olsSource ? olsSource.k_cand : 0;
+    const stepsCount = Math.max(minTrials, olsSource ? olsSource.common_prefix_n : minTrials);
     const xLabels = Array.from({ length: stepsCount + 1 }, (_, i) => i);
-    const baseLine = xLabels.map((t) => Number((anchorS0 + activeRevision.k_base * t).toFixed(6)));
-    const candLine = xLabels.map((t) => Number((anchorS0 + activeRevision.k_cand * t).toFixed(6)));
+    const baseLine = xLabels.map((t) => Number((anchorS0 + kBase * t).toFixed(6)));
+    const candLine = xLabels.map((t) => Number((anchorS0 + kCand * t).toFixed(6)));
     const upperEps = xLabels.map((t) =>
-      Number((anchorS0 + (activeRevision.k_base + slopeEpsilon) * t).toFixed(6))
+      Number((anchorS0 + (kBase + slopeEpsilon) * t).toFixed(6))
     );
     const lowerEps = xLabels.map((t) =>
-      Number((anchorS0 + (activeRevision.k_base - slopeEpsilon) * t).toFixed(6))
+      Number((anchorS0 + (kBase - slopeEpsilon) * t).toFixed(6))
     );
+
+    const chartTitle = olsSource
+      ? `Anchored OLS Fitted Slope (Rev #${olsSource.revision_id} · ${olsSource.decision})`
+      : `Anchored OLS Fitted Slope (Awaiting Adjudication · min_trials=${minTrials})`;
 
     return {
       backgroundColor: "transparent",
       title: {
-        text: `Anchored OLS Fitted Slope (Rev #${activeRevision.revision_id} · ${activeRevision.decision})`,
-        subtext: `s0=${anchorS0.toFixed(4)} · k_base=${activeRevision.k_base.toFixed(5)} · k_cand=${activeRevision.k_cand.toFixed(5)} · ±eps=${slopeEpsilon}`,
+        text: chartTitle,
+        subtext: `s0=${anchorS0.toFixed(4)} · k_base=${kBase.toFixed(5)} · k_cand=${kCand.toFixed(5)} · ±eps=${slopeEpsilon}`,
         left: 8,
         textStyle: { color: "#F1F5F9", fontSize: 12 },
         subtextStyle: { color: "#94A3B8", fontSize: 10 },
@@ -207,7 +218,7 @@ export function MetaHarnessPage(): React.JSX.Element {
         },
       ],
     };
-  }, [activeRevision, anchorS0, slopeEpsilon]);
+  }, [olsSource, anchorS0, slopeEpsilon, minTrials]);
 
   if (metaStateQuery.isLoading) {
     return <LoadingState label="Loading outer meta-evolution FSM and harness state..." />;
@@ -304,6 +315,24 @@ export function MetaHarnessPage(): React.JSX.Element {
 
       {actionError ? <ErrorBanner error={actionError} title="Meta-Evolution Action Rejected" /> : null}
 
+      {evalForTrack ? (
+        <div
+          data-testid="meta-evaluate-result"
+          className="surface-card flex flex-wrap items-center justify-between gap-2 p-3 text-xs"
+        >
+          <div className="flex items-center gap-2">
+            <StatusBadge value={evalForTrack.decision} />
+            <span className="font-mono-tech font-semibold text-[var(--text-primary)]">
+              Rev #{evalForTrack.revision_id} ({evalForTrack.benchmark_id})
+            </span>
+          </div>
+          <div className="font-mono-tech text-[var(--text-secondary)]">
+            n={evalForTrack.common_prefix_n} · k_base={evalForTrack.k_base.toFixed(4)} · k_cand=
+            {evalForTrack.k_cand.toFixed(4)} · next={evalForTrack.new_status}
+          </div>
+        </div>
+      ) : null}
+
       {/* FSM Status Banner */}
       {fsm ? (
         <section className="surface-card p-4" data-testid="meta-fsm-banner">
@@ -342,19 +371,12 @@ export function MetaHarnessPage(): React.JSX.Element {
       {/* Anchored OLS Chart + Revisions History */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section className="surface-card p-4 lg:col-span-6">
-          {activeRevision ? (
-            <SvgEChart
-              testId="ols-slope-chart"
-              ariaLabel="Anchored OLS Fitted Slope Chart"
-              height={310}
-              option={olsChartOption}
-            />
-          ) : (
-            <EmptyState
-              title="No Meta-Revision Adjudications Yet"
-              description="Propose and evaluate an A/B harness revision to plot Anchored OLS Fitted Slopes."
-            />
-          )}
+          <SvgEChart
+            testId="ols-slope-chart"
+            ariaLabel="Anchored OLS Fitted Slope Chart"
+            height={310}
+            option={olsChartOption}
+          />
         </section>
 
         <section className="surface-card p-4 lg:col-span-6">

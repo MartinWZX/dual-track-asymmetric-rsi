@@ -11,6 +11,8 @@ import {
 import { useAuth } from "./auth";
 
 const ACTIVE_JOB_SESSION_KEY = "rsi_active_job_id";
+const ENTRIES_STORAGE_PREFIX = "rsi_sse_entries_";
+const SESSION_ENTRIES_CAP = 500;
 
 export type StreamConnectionStatus = "idle" | "connecting" | "streaming" | "closed" | "error";
 
@@ -59,6 +61,67 @@ function writeActiveJobToSession(jobId: string | null): void {
   }
 }
 
+function readEntriesFromSession(jobId: string | null): Record<string, JobStreamEntry[]> {
+  if (typeof window === "undefined" || !jobId) {
+    return {};
+  }
+  try {
+    const raw = window.sessionStorage.getItem(`${ENTRIES_STORAGE_PREFIX}${jobId}`);
+    if (!raw) {
+      return {};
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return {};
+    }
+    const valid = parsed.filter(
+      (item): item is JobStreamEntry =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof (item as JobStreamEntry).key === "string" &&
+        typeof (item as JobStreamEntry).eventType === "string"
+    );
+    return valid.length > 0 ? { [jobId]: valid } : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeEntriesToSession(jobId: string, entries: JobStreamEntry[]): void {
+  if (typeof window === "undefined" || !jobId) {
+    return;
+  }
+  try {
+    const bounded =
+      entries.length > SESSION_ENTRIES_CAP
+        ? entries.slice(entries.length - SESSION_ENTRIES_CAP)
+        : entries;
+    window.sessionStorage.setItem(`${ENTRIES_STORAGE_PREFIX}${jobId}`, JSON.stringify(bounded));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearSseSessionKeys(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const k = window.sessionStorage.key(i);
+      if (k && (k.startsWith(ENTRIES_STORAGE_PREFIX) || k.startsWith("rsi_sse_last_seq_"))) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.sessionStorage.removeItem(k);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function SseProvider({
   children,
   fetchImpl,
@@ -74,8 +137,13 @@ export function SseProvider({
   const [transportMode, setTransportMode] = useState<SseTransportMode>("bearer");
   const [connectionStatus, setConnectionStatus] = useState<StreamConnectionStatus>("idle");
   const [streamError, setStreamError] = useState<string | null>(null);
-  const [entriesByJob, setEntriesByJob] = useState<Record<string, JobStreamEntry[]>>({});
-  const [lastSeqByJob, setLastSeqByJob] = useState<Record<string, number>>({});
+  const [entriesByJob, setEntriesByJob] = useState<Record<string, JobStreamEntry[]>>(() =>
+    readEntriesFromSession(readActiveJobFromSession())
+  );
+  const [lastSeqByJob, setLastSeqByJob] = useState<Record<string, number>>(() => {
+    const initialId = readActiveJobFromSession();
+    return initialId ? { [initialId]: getStoredLastSeq(initialId) } : {};
+  });
   const [connectGeneration, setConnectGeneration] = useState<number>(0);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -103,6 +171,7 @@ export function SseProvider({
     }
     setActiveJobId(null);
     writeActiveJobToSession(null);
+    clearSseSessionKeys();
     setDrawerOpen(false);
     setConnectionStatus("idle");
     setStreamError(null);
@@ -133,7 +202,9 @@ export function SseProvider({
     abortRef.current = controller;
     setStreamError(null);
 
-    const initialSeq = lastSeqByJob[activeJobId] ?? getStoredLastSeq(activeJobId);
+    const currentEntries = entriesByJob[activeJobId] ?? [];
+    const initialSeq =
+      currentEntries.length > 0 ? (lastSeqByJob[activeJobId] ?? getStoredLastSeq(activeJobId)) : 0;
 
     void connectJobSseStream({
       jobId: activeJobId,
@@ -160,9 +231,11 @@ export function SseProvider({
           if (entry.seq !== null && existing.some((item) => item.seq === entry.seq)) {
             return prev;
           }
+          const nextEntries = appendToRingBuffer(existing, entry, SSE_RING_BUFFER_CAP);
+          writeEntriesToSession(activeJobId, nextEntries);
           return {
             ...prev,
-            [activeJobId]: appendToRingBuffer(existing, entry, SSE_RING_BUFFER_CAP),
+            [activeJobId]: nextEntries,
           };
         });
       },
@@ -186,6 +259,17 @@ export function SseProvider({
   }, [activeJobId, isUnlocked, token, transportMode, connectGeneration, apiClient, fetchImpl]);
 
   const openJobStream = useCallback((jobId: string, options?: { expandDrawer?: boolean }) => {
+    const cached = readEntriesFromSession(jobId);
+    const cachedList = cached[jobId];
+    if (cachedList && cachedList.length > 0) {
+      setEntriesByJob((prev) =>
+        (prev[jobId]?.length ?? 0) > 0 ? prev : { ...prev, [jobId]: cachedList }
+      );
+      setLastSeqByJob((prev) => ({
+        ...prev,
+        [jobId]: Math.max(prev[jobId] ?? 0, getStoredLastSeq(jobId)),
+      }));
+    }
     setActiveJobId(jobId);
     writeActiveJobToSession(jobId);
     if (options?.expandDrawer !== false) {
