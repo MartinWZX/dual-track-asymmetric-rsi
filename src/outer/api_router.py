@@ -13,10 +13,12 @@ from urllib.parse import urlsplit
 import httpx
 
 from src.contracts.exceptions import BudgetExceededError, CloudEgressPrivacyError, RsiBaseError
+from src.contracts.interfaces.s1_outer import ProviderProtocol
 from src.contracts.interfaces.s6_runtime import CostStoreProtocol
 from src.contracts.redactor import redact_exception_message, redact_text
 from src.contracts.schemas.common import ApiCostRecord, CanonicalTokenUsage
 from src.contracts.schemas.config import ModelPricing, PricingConfig, SystemConfig
+from src.outer.local_cli_provider import LocalCliProvider
 
 _DEFAULT_BASE_URLS: dict[str, str] = {
     "openai": "https://api.openai.com/v1",
@@ -224,6 +226,9 @@ class ApiRouter:
         api_keys: Mapping[str, str] | None = None,
         transport: httpx.BaseTransport | None = None,
         base_urls: Mapping[str, str] | None = None,
+        local_cli_provider: ProviderProtocol | None = None,
+        env_vars: Mapping[str, str] | None = None,
+        cli_agent: str | None = None,
     ) -> None:
         self._system_config = system_config
         self._pricing_config = pricing_config
@@ -231,22 +236,50 @@ class ApiRouter:
         self._api_keys: dict[str, str] = {
             k.lower(): v for k, v in (api_keys or {}).items()
         }
+        self._env_vars: dict[str, str] = dict(env_vars or {})
         self._transport = transport
         self._base_urls: dict[str, str] = dict(_DEFAULT_BASE_URLS)
+        env_base_url = self._env_vars.get("RSI_API_BASE_URL") or os.environ.get(
+            "RSI_API_BASE_URL", ""
+        )
+        if env_base_url:
+            cleaned_env_url = env_base_url.rstrip("/")
+            self._base_urls["openai"] = cleaned_env_url
+            self._base_urls["anthropic"] = cleaned_env_url
         if base_urls is not None:
             for k, v in base_urls.items():
                 self._base_urls[k.lower()] = v.rstrip("/")
+        self._local_cli_provider: ProviderProtocol = (
+            local_cli_provider
+            if local_cli_provider is not None
+            else LocalCliProvider(
+                system_config=system_config,
+                pricing_config=pricing_config,
+                cost_store=cost_store,
+                agent_name=cli_agent,
+                env_vars=self._env_vars,
+            )
+        )
         self._run_spent_usd: float = 0.0
 
     def get_run_spent_usd(self) -> float:
         """Return cumulative USD spent during this ApiRouter instance lifetime."""
         return self._run_spent_usd
 
+    def get_run_cli_calls(self) -> int:
+        """Return cumulative local CLI calls executed via the local_cli provider."""
+        getter = getattr(self._local_cli_provider, "get_run_cli_calls", None)
+        if callable(getter):
+            val = getter()
+            if isinstance(val, int):
+                return val
+        return 0
+
     def _resolve_api_key(self, provider: str) -> str:
         key = self._api_keys.get(provider)
         if not key:
             env_name = "OPENAI_API_KEY" if provider == "openai" else "ANTHROPIC_API_KEY"
-            key = os.environ.get(env_name, "")
+            key = self._env_vars.get(env_name) or os.environ.get(env_name, "")
         if not key:
             raise RsiBaseError(f"Missing API key for provider {provider!r}")
         return key
@@ -453,6 +486,14 @@ class ApiRouter:
             return self._complete_mock(
                 model=model,
                 pricing=pricing,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                max_output_tokens=effective_max_out,
+                call_kind=call_kind,
+            )
+        if pricing.provider == "local_cli":
+            return self._local_cli_provider.complete_json(
+                model=model,
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 max_output_tokens=effective_max_out,

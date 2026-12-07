@@ -1,6 +1,6 @@
 # Technical Specification & Module Contracts (`docs/SPEC_MODULES.md`)
 
-> Single Source of Truth (SSOT) for all 18 modules (`M1`–`M18`), all `R-*` rules, frozen signatures, centralized exceptions, mathematical formulas, and the 147-file repository registry.
+> Single Source of Truth (SSOT) for all 18 modules (`M1`–`M18`), all `R-*` rules, frozen signatures, centralized exceptions, mathematical formulas, and the 150-file repository registry.
 > Status: Captured losslessly in `MS0`; signature alignment frozen in `MS1`; read-only from `MS2` onward unless amended jointly by `A0` + `A4` with matching test updates.
 
 ---
@@ -78,6 +78,8 @@
 
 ### `MS1` Frozen L0 Contracts (`src/contracts/`)
 
+- **`src/contracts/process_utils.py`** *(PS2a Contract Amendment)*:
+  - `terminate_process_tree(proc: subprocess.Popen[bytes] | subprocess.Popen[str]) -> None` (pure stdlib process-tree termination shared by S1 `LocalCliProvider` and S6 `HardwareMonitor`)
 - **`src/contracts/redactor.py`**:
   - `REDACTED_PLACEHOLDER: str = "[REDACTED]"`
   - `redact_url(url: str) -> str`
@@ -90,8 +92,8 @@
   - `BENCHMARK_ID_PATTERN`, `SHA256_HEX_PATTERN`, `BenchmarkId`, `Sha256Hex`, `StrictContractModel`
   - `ReproQuadruple`, `CanonicalTokenUsage`, `ApiCostRecord`
 - **`src/contracts/schemas/config.py`**:
-  - `TrackSpec`, `SystemConfig`, `ModelPricing`, `PricingConfig` (`get_model_pricing(model: str) -> ModelPricing`), `AxisSpec`, `TrackScheduleConfig`, `BenchmarkSpec`, `ExtrapolationBenchConfig`, `EffectiveRunConfig` (`compute_config_sha256() -> str`)
-  - Loaders: `load_system_config`, `load_pricing_config`, `load_track_schedule_config`, `load_extrapolation_bench_config`, `load_effective_run_config`
+  - `TrackSpec`, `LocalCliAgentSpec` *(PS2a)*, `SystemConfig` (extended with `max_cli_calls_per_run`, `local_cli_agents`), `ModelPricing` (extended with `billing_mode: Literal["metered_api", "subscription_local_cli"]`), `PricingConfig` (`get_model_pricing(model: str) -> ModelPricing`), `AxisSpec`, `TrackScheduleConfig`, `BenchmarkSpec`, `ExtrapolationBenchConfig`, `EffectiveRunConfig` (`compute_config_sha256() -> str`)
+  - Loaders & `.env` wiring *(PS2a)*: `parse_dotenv_file`, `resolve_runtime_env`, `apply_runtime_overrides`, `load_system_config`, `load_pricing_config`, `load_track_schedule_config`, `load_extrapolation_bench_config`, `load_effective_run_config`
 - **`src/contracts/schemas/evolution_diff.py`**:
   - `PaperGenealogyNode`, `EvolutionDiffTriplet`, `SanitizedKnowledgeBatch`
 - **`src/contracts/schemas/hypothesis.py`**:
@@ -103,7 +105,7 @@
 - **`src/contracts/schemas/meta_review.py`**:
   - `MetaDecisionKind`, `HarnessRevisionProposal`, `FsmStateRecord`, `MetaRevisionDecision`
 - **`src/contracts/interfaces/`** (`@runtime_checkable Protocol` classes):
-  - `s1_outer.py`: `ApiRouterProtocol`, `HarnessRegistryProtocol`, `PlannerProtocol`, `MetaEvolverProtocol`
+  - `s1_outer.py`: `ProviderProtocol` *(PS2a)*, `ApiRouterProtocol`, `HarnessRegistryProtocol`, `PlannerProtocol`, `MetaEvolverProtocol`
   - `s2_knowledge.py`: `GenealogyParserProtocol`, `DiffSanitizerProtocol`, `KnowledgeRetrieverProtocol`
   - `s3_orchestrator.py`: `PatchEngineProtocol`, `IslandRatchetProtocol`, `SchedulerProtocol`
   - `s4_track_a.py`: `TrackARunnerProtocol`
@@ -139,7 +141,7 @@ class AuditResult:
     error_count: int
     warning_count: int
 
-FILE_MILESTONE_REGISTRY: dict[str, str]  # Exact 147 tracked files -> "ms0".."ms11"
+FILE_MILESTONE_REGISTRY: dict[str, str]  # Exact 150 tracked files -> "ms0".."ms11"
 RUNTIME_AND_IGNORED_WHITELIST: frozenset[str]  # Runtime/untracked paths
 
 def run_consistency_audit(
@@ -309,7 +311,26 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 
 ---
 
-## 6. Exact 147-File Milestone Registry (`FILE_MILESTONE_REGISTRY`)
+### Contract Amendment (`PS2a`: Local CLI Provider, `.env` Wiring & Live PoC Fix)
+*Jointly authorized by `A0` + `A4` under `AGENTS.md` Section 3.*
+- **`LocalCliAgentSpec` & `SystemConfig` (`src/contracts/schemas/config.py`)**:
+  - `LocalCliAgentSpec(name, executable, args=(), prompt_mode="stdin", output_format="json", json_content_field=None, disable_tools_args=(), timeout_sec=60.0)`.
+  - `SystemConfig` adds `max_cli_calls_per_run: int | None = 60` (`ge=1`) and `local_cli_agents: dict[str, LocalCliAgentSpec]`.
+  - `ModelPricing` adds `billing_mode: Literal["metered_api", "subscription_local_cli"] = "metered_api"`. Only `provider="local_cli"` with `billing_mode="subscription_local_cli"` may specify `0.0` token rates; `metered_api` / cloud / mock models strictly enforce `input_usd_per_1m_tokens > 0.0` and `output_usd_per_1m_tokens > 0.0`. Unknown models continue to fail closed with `PricingNotFoundError`.
+- **`.env` & Environment Precedence (`src/contracts/schemas/config.py`)**:
+  - Precedence strictly ordered: `explicit CLI flags > process os.environ > untracked local .env > YAML defaults`.
+  - Wires `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `RSI_API_BASE_URL` (validated via `urlsplit`), `RSI_SANDBOX_MODE`, `RSI_RUNTIME_PROFILE`, `RSI_PROVIDER`, `RSI_LOCAL_CLI_AGENT`, and `RSI_LOCAL_CLI_BIN`.
+- **`LocalCliProvider` (`src/outer/local_cli_provider.py`, implementing `ProviderProtocol`)**:
+  - Executes authenticated local agent CLIs inside an isolated empty `TemporaryDirectory` `cwd` (never `repo_root`, `workspace/`, or `eval_readonly/`).
+  - Applies `disable_tools_args`, delivers long prompts via `stdin` when `prompt_mode == "stdin"` (never on `argv`), retains external CLI auth environment (`HOME`, `PATH`, `XDG_*`, etc.) while stripping `OPENAI_API_KEY`/`ANTHROPIC_API_KEY`, enforces `M4` outbound privacy filtering (`CloudEgressPrivacyError`), kills timed-out subprocess trees via L0 `terminate_process_tree` (`src/contracts/process_utils.py`, zero S1/S6 cross-import), redacts `stdout`/`stderr`/exceptions via `src/contracts/redactor.py`, enforces `max_cli_calls_per_run` pre-flight (`BudgetExceededError`), and records every attempt atomically in `api_cost_ledger`.
+- **Live PoC & Smoke CLI Fixes (`scripts/smoke_live_check.py`, `scripts/poc_vertical_slice.py`, `src/cli.py`)**:
+  - `smoke_live_check.py` supports `--provider` (`mock|local_cli|openai|anthropic`) and `--cli-agent` with `max_cli_calls_per_run=2`.
+  - `poc_vertical_slice.py` supports `--live`, `--max-cost-usd`, `--max-cli-calls` (default `12` in live mode), `--provider`, `--cli-agent`, and `--sandbox-mode`; when `--live` (`mock=False`), real model proposals flow unmodified to `M9` AST validation and `M16`/`M17` evaluation (removing `_mutate_first_unit_float_body` override).
+  - `pyproject.toml` registers `live_cli` pytest marker alongside `hardware` and `live_api`.
+
+---
+
+## 6. Exact 150-File Milestone Registry (`FILE_MILESTONE_REGISTRY`)
 
 | Path | Milestone |
 | :--- | :--- |
@@ -324,4 +345,4 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 | `tests/unit/test_m1_m18_edge_matrix.py` | `ms8` (1) |
 | `tests/security/test_redteam_guardrails.py`, `tests/security/test_spec_code_consistency.py` | `ms9` (2) |
 | `tests/integration/test_e2e_four_loops.py` | `ms10` (1) |
-| `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `docs/assets/architecture_overview.svg`, `docs/assets/four_loops_workflow.svg`, `docs/assets/permission_boundaries.svg`, `scripts/generate_readme_diagrams.py`, `tests/unit/test_ps1_docker_and_coverage.py` | `ms11` (11) |
+| `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `docs/assets/architecture_overview.svg`, `docs/assets/four_loops_workflow.svg`, `docs/assets/permission_boundaries.svg`, `scripts/generate_readme_diagrams.py`, `tests/unit/test_ps1_docker_and_coverage.py`, `src/contracts/process_utils.py`, `src/outer/local_cli_provider.py`, `tests/unit/test_ps2a_local_cli_and_env.py` | `ms11` (14) |

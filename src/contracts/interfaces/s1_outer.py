@@ -12,6 +12,21 @@ from src.contracts.schemas.meta_review import HarnessRevisionProposal, MetaRevis
 
 
 @runtime_checkable
+class ProviderProtocol(Protocol):
+    """Protocol for M1 completion providers (HTTP API, local CLI, or mock)."""
+
+    def complete_json(
+        self,
+        *,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        max_output_tokens: int | None = None,
+        call_kind: str = "planner",
+    ) -> dict[str, object]: ...
+
+
+@runtime_checkable
 class ApiRouterProtocol(Protocol):
     """Protocol for M1 budget-enforcing, redacting cloud/mock REST router."""
 
@@ -95,4 +110,5 @@ __all__ = [
     "HarnessRegistryProtocol",
     "MetaEvolverProtocol",
     "PlannerProtocol",
+    "ProviderProtocol",
 ]

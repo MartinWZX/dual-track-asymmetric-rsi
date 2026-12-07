@@ -195,6 +195,9 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "docs/assets/permission_boundaries.svg": "ms11",
     "scripts/generate_readme_diagrams.py": "ms11",
     "tests/unit/test_ps1_docker_and_coverage.py": "ms11",
+    "src/contracts/process_utils.py": "ms11",
+    "src/outer/local_cli_provider.py": "ms11",
+    "tests/unit/test_ps2a_local_cli_and_env.py": "ms11",
 }
 
 RUNTIME_AND_IGNORED_WHITELIST: frozenset[str] = frozenset(

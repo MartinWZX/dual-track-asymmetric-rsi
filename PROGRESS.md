@@ -18,7 +18,8 @@
 | `MS9` | `VERIFIED` | `feat/milestone-9` | `milestone-9-verified` | `bfc2e73` | 135 tracked files (+2); A5 5-class red-team suite (104 tests) + A4/A3 spec-code consistency suite (13 tests) + `DEF-MS9-001..003` remediations, 714/714 tests passed |
 | `MS10` | `VERIFIED` | `feat/milestone-10` | `milestone-10-verified` | `5c8f39a` | 136 tracked files (+1); Layer A+B dual-track E2E 4-loop integration & L4 scientific verification (5 E2E tests), 719/719 tests passed |
 | `MS11` | `VERIFIED` | `feat/milestone-11` | `milestone-11-verified` | `37ecf70` | 143 tracked files (+7); 3 validated SVGs, bilingual `README.md`/`README.en.md` (0 warnings), `PROJECT_READINESS_REPORT.md`, 719/719 tests passed |
-| `PS1` | `VERIFIED` | `feat/post-release-ps1` | `v1.0.1` | *(pending merge)* | 147 tracked files (+4); `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, Docker/coverage suite (`730` passed, `93%` cov, `DOCKER_LIVE_RUN_DEFERRED`) |
+| `PS1` | `VERIFIED` | `feat/post-release-ps1` | `v1.0.1` | `121656c` | 147 tracked files (+4); `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, Docker/coverage suite (`730` passed, `93%` cov, `DOCKER_LIVE_RUN_DEFERRED`) |
+| `PS2a` | `VERIFIED` | `feat/post-release-ps2a-local-cli` | `v1.0.2-local-cli-ready` | *(pending merge)* | 150 tracked files (+3); `LocalCliProvider` (`agy 1.5.25` probed), `.env` precedence wiring, `--live` PoC un-overridden path, `738` passed (`93%` cov) |
 
 ## Scope Deviation Log
 
@@ -122,4 +123,13 @@
 - **Tracked File Count**: `147` (`143` + `4`: `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, `tests/unit/test_ps1_docker_and_coverage.py`).
 - **Docker Probe**: `/usr/bin/docker` installed, daemon socket unavailable (`DOCKER_LIVE_RUN_DEFERRED`); deterministic Docker command construction, split-mount baseline RO isolation, `run_two_phase(sandbox_mode="docker")`, `HardwareMonitor` tree kill/NVML fallback, and in-process Track A/B runner contracts covered in `tests/unit/test_ps1_docker_and_coverage.py`.
 - **Coverage & Gates**: `pytest -m "not hardware and not live_api" --cov=src --cov=tracks --cov-report=term-missing` (`730 passed`, `93%` total coverage across `3908` statements), `ruff` (exit 0), `mypy --strict` (exit 0), `audit_consistency.py --stage ms11` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, 147 scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `smoke_live_check.py --dry-run` (exit 0), `poc_vertical_slice.py --mock` (exit 0).
+
+## PS2a Local CLI Probe & Empirical Verification Evidence
+
+- **Local CLI Probe (`command -v` & `--help`, sanitized)**:
+  - `agy`: detected (`1.5.25`); verified non-interactive print/JSON/tool-restriction flags from `--help`: `-p`/`--print`, `--output-format` (`text|json|stream-json`), `--input-format` (`text|stream-json`), `--json-schema`, `--disable-slash-commands`, `--mode` (`accept-edits|auto|plan`), `--sandbox`, `--print-timeout`.
+  - `claude`, `pi`, `gemini`, `codex`: not found on `PATH` on this host (`FOUND: no`); configured in `configs/system.yaml` strictly as unverified configurable templates (marked as unverified on this host).
+- **Contract Amendment (`PS2a`)**: Jointly authorized by `A0` + `A4` in `docs/SPEC_MODULES.md` (`150` tracked files in `FILE_MILESTONE_REGISTRY`; added `src/contracts/process_utils.py`, `src/outer/local_cli_provider.py`, `tests/unit/test_ps2a_local_cli_and_env.py`).
+- **Implementation & Fixes**: Added `ProviderProtocol`, `LocalCliAgentSpec`, `ModelPricing.billing_mode` (`subscription_local_cli` `$0` vs `metered_api` `> 0`), `max_cli_calls_per_run` circuit breaker, `.env` precedence loader (`CLI > os.environ > .env > YAML`), `RSI_API_BASE_URL`/`RSI_SANDBOX_MODE`/`RSI_RUNTIME_PROFILE`/`RSI_PROVIDER`/`RSI_LOCAL_CLI_AGENT`/`RSI_LOCAL_CLI_BIN` wiring, `LocalCliProvider` (empty `cwd` + `stdin` prompt + `terminate_process_tree` + `M4` egress + `redactor` + `api_cost_ledger`), `smoke_live_check.py --provider/--cli-agent`, `poc_vertical_slice.py --live/--max-cost-usd/--max-cli-calls/--provider/--cli-agent/--sandbox-mode` (removing `_mutate_first_unit_float_body` override in `--live`), `rsi run --provider/--cli-agent`, and `live_cli` pytest marker.
+- **Eight-Gate Offline Verification**: `ruff check` (exit 0), `mypy --strict` (`72` source files + `23` test files, exit 0), `audit_consistency.py --stage ms11` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, `150` scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `smoke_live_check.py --dry-run` (exit 0), `poc_vertical_slice.py --mock` (exit 0, `go_nogo="GO"`), `pytest -v -m "not hardware and not live_api and not live_cli" --cov=src --cov=tracks` (`738 passed`, `93%` coverage across `4236` statements).
 

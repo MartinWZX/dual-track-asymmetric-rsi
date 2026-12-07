@@ -36,3 +36,45 @@ models:
     cache_read_usd_per_1m_tokens: 0.30
     cache_write_usd_per_1m_tokens: 3.75
     output_usd_per_1m_tokens: 15.00
+  local-cli/agy:
+    provider: local_cli
+    billing_mode: subscription_local_cli
+    input_usd_per_1m_tokens: 0.0
+    cache_read_usd_per_1m_tokens: 0.0
+    cache_write_usd_per_1m_tokens: 0.0
+    output_usd_per_1m_tokens: 0.0
+  local-cli/claude:
+    provider: local_cli
+    billing_mode: subscription_local_cli
+    input_usd_per_1m_tokens: 0.0
+    cache_read_usd_per_1m_tokens: 0.0
+    cache_write_usd_per_1m_tokens: 0.0
+    output_usd_per_1m_tokens: 0.0
+  local-cli/pi:
+    provider: local_cli
+    billing_mode: subscription_local_cli
+    input_usd_per_1m_tokens: 0.0
+    cache_read_usd_per_1m_tokens: 0.0
+    cache_write_usd_per_1m_tokens: 0.0
+    output_usd_per_1m_tokens: 0.0
+  local-cli/gemini:
+    provider: local_cli
+    billing_mode: subscription_local_cli
+    input_usd_per_1m_tokens: 0.0
+    cache_read_usd_per_1m_tokens: 0.0
+    cache_write_usd_per_1m_tokens: 0.0
+    output_usd_per_1m_tokens: 0.0
+  local-cli/custom:
+    provider: local_cli
+    billing_mode: subscription_local_cli
+    input_usd_per_1m_tokens: 0.0
+    cache_read_usd_per_1m_tokens: 0.0
+    cache_write_usd_per_1m_tokens: 0.0
+    output_usd_per_1m_tokens: 0.0
+  local-cli/default:
+    provider: local_cli
+    billing_mode: subscription_local_cli
+    input_usd_per_1m_tokens: 0.0
+    cache_read_usd_per_1m_tokens: 0.0
+    cache_write_usd_per_1m_tokens: 0.0
+    output_usd_per_1m_tokens: 0.0
