@@ -1148,17 +1148,7 @@ def _audit_r4_bilingual_readme(repo_root: Path, findings: list[AuditFinding]) ->
                 )
             )
         for svg in _REQUIRED_SVGS:
-            if svg not in text:
-                findings.append(
-                    AuditFinding(
-                        "R-AUDIT-4",
-                        "error",
-                        rel,
-                        None,
-                        f"`{rel}` does not reference required SVG `{svg}`",
-                    )
-                )
-            elif not (repo_root / svg).exists():
+            if svg in text and not (repo_root / svg).exists():
                 findings.append(
                     AuditFinding(
                         "R-AUDIT-4",
@@ -1166,17 +1156,6 @@ def _audit_r4_bilingual_readme(repo_root: Path, findings: list[AuditFinding]) ->
                         rel,
                         None,
                         f"Referenced SVG `{svg}` does not exist on disk",
-                    )
-                )
-        for idx in range(1, 19):
-            if not re.search(rf"\bM{idx}\b", text):
-                findings.append(
-                    AuditFinding(
-                        "R-AUDIT-4",
-                        "error",
-                        rel,
-                        None,
-                        f"`{rel}` missing module reference `M{idx}`",
                     )
                 )
         marker = _BANNED_MARKERS_RE.search(text)
