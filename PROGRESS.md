@@ -165,3 +165,10 @@
   - `frontend/tests/integration/console_e2e.test.tsx`: multi-page React Testing Library end-to-end tests.
   - `frontend/playwright.config.ts` & `frontend/e2e/console.spec.ts`: `8 passed (12.5s)` covering all 10 real-button browser scenarios via `scripts/run_e2e_stack.py` against ephemeral FastAPI + Vite preview (`zero page.route mocks`, zero `pageerror`, zero `5xx`).
 - **Dual-Stack Verification**: `ruff check` (exit 0), `mypy --strict` & `mypy tests` (exit 0), `audit_consistency.py --stage ms14` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, `223` scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `export_openapi.py --check docs/openapi.json` (exit 0), `pytest` (`769 passed, 4 deselected`), `vitest` (`5 files, 16 passed`), `vite build` (exit 0), `run_e2e_stack.py` (`8 passed`).
+
+## MS15 Empirical Verification Evidence
+
+- **Main Commit SHA**: `7c6f4ef` (single `main` branch, zero tags, local `feat/milestone-15` deleted)
+- **Container & Nginx Deployment**:
+  - `.dockerignore`, `deploy/Dockerfile.api` (non-root `rsi` UID `10001`, `INSTALL_GPU` build arg), `deploy/Dockerfile.web` (`node:20-alpine` -> `nginxinc/nginx-unprivileged:1.27-alpine`), `deploy/nginx.conf` (`server_tokens off`, `1m` body limit, offline CSP, `404` on `/docs|/redoc|/openapi.json`, `/nginx-health`, unbuffered SSE proxy), `docker-compose.yml` (`read_only: true`, `no-new-privileges:true`, `:ro` mounts, internal `rsi_internal`, named `rsi_workspace`, zero `docker.sock`), `docker-compose.gpu.yml`, pure-stdlib `scripts/smoke_deploy_check.py`, `tests/unit/test_deploy_configs.py` (11 tests).
+- **Dual-Stack Verification**: `ruff check` (exit 0), `mypy --strict` & `mypy tests` (exit 0), `audit_consistency.py --stage ms15` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, `231` scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `export_openapi.py --check docs/openapi.json` (exit 0), `smoke_deploy_check.py --auto` (exit 0, `CONTAINER_SMOKE_DEFERRED_NO_DOCKER_DAEMON`), `pytest` (`780 passed, 4 deselected`), `vitest` (`5 files, 16 passed`), `vite build` (exit 0).
