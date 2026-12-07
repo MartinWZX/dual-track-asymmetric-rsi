@@ -355,8 +355,8 @@ def build_architecture_overview() -> DiagramSpec:
                 "arch_sub",
                 600.0,
                 56.0,
-                "ADR-001 Pure Python 3.11+ Core | Zero Heavy Frameworks | "
-                "AST-Enforced Downward Dependencies (R-AUDIT-6)",
+                "ADR-001 Pure Python 3.11+ | Dual-Mode Outer Brain (Cloud REST + Local CLI) | "
+                "AST Downward Deps (R-AUDIT-6)",
                 12.5,
                 color="#475569",
             ),
@@ -417,7 +417,7 @@ def build_architecture_overview() -> DiagramSpec:
                 "src/cli.py  (rsi)",
                 (
                     "verify / ingest / baseline / run / report",
-                    "Sole L4 L2-wiring root [ABS-RO]",
+                    "Sole L4 root | .env & --provider/--cli",
                 ),
                 "#ffffff",
                 "#60a5fa",
@@ -498,7 +498,7 @@ def build_architecture_overview() -> DiagramSpec:
                 Rect(44.0, 390.0, 266.0, 98.0),
                 "S1 Outer  (src/outer/)",
                 (
-                    "M1 ApiRouter (dual budget, redaction)",
+                    "M1 ApiRouter + LocalCliProvider (CLI)",
                     "M2 HarnessRegistry (cand-r<rev_id>)",
                     "M3 MetaEvolver (OLS A/B, 3-step exit)",
                     "M4 CloudPlanner (minimal egress)",
@@ -575,10 +575,10 @@ def build_architecture_overview() -> DiagramSpec:
                 Rect(44.0, 690.0, 1112.0, 72.0),
                 "src/contracts/  — Frozen L0 Contracts & Protocol Interfaces",
                 (
-                    "exceptions.py (11 domain errors) | redactor.py | schemas/ "
-                    "(ReproQuadruple, EffectiveRunConfig, EvalReport)",
-                    "interfaces/s1..s6 (@runtime_checkable Protocols enabling zero "
-                    "L2 cross-imports)",
+                    "exceptions.py (11 errors) | redactor.py | process_utils.py | "
+                    "schemas/ (EffectiveRunConfig, EvalReport)",
+                    "interfaces/s1..s6 (@runtime_checkable Protocols + ProviderProtocol, "
+                    "zero L2 cross-imports)",
                 ),
                 "#ffffff",
                 "#64748b",
@@ -773,7 +773,7 @@ def build_four_loops_workflow() -> DiagramSpec:
                 Rect(912.0, 114.0, 244.0, 70.0),
                 "2. Proposal & AST Guard (M4+M9)",
                 (
-                    "M1/M4 budget-capped single-file edit",
+                    "M1/LocalCLI/M4 budget-capped edit",
                     "M9 0-indent + AST whitelist + compile",
                 ),
                 "#ffffff",
@@ -994,7 +994,7 @@ def build_permission_boundaries() -> DiagramSpec:
             Zone(
                 "z_egress",
                 Rect(24.0, 74.0, 564.0, 314.0),
-                "1. Cloud Egress & Dual-Budget Firewall (R-M1-COST, R-M4-EGRESS)",
+                "1. Cloud Egress, Local CLI & Budget Firewall (R-M1-COST, R-M4-EGRESS)",
                 "#eff6ff",
                 "#93c5fd",
                 "#1e40af",
@@ -1058,11 +1058,11 @@ def build_permission_boundaries() -> DiagramSpec:
             Box(
                 "pb_budget",
                 Rect(44.0, 250.0, 524.0, 118.0),
-                "ApiRouter Pre-Flight & Atomic Cost Ledger (M1 + M18)",
+                "Dual-Mode Budget & Local CLI Isolation (M1 + LocalCliProvider + M18)",
                 (
-                    "Every HTTP/schema retry checks UTC daily_budget_usd & run_budget_usd",
-                    "Upper bound: (len(utf8)+1)//2 + max_output_tokens at uncached rates",
-                    "Billable HTTP 200 logged FIRST via BEGIN IMMEDIATE in api_cost_ledger",
+                    "HTTP/schema retries pre-flight UTC daily_budget_usd & run_budget_usd",
+                    "LocalCliProvider: empty cwd + disable-tools + max_cli_calls_per_run cap",
+                    "Every HTTP 200 / CLI attempt logged via BEGIN IMMEDIATE in api_cost_ledger",
                 ),
                 "#ffffff",
                 "#2563eb",

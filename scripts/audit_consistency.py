@@ -278,10 +278,6 @@ _COPYLEFT_RE = re.compile(
     r"\b(?:AGPL|GPL|LGPL|SSPL|BUSL)(?:-[0-9]+(?:\.[0-9]+)?(?:-only|-or-later)?)?\b",
     re.IGNORECASE,
 )
-_PROHIBITION_HINT_RE = re.compile(
-    r"\b(?:prohibit\w*|forbid\w*|block\w*|reject\w*|ban\w*|never|zero)\b",
-    re.IGNORECASE,
-)
 _ALLOWED_LICENSE_RE = re.compile(r"\b(?:MIT|Apache-2\.0)\b")
 
 _BANNED_FRAMEWORKS: frozenset[str] = frozenset(
