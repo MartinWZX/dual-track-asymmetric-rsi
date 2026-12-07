@@ -1,0 +1,57 @@
+# Multi-stage non-root FastAPI control-plane image (R-DEPLOY-1).
+FROM python:3.11-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy
+
+COPY --from=ghcr.io/astral-sh/uv:0.6 /uv /uvx /usr/local/bin/
+
+WORKDIR /app
+
+ARG INSTALL_GPU=false
+
+COPY pyproject.toml uv.lock ./
+COPY src ./src
+
+RUN if [ "$INSTALL_GPU" = "true" ]; then \
+        uv sync --frozen --no-dev --extra gpu --no-editable --no-cache; \
+    else \
+        uv sync --frozen --no-dev --no-editable --no-cache; \
+    fi
+
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONUTF8=1 \
+    PYTHONIOENCODING=utf-8 \
+    HOME=/tmp \
+    TMPDIR=/tmp \
+    PATH="/app/.venv/bin:$PATH"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 rsi \
+    && useradd --uid 10001 --gid 10001 --home-dir /tmp --no-create-home --shell /usr/sbin/nologin rsi \
+    && mkdir -p /app/workspace \
+    && chown -R 10001:10001 /app/workspace
+
+WORKDIR /app
+
+COPY --from=builder /app/.venv /app/.venv
+COPY pyproject.toml ./
+COPY src ./src
+COPY tracks ./tracks
+COPY configs ./configs
+COPY eval_readonly ./eval_readonly
+COPY harnesses ./harnesses
+COPY knowledge ./knowledge
+COPY scripts ./scripts
+
+USER rsi
+
+EXPOSE 8000
+
+ENTRYPOINT ["rsi", "serve", "--host", "0.0.0.0", "--port", "8000"]

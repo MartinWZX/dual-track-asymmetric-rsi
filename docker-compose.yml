@@ -1,0 +1,74 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+      args:
+        INSTALL_GPU: "false"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      RSI_API_HOST: "0.0.0.0"
+      RSI_API_PORT: "8000"
+      RSI_API_ENABLE_DOCS: "false"
+      RSI_API_TOKEN: "${RSI_API_TOKEN:-}"
+      RSI_PROVIDER: "${RSI_PROVIDER:-mock}"
+      RSI_RUNTIME_PROFILE: "${RSI_RUNTIME_PROFILE:-ci_mock}"
+      RSI_SANDBOX_MODE: "${RSI_SANDBOX_MODE:-subprocess_pgroup}"
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./eval_readonly:/app/eval_readonly:ro
+      - ./harnesses:/app/harnesses:ro
+      - ./knowledge:/app/knowledge:ro
+      - rsi_workspace:/app/workspace
+    tmpfs:
+      - /tmp
+    networks:
+      - rsi_internal
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import http.client, sys; c = http.client.HTTPConnection('localhost', 8000, timeout=3); c.request('GET', '/api/v1/health'); r = c.getresponse(); sys.exit(0 if r.status == 200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${RSI_WEB_BIND_IP:-127.0.0.1}:${RSI_WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    networks:
+      - rsi_internal
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 8080 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  rsi_internal:
+    driver: bridge
+
+volumes:
+  rsi_workspace:

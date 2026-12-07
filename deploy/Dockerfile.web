@@ -1,0 +1,23 @@
+# Multi-stage Web Console build + unprivileged Nginx runtime (R-DEPLOY-1).
+FROM node:20-alpine AS builder
+
+ENV VITE_API_BASE_URL=""
+
+WORKDIR /app/frontend
+
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+COPY docs/openapi.json /app/docs/openapi.json
+COPY frontend/ ./
+
+RUN npm run check:api && npm run typecheck && npm run build
+
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /app/frontend/dist /usr/share/nginx/html
+
+USER 101
+
+EXPOSE 8080
