@@ -168,3 +168,71 @@ uv run --frozen python scripts/run_e2e_stack.py --backend-only
   - 前端 `npm run preview -- --host localhost --port <web_port> --strictPort` 注入 `VITE_DEV_PROXY_TARGET=http://<host>:<api_port>`，使 `/api` 请求同源代理至后端。
   - Playwright 注入 `E2E_BASE_URL` 与 `E2E_API_TOKEN`。
 - **健康轮询与跨平台清理**：使用标准库 `http.client.HTTPConnection` 轮询 `/api/v1/health` 与 `/` 返回 `200`，并在 `finally:` 中跨平台终止完整子进程树（`SIGTERM` -> `SIGKILL`）及清理临时目录。
+
+---
+
+## 8. Web 控制台集成、Vite 代理与前端门禁（`M23`–`M25`）
+
+Web 控制台严格遵循 [`docs/FRONTEND_SPEC.md`](./FRONTEND_SPEC.md) 与 [`docs/UI_DESIGN_SPEC.md`](./UI_DESIGN_SPEC.md)，基于 React 19、TypeScript 5（`strict`、`noUncheckedIndexedAccess`、`noUnusedLocals`、`noUnusedParameters`）、Vite 6、Tailwind CSS v4、TanStack Query v5、`openapi-fetch` 与 Apache ECharts（强制 `renderer: 'svg'`）构建：
+
+- **同源代理与环境变量**：
+  - `frontend/vite.config.ts` 在 `server.proxy` 与 `preview.proxy` 中均监听 `VITE_DEV_PROXY_TARGET`；当其非空时，自动将 `/api` 同源转发至 FastAPI 后端（`changeOrigin: true`）。
+  - `frontend/.env.example` 定义可选 `VITE_API_BASE_URL`（默认留空，用于同源 Vite/Nginx 代理模式）。
+- **六大域页面与状态隔离**：
+  - 核心壳层与组件位于 `frontend/src/components/AppShell.tsx`、`AuthModal.tsx`、`LiveDangerModal.tsx` 与 `SseDrawer.tsx`，覆盖六大业务页面：`OverviewPage.tsx`、`TracksStudioPage.tsx`、`ParetoLedgerPage.tsx`、`MetaHarnessPage.tsx`、`KnowledgePage.tsx` 与 `JobsStreamPage.tsx`。
+  - 认证令牌仅驻留内存与可选 `sessionStorage`（`rsi_api_token`）；`SseDrawer` 通过 `frontend/src/state/sseStore.tsx` 在 `sessionStorage` 中保存游标与有界日志历史以支持 `F5` 刷新断点续传，单任务内存环形缓冲区上限 `5,000` 条。
+- **前端全量质量门禁**：
+  ```bash
+  cd frontend
+  npm run check:api
+  npm run typecheck
+  npm run lint
+  npm run test -- --run
+  npm run build
+  ```
+
+---
+
+## 9. Playwright 真浏览器全按钮 E2E 与红队测试（`M27`）
+
+- **Playwright 配置（`frontend/playwright.config.ts`）**：
+  - 强制从环境变量读取 `E2E_BASE_URL` 与 `E2E_API_TOKEN`（严禁硬编码回环地址或令牌）；支持 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 及离线缓存 `~/.cache/ms-playwright/chromium-*` 自动探测。
+  - 固定单工作进程串行执行（`fullyParallel: false`、`workers: 1`、`retries: 0`），失败时自动保留 trace 与截图至 `frontend/test-results/` 与 `frontend/playwright-report/`。
+- **10 场景全按钮真实端到端矩阵（`frontend/e2e/console.spec.ts`）**：
+  - **禁止 Mock 路由**：零 `page.route` 拦截，全部请求直达真实 FastAPI + Vite 预览栈，并断言零未捕获 `pageerror` 与零意外 HTTP `5xx`：
+    1. 认证锁屏、`401` 拒绝与零重试风暴验证；
+    2. 全局主题切换（`dark`/`light`）、侧栏折叠、6 路由导航与手动 `eval_readonly` 清单校验；
+    3. Overview 四闭环矩阵、KPI 卡片与脱敏配置态；
+    4. Knowledge `post-cutoff` 隔离计数与含连字符 FTS5 安全检索；
+    5. Tracks Studio 赛道切换、基线任务、`409` 写入锁冲突跳转与诊断面板；
+    6. SSE 实时流、`F5` 刷新断点续传与协同 `/cancel` 释放锁；
+    7. `LIVE` 双重确认门禁（`run_budget_usd > 0` + `CONFIRM LIVE`）与脱敏错误横幅；
+    8. Pareto 3 目标 SVG 散点图、条件 `min_fps` 阈值线、UTC 成本图、实验详情抽屉 4 元组复制与分页；
+    9. Meta & Harness 外层 FSM 按钮门控、Anchored OLS SVG 曲线与 ref 固定只读 Harness 视图；
+    10. Jobs & Stream 队列筛选、终端日志筛选、自动滚动与锁定凭据。
+- **一键执行命令**：
+  ```bash
+  uv run --frozen python scripts/run_e2e_stack.py --build-frontend
+  ```
+- **前端红队与集成测试套件**：`frontend/tests/security/security_redteam.test.ts` 与 `frontend/tests/integration/console_e2e.test.tsx` 随 `npm run test -- --run` 一并执行（覆盖 XSS/原型污染防护、token 零泄漏、SSE 流断线续传与 UI 端到端交互）。
+
+---
+
+## 10. Docker Compose 与 Nginx 同源部署（`M26`）
+
+容器化部署清单位于 `docker-compose.yml`、`docker-compose.gpu.yml`、`deploy/Dockerfile.api`、`deploy/Dockerfile.web` 与 `deploy/nginx.conf`：
+
+- **网络与端口隔离**：
+  - `api` 服务仅挂载内部桥接网络 `rsi_internal`（不向宿主机暴露端口），以只读根文件系统（`read_only: true`）、`no-new-privileges:true` 及非特权用户运行，只读挂载 `configs/`、`eval_readonly/`、`harnesses/`、`knowledge/`，并将持久化状态写入命名卷 `rsi_workspace`。
+  - `web` 服务仅绑定 `${RSI_WEB_BIND_IP:-127.0.0.1}:${RSI_WEB_PORT:-8080}:8080`，默认仅监听本地回环接口。
+- **Nginx 同源安全与 SSE 零缓冲（`deploy/nginx.conf`）**：
+  - 启用 `server_tokens off`、`client_max_body_size 1m`、严格离线 CSP（`default-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'`）、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 与 `Referrer-Policy: no-referrer`。
+  - `/nginx-health` 返回 `200 ok`；`/docs`、`/redoc` 与 `/openapi.json` 强制返回 `404`。
+  - 专用 SSE 匹配 `location ~ ^/api/v1/jobs/[^/]+/(?:events|stream)$` 关闭 `proxy_buffering`、`proxy_cache`、`proxy_request_buffering` 与 `gzip`，设置 `proxy_read_timeout 3600s`、注入 `X-Accel-Buffering: no` 与 `Cache-Control: no-store`，并原样透传 `Authorization` 与 `Last-Event-ID`。
+- **可选 GPU 覆盖与部署冒烟校验**：
+  ```bash
+  docker compose -f docker-compose.yml config --quiet
+  docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet
+  uv run --frozen python scripts/smoke_deploy_check.py --static-only
+  uv run --frozen python scripts/smoke_deploy_check.py --auto
+  ```
