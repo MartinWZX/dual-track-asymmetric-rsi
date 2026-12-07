@@ -69,7 +69,7 @@
   <rect x="552.0" y="442.0" width="444.0" height="78.0" rx="8" fill="#ffffff" stroke="#dc2626" stroke-width="1.5"/>
   <text x="774.0" y="468.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">Static Privacy &amp; Consistency Gates (R-PRIV-1..5, R-AUDIT-1..7)</text>
   <text x="774.0" y="484.9" text-anchor="middle" font-size="10.5" fill="#334155">Blocks secrets, host paths, RFC1918, PII, symlinks &amp; &gt;2MB files</text>
-  <text x="774.0" y="501.1" text-anchor="middle" font-size="10.5" fill="#334155">Strict email whitelist &amp; MIT/Apache-2.0 only (0 ultralytics)</text>
+  <text x="774.0" y="501.1" text-anchor="middle" font-size="10.5" fill="#334155">Strict email whitelist &amp; zero heavy orchestration frameworks</text>
   <text x="520.0" y="30.0" text-anchor="middle" font-size="19.0" font-weight="700" fill="#0f172a">Security, Privacy &amp; Isolation Boundaries</text>
   <text x="520.0" y="50.0" text-anchor="middle" font-size="11.5" fill="#475569">Egress Firewall, Two-Phase Sandbox, AST Whitelist &amp; Repo Privacy Gates (R-*)</text>
 </svg>

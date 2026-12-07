@@ -9,7 +9,7 @@
 ## 1. Requirements
 
 - **Cost-Controlled Outer Cognitive Synergy**: Support both metered cloud REST APIs and authenticated local CLI agents under strict budget and call-count caps, while preventing raw samples or sensitive data from leaking.
-- **Dual-Track Isolation & Single-Axis Evolution**: Keep language reasoning (Track A) and vision perception (Track B) isolated; unlock only one optimization axis and one target file per cycle to prevent confounded attribution, and strictly forbid `ultralytics` or any copyleft packages (`MIT` / `Apache-2.0` dependencies only).
+- **Dual-Track Isolation & Single-Axis Evolution**: Keep language reasoning (Track A) and vision perception (Track B) isolated; unlock only one optimization axis and one target file per cycle to prevent confounded attribution.
 - **Anti-Leakage Knowledge & Objective Evaluation**: Filter out post-cutoff papers and brand-identifying terms by strict calendar date; evaluate on immutable, checksum-anchored dual-layer benchmarks (temporal lineage and synthetic out-of-distribution).
 - **Bounded Meta-Evolution & Anti-Cheating Guardrails**: Validate prompt and skill revisions via same-anchor paired A/B testing with rollback cooldown; block cheating or unauthorized execution through two-phase train/infer sandbox separation, pure-stdlib independent judges, and AST whitelists.
 

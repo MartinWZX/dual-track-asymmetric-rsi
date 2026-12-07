@@ -456,7 +456,7 @@ def build_architecture_overview() -> DiagramSpec:
                 "l3_track_b",
                 Rect(370.0, 204.0, 308.0, 54.0),
                 "S5 Track B: Vision (M14-M15)",
-                ("runner.py [RO] + 5 axis files (0 ultralytics)",),
+                ("runner.py [RO] + 5 axis files",),
                 "#ffffff",
                 "#2dd4bf",
                 title_size=12.5,
@@ -1063,7 +1063,7 @@ def build_permission_boundaries() -> DiagramSpec:
                 "Static Privacy & Consistency Gates (R-PRIV-1..5, R-AUDIT-1..7)",
                 (
                     "Blocks secrets, host paths, RFC1918, PII, symlinks & >2MB files",
-                    "Strict email whitelist & MIT/Apache-2.0 only (0 ultralytics)",
+                    "Strict email whitelist & zero heavy orchestration frameworks",
                 ),
                 "#ffffff",
                 "#dc2626",
