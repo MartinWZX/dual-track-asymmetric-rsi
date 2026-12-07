@@ -189,7 +189,7 @@ def _all_prefixes() -> Sequence[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_registry_exact_150_files_and_milestone_counts() -> None:
+def test_registry_exact_151_files_and_milestone_counts() -> None:
     expected_counts = {
         "ms0": 29,
         "ms1": 23,
@@ -202,9 +202,9 @@ def test_registry_exact_150_files_and_milestone_counts() -> None:
         "ms8": 1,
         "ms9": 2,
         "ms10": 1,
-        "ms11": 14,
+        "ms11": 15,
     }
-    assert len(FILE_MILESTONE_REGISTRY) == 150
+    assert len(FILE_MILESTONE_REGISTRY) == 151
     actual_counts: dict[str, int] = {}
     for ms in FILE_MILESTONE_REGISTRY.values():
         actual_counts[ms] = actual_counts.get(ms, 0) + 1
