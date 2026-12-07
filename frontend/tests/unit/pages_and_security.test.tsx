@@ -1,0 +1,435 @@
+import fs from "node:fs";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { RsiApiClientError, type RsiApiClient } from "../../src/api/client";
+import { App } from "../../src/App";
+
+vi.mock("echarts", () => ({
+  init: vi.fn(() => ({
+    on: vi.fn(),
+    resize: vi.fn(),
+    dispose: vi.fn(),
+    setOption: vi.fn(),
+  })),
+}));
+
+function buildPopulatedClient(overrides: Partial<RsiApiClient> = {}): RsiApiClient {
+  const trackDetailA = {
+    spec: {
+      track_id: "track_a" as const,
+      track_dir: "tracks/track_a_llm",
+      runner_module: "tracks.track_a_llm.runner",
+      harness_dir: "harnesses/track_a_llm",
+      judge_module: "eval_readonly.judges.track_a_judge",
+      baseline_runner_module: "eval_readonly.baselines.llm_baseline_runner",
+      schedule_path: "configs/schedule_track_a.yaml",
+    },
+    schedule: {
+      track_id: "track_a" as const,
+      max_cycles_per_axis: 1,
+      axes: [
+        {
+          axis_id: "prompt_axis",
+          mutable_files: ["tracks/track_a_llm/local_prompt.md"],
+          description: "Prompt template evolution",
+        },
+      ],
+    },
+    benchmarks: [
+      {
+        benchmark_id: "ci_mock_a",
+        track_id: "track_a" as const,
+        tier: "ci_mock" as const,
+        inputs_path: "eval_readonly/datasets/ci_mock_inputs.jsonl",
+        truth_path: "eval_readonly/datasets/ci_mock_truth.jsonl",
+        max_vram_mb: 4096,
+        min_fps: 5,
+        description: "Mock LLM bench",
+      },
+    ],
+    fsm_state: {
+      track_id: "track_a" as const,
+      status: "IDLE" as const,
+      active_harness_commit: "h-commit-1",
+      pending_revision_id: null,
+      ab_benchmark_id: null,
+      base_harness_commit: null,
+      cand_harness_commit: null,
+      anchor_code_commit: null,
+      anchor_frontier: 0.72,
+      consecutive_rollbacks: 0,
+      cooldown_remaining: 0,
+      benchmark_axis_cursors: { ci_mock_a: 0 },
+    },
+  };
+
+  return {
+    getHealth: vi.fn().mockResolvedValue({
+      status: "ok",
+      version: "0.1.0",
+      runtime_profile: "ci_mock",
+      sandbox_mode: "subprocess_pgroup",
+      auth_enabled: true,
+      docs_enabled: false,
+      timestamp_utc: "2026-01-01T00:00:00Z",
+    }),
+    getConfig: vi.fn().mockResolvedValue({
+      runtime_profile: "ci_mock",
+      sandbox_mode: "subprocess_pgroup",
+      knowledge_cutoff_date: "2026-01-01",
+      daily_budget_usd: 10,
+      run_budget_usd: 2,
+      max_cli_calls_per_run: 60,
+      min_trials: 2,
+      max_consecutive_rollbacks: 3,
+      cooldown_cycles: 2,
+      slope_epsilon: 0.005,
+      min_valid_rate_floor: 0.6,
+      eval_seeds: [42, 1337],
+      fixed_val_subset: true,
+      eval_manifest_path: "eval_readonly/integrity_manifest.sha256",
+      eval_manifest_anchor_sha256: "a".repeat(64),
+      tracks: { track_a: trackDetailA.spec },
+      benchmarks: { ci_mock_a: trackDetailA.benchmarks[0] },
+      available_models: {
+        "gpt-4o-mini": {
+          provider: "openai",
+          billing_mode: "metered_api",
+          input_usd_per_1m_tokens: 0.15,
+          cache_read_usd_per_1m_tokens: 0.075,
+          cache_write_usd_per_1m_tokens: 0,
+          output_usd_per_1m_tokens: 0.6,
+        },
+      },
+      local_cli_agents: ["agy"],
+    }),
+    getEnvStatus: vi.fn().mockResolvedValue({
+      provider: "mock",
+      local_cli_agent: "agy",
+      openai_api_key_configured: false,
+      anthropic_api_key_configured: false,
+      api_base_url_configured: false,
+      api_token_configured: true,
+      sandbox_mode: "subprocess_pgroup",
+      runtime_profile: "ci_mock",
+    }),
+    verifyManifest: vi.fn().mockResolvedValue({
+      verified: true,
+      manifest_path: "eval_readonly/integrity_manifest.sha256",
+      anchor_sha256: "a".repeat(64),
+      error_message: null,
+    }),
+    getTracks: vi.fn().mockResolvedValue({ tracks: [trackDetailA] }),
+    getTrackDetail: vi.fn().mockResolvedValue(trackDetailA),
+    runTrackBaseline: vi.fn().mockResolvedValue({
+      job_id: "job-base-1",
+      kind: "track_baseline",
+      status: "queued",
+      track_id: "track_a",
+      benchmark_id: "ci_mock_a",
+      created_utc: "2026-01-01T00:00:00Z",
+    }),
+    runTrackEvolution: vi.fn(),
+    listExperiments: vi.fn().mockResolvedValue({
+      items: [
+        {
+          experiment_id: 101,
+          track_id: "track_a",
+          benchmark_id: "ci_mock_a",
+          island_id: "island-0",
+          axis_id: "prompt_axis",
+          code_commit_hash: "code111",
+          harness_commit_hash: "h-commit-1",
+          eval_manifest_sha256: "b".repeat(64),
+          config_sha256: "c".repeat(64),
+          primary_score: 0.85,
+          effective_fps: 12.5,
+          peak_vram_mb: 512,
+          vram_scope: "cpu_mock_zero",
+          valid: true,
+          ab_arm: "none",
+          meta_revision_id: null,
+          created_utc: "2026-01-01T00:00:00Z",
+        },
+      ],
+      total: 1,
+      limit: 25,
+      offset: 0,
+    }),
+    getExperimentDetail: vi.fn().mockResolvedValue({
+      experiment_id: 101,
+      track_id: "track_a",
+      benchmark_id: "ci_mock_a",
+      island_id: "island-0",
+      axis_id: "prompt_axis",
+      code_commit_hash: "code111",
+      harness_commit_hash: "h-commit-1",
+      eval_manifest_sha256: "b".repeat(64),
+      config_sha256: "c".repeat(64),
+      primary_score: 0.85,
+      effective_fps: 12.5,
+      peak_vram_mb: 512,
+      vram_scope: "cpu_mock_zero",
+      valid: true,
+      veto_reasons: [],
+      error_buckets: { reasoning_count: 1 },
+      applied_constraints_sha256: "d".repeat(64),
+      ab_arm: "none",
+      meta_revision_id: null,
+      created_utc: "2026-01-01T00:00:00Z",
+      is_frontier: true,
+    }),
+    listBaselines: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 }),
+    listMetaRevisions: vi.fn().mockResolvedValue({
+      items: [
+        {
+          revision_id: 1,
+          track_id: "track_a",
+          benchmark_id: "ci_mock_a",
+          decision: "ACCEPT_MERGE",
+          k_base: 0.02,
+          k_cand: 0.04,
+          delta_k: 0.02,
+          r_valid: 1.0,
+          common_prefix_n: 3,
+          new_status: "IDLE",
+          new_active_harness_commit: "h-commit-2",
+          best_frontier_commit: "code111",
+          consecutive_rollbacks: 0,
+          cooldown_remaining: 0,
+          created_utc: "2026-01-01T00:00:00Z",
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    }),
+    getParetoDashboard: vi.fn().mockResolvedValue({
+      groups: [],
+      markdown: "# Pareto Frontier",
+    }),
+    getCostSummary: vi.fn().mockResolvedValue({
+      total_cost_usd: 0.05,
+      today_utc: "2026-01-01",
+      today_cost_usd: 0.05,
+      daily_budget_usd: 10,
+      entries: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+    }),
+    getMetaState: vi.fn().mockResolvedValue({
+      states: {
+        track_a: {
+          track_id: "track_a",
+          status: "COOLDOWN",
+          active_harness_commit: "h-commit-1",
+          pending_revision_id: null,
+          ab_benchmark_id: null,
+          base_harness_commit: null,
+          cand_harness_commit: null,
+          anchor_code_commit: null,
+          anchor_frontier: 0.72,
+          consecutive_rollbacks: 1,
+          cooldown_remaining: 2,
+          benchmark_axis_cursors: {},
+        },
+        track_b: {
+          track_id: "track_b",
+          status: "PENDING_AB_EVAL",
+          active_harness_commit: "h-commit-b1",
+          pending_revision_id: 2,
+          ab_benchmark_id: "ci_mock_b",
+          base_harness_commit: "h-commit-b1",
+          cand_harness_commit: "h-commit-b2",
+          anchor_code_commit: "code-b1",
+          anchor_frontier: 0.61,
+          consecutive_rollbacks: 0,
+          cooldown_remaining: 0,
+          benchmark_axis_cursors: {},
+        },
+      },
+    }),
+    getMetaHarness: vi.fn().mockResolvedValue({
+      track_id: "track_a",
+      ref: "active",
+      files: { "system_prompt.md": "Line 1\nLine 2" },
+    }),
+    proposeMetaRevision: vi.fn(),
+    evaluateMetaRevision: vi.fn(),
+    getKnowledgeStats: vi.fn().mockResolvedValue({
+      db_exists: true,
+      total_triplets: 3,
+      triplets_by_track: { track_a: 2, track_b: 1 },
+      latest_published_date: "2025-11-01",
+    }),
+    searchKnowledge: vi.fn().mockResolvedValue({
+      query: "reasoning",
+      track_id: null,
+      triplets: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+    }),
+    ingestKnowledge: vi.fn().mockResolvedValue({
+      job_id: "job-ingest-1",
+      kind: "knowledge_ingest",
+      status: "queued",
+      track_id: null,
+      benchmark_id: null,
+      created_utc: "2026-01-01T00:00:00Z",
+    }),
+    listJobs: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 }),
+    getJob: vi.fn().mockResolvedValue({
+      job_id: "job-ingest-1",
+      kind: "knowledge_ingest",
+      status: "succeeded",
+      track_id: null,
+      benchmark_id: null,
+      request_payload: { drop_post_cutoff: true },
+      result_payload: {
+        ingested_nodes: 4,
+        ingested_triplets: 3,
+        quarantined_post_cutoff_count: 2,
+        cutoff_date: "2026-01-01",
+      },
+      error: null,
+      progress: 1,
+      progress_message: "Done",
+      cancel_requested: false,
+      created_utc: "2026-01-01T00:00:00Z",
+      started_utc: "2026-01-01T00:00:01Z",
+      finished_utc: "2026-01-01T00:00:02Z",
+    }),
+    cancelJob: vi.fn(),
+    createStreamTicket: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe("M25/M26 Domain Pages & Security Compliance", () => {
+  beforeEach(() => {
+    window.sessionStorage.setItem("rsi_api_token", "test-valid-token");
+  });
+
+  it("enforces LIVE confirmation modal, surfaces 409 lock banner, and supports theme toggle", async () => {
+    const user = userEvent.setup();
+    const runTrackEvolution = vi.fn().mockRejectedValue(
+      new RsiApiClientError({
+        status: 409,
+        code: "JOB_CONFLICT",
+        message: "Active job already holds lock",
+        requestId: "req-409",
+        details: { active_job_id: "job-active-77", lock_key: "track:track_a:ci_mock_a" },
+      })
+    );
+    const client = buildPopulatedClient({ runTrackEvolution });
+
+    render(<App initialClientFactory={() => client} />);
+    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+
+    // Theme toggle switches dark <-> light
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    await user.click(screen.getByTestId("btn-theme-toggle"));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+
+    // Navigate to Tracks Studio
+    await user.click(screen.getByTestId("nav-tracks"));
+    expect(await screen.findByTestId("page-tracks")).toBeInTheDocument();
+
+    // Switching MOCK -> LIVE opens red confirmation modal requiring CONFIRM LIVE + budget > 0
+    await user.click(screen.getByTestId("mode-switch-live"));
+    expect(await screen.findByTestId("live-danger-modal")).toBeInTheDocument();
+    const confirmBtn = screen.getByTestId("live-confirm-submit");
+    expect(confirmBtn).toBeDisabled();
+
+    await user.type(screen.getByTestId("live-confirm-text-input"), "CONFIRM LIVE");
+    expect(confirmBtn).toBeEnabled();
+    await user.click(confirmBtn);
+
+    // Submitting Run Evolution hits 409 -> renders conflict-lock-banner with Jump button
+    await user.click(screen.getByTestId("btn-run-evolution"));
+    expect(await screen.findByTestId("conflict-lock-banner")).toBeInTheDocument();
+    expect(screen.getByTestId("btn-jump-active-job")).toBeInTheDocument();
+  });
+
+  it("opens Experiment Detail Drawer on Pareto row click, closes with Esc, and enforces Meta FSM gating", async () => {
+    const user = userEvent.setup();
+    const client = buildPopulatedClient();
+
+    render(<App initialClientFactory={() => client} />);
+    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+
+    // Pareto & Ledger drawer + Esc close
+    await user.click(screen.getByTestId("nav-pareto"));
+    await user.click(await screen.findByTestId("exp-row-101"));
+    expect(await screen.findByTestId("experiment-detail-drawer")).toBeInTheDocument();
+    expect(await screen.findByText("reasoning_count")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByTestId("experiment-detail-drawer")).not.toBeInTheDocument();
+    });
+
+    // Meta & Harness FSM gating: track_a is COOLDOWN -> Propose and Evaluate disabled
+    await user.click(screen.getByTestId("nav-meta"));
+    expect(await screen.findByTestId("page-meta")).toBeInTheDocument();
+    expect(screen.getByTestId("btn-open-propose")).toBeDisabled();
+    expect(screen.getByTestId("btn-meta-evaluate")).toBeDisabled();
+
+    // Switch to track_b (PENDING_AB_EVAL) -> Evaluate enabled, Propose disabled
+    await user.click(screen.getByTestId("meta-track-track_b"));
+    expect(screen.getByTestId("btn-open-propose")).toBeDisabled();
+    expect(screen.getByTestId("btn-meta-evaluate")).toBeEnabled();
+
+    // Knowledge ingest binds quarantined_post_cutoff_count from completed job result
+    await user.click(screen.getByTestId("nav-knowledge"));
+    await user.click(await screen.findByTestId("btn-knowledge-ingest"));
+    expect(await screen.findByTestId("ingest-quarantine-banner")).toHaveTextContent(
+      "quarantined_post_cutoff_count=2"
+    );
+  });
+
+  it("contains zero forbidden security patterns or external CDN links across frontend sources", () => {
+    const frontendRoot = path.resolve(__dirname, "../..");
+    const filesToScan = [path.join(frontendRoot, "index.html")];
+
+    function walkSrc(dir: string): void {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== "generated") {
+            walkSrc(full);
+          }
+        } else if (/\.(ts|tsx|css|html)$/.test(entry.name)) {
+          filesToScan.push(full);
+        }
+      }
+    }
+    walkSrc(path.join(frontendRoot, "src"));
+
+    const forbidden = [
+      "dangerouslySetInnerHTML",
+      "eval(",
+      "new Function",
+      "window.alert",
+      "window.confirm",
+      "window.prompt",
+      "localStorage",
+      "fonts.googleapis.com",
+      "unpkg.com",
+      "jsdelivr.net",
+      "http://127.0.0.1:",
+      "http://localhost:",
+    ];
+
+    for (const filePath of filesToScan) {
+      const content = fs.readFileSync(filePath, "utf-8");
+      for (const pattern of forbidden) {
+        expect(content, `Forbidden pattern ${pattern} found in ${filePath}`).not.toContain(pattern);
+      }
+    }
+  });
+});

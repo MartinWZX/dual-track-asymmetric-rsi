@@ -212,14 +212,28 @@ def _active_stage_and_prefixes() -> tuple[str, tuple[str, ...]]:
             "PROGRESS.md",
         )
     if branch == "feat/milestone-13":
-        return "ms13", ("frontend/", "docs/", "scripts/", "tests/", "PROGRESS.md")
+        return "ms13", (
+            "THIRD_PARTY_NOTICES.md",
+            "frontend/",
+            "docs/",
+            "scripts/",
+            "tests/",
+            "PROGRESS.md",
+        )
     if branch == "feat/milestone-14":
-        return "ms14", ("frontend/", "docs/", "tests/", "PROGRESS.md")
+        return "ms14", (
+            "THIRD_PARTY_NOTICES.md",
+            "frontend/",
+            "docs/",
+            "tests/",
+            "PROGRESS.md",
+        )
     if branch == "feat/milestone-15":
         return "ms15", (
             ".dockerignore",
             "docker-compose.yml",
             "docker-compose.gpu.yml",
+            "THIRD_PARTY_NOTICES.md",
             "deploy/",
             "scripts/",
             "tests/",
@@ -1036,3 +1050,57 @@ def test_progress_deviation_log_audit_exemptions_and_banned_packages() -> None:
                     assert top not in _BANNED_FRAMEWORKS and not top.startswith("langchain_"), (
                         f"Forbidden framework import {mod} in {rel_path}"
                     )
+
+
+def test_openapi_ssot_zero_drift_and_api_l4_isolation() -> None:
+    """Lock docs/openapi.json byte-for-byte against create_app().openapi() and enforce L4 bounds."""
+    import json
+
+    from scripts.export_openapi import main as export_openapi_main
+    from src.api.app import create_app
+    from src.api.config import ApiConfig
+    from src.api.openapi_export import check_openapi_file, export_openapi_json
+
+    openapi_path = REPO_ROOT / "docs" / "openapi.json"
+    assert openapi_path.is_file()
+    raw_bytes = openapi_path.read_bytes()
+    assert b"\r" not in raw_bytes, "docs/openapi.json must use LF line endings"
+    assert raw_bytes.endswith(b"\n"), "docs/openapi.json must end with LF"
+
+    expected_json = export_openapi_json(repo_root=REPO_ROOT)
+    assert raw_bytes == expected_json.encode("utf-8"), (
+        "docs/openapi.json drifted from create_app().openapi()"
+    )
+    assert check_openapi_file(openapi_path, repo_root=REPO_ROOT) is True
+    assert export_openapi_main(["--check", str(openapi_path), "--repo-root", str(REPO_ROOT)]) == 0
+
+    live_schema = create_app(ApiConfig(repo_root=REPO_ROOT, enable_docs=False)).openapi()
+    assert json.loads(raw_bytes.decode("utf-8")) == live_schema
+    assert live_schema["servers"] == [{"url": "/"}]
+
+    # Enforce L4 src/api/ isolation and L0-L3 zero src.api imports
+    for rel_path, file_path in _iter_code_py_files():
+        tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=rel_path)
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
+            for mod, _level in _resolve_import_modules(rel_path, node):
+                if rel_path.startswith("src/api/"):
+                    assert not mod.startswith(
+                        ("tracks", "eval_readonly", "scripts", "src.cli")
+                    ), f"Forbidden L4 src/api import {mod} in {rel_path}:{node.lineno}"
+                elif rel_path.startswith(
+                    (
+                        "src/contracts/",
+                        "src/outer/",
+                        "src/knowledge_engine/",
+                        "src/orchestrator/",
+                        "src/runtime/",
+                        "tracks/",
+                        "eval_readonly/",
+                    )
+                ):
+                    assert not mod.startswith("src.api"), (
+                        f"L0-L3 forbidden src.api import {mod} in {rel_path}:{node.lineno}"
+                    )
+

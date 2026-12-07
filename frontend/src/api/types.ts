@@ -1,0 +1,65 @@
+import type { components } from "./generated/schema";
+
+export type SchemaComponents = components["schemas"];
+
+export type ApiErrorDetail = SchemaComponents["ApiErrorDetail"];
+export type ApiCostLedgerEntry = SchemaComponents["ApiCostLedgerEntry"];
+export type AxisSpec = SchemaComponents["AxisSpec"];
+export type BaselineRecord = SchemaComponents["BaselineRecord"];
+export type BenchmarkSpec = SchemaComponents["BenchmarkSpec"];
+export type CostSummaryResponse = SchemaComponents["CostSummaryResponse"];
+export type EvolutionDiffTriplet = SchemaComponents["EvolutionDiffTriplet"];
+export type ExperimentDetailRecord = SchemaComponents["ExperimentDetailRecord"];
+export type ExperimentRecord = SchemaComponents["ExperimentRecord"];
+export type FsmStateRecord = SchemaComponents["FsmStateRecord"];
+export type HealthResponse = SchemaComponents["HealthResponse"];
+export type JobCreateResponse = SchemaComponents["JobCreateResponse"];
+export type JobRecord = SchemaComponents["JobRecord"];
+export type KnowledgeIngestRequest = SchemaComponents["KnowledgeIngestRequest"];
+export type KnowledgeSearchResponse = SchemaComponents["KnowledgeSearchResponse"];
+export type KnowledgeStatsResponse = SchemaComponents["KnowledgeStatsResponse"];
+export type ManifestVerifyRequest = SchemaComponents["ManifestVerifyRequest"];
+export type ManifestVerifyResponse = SchemaComponents["ManifestVerifyResponse"];
+export type MetaEvaluateRequest = SchemaComponents["MetaEvaluateRequest"];
+export type MetaHarnessResponse = SchemaComponents["MetaHarnessResponse"];
+export type MetaProposeRequest = SchemaComponents["MetaProposeRequest"];
+export type MetaProposeResponse = SchemaComponents["MetaProposeResponse"];
+export type MetaRevisionDecision = SchemaComponents["MetaRevisionDecision"];
+export type MetaRevisionRecord = SchemaComponents["MetaRevisionRecord"];
+export type MetaStateResponse = SchemaComponents["MetaStateResponse"];
+export type ModelPricing = SchemaComponents["ModelPricing"];
+export type ParetoDashboardResponse = SchemaComponents["ParetoDashboardResponse"];
+export type ParetoFrontierGroup = SchemaComponents["ParetoFrontierGroup"];
+export type RuntimeEnvStatusResponse = SchemaComponents["RuntimeEnvStatusResponse"];
+export type SystemConfigSummaryResponse = SchemaComponents["SystemConfigSummaryResponse"];
+export type TrackBaselineRequest = SchemaComponents["TrackBaselineRequest"];
+export type TrackDetailResponse = SchemaComponents["TrackDetailResponse"];
+export type TrackId = SchemaComponents["TrackId"];
+export type TrackListResponse = SchemaComponents["TrackListResponse"];
+export type TrackRunRequest = SchemaComponents["TrackRunRequest"];
+export type TrackScheduleConfig = SchemaComponents["TrackScheduleConfig"];
+export type TrackSpec = SchemaComponents["TrackSpec"];
+
+export type PaginatedBaselineResponse = SchemaComponents["PaginatedResponse_BaselineRecord_"];
+export type PaginatedExperimentResponse = SchemaComponents["PaginatedResponse_ExperimentRecord_"];
+export type PaginatedJobResponse = SchemaComponents["PaginatedResponse_JobRecord_"];
+export type PaginatedMetaRevisionResponse = SchemaComponents["PaginatedResponse_MetaRevisionRecord_"];
+
+export type JobStatus = JobRecord["status"];
+export type JobKind = JobRecord["kind"];
+export type FsmStatus = FsmStateRecord["status"];
+export type MetaDecisionKind = MetaRevisionDecision["decision"];
+
+export interface ApiEnvelope<TData> {
+  request_id: string;
+  ok: boolean;
+  data?: TData | null;
+  error?: ApiErrorDetail | null;
+  timestamp_utc: string;
+}
+
+export interface StreamTicketPayload {
+  ticket: string;
+  job_id: string;
+  ttl_sec: number;
+}

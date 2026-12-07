@@ -14,9 +14,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Export docs/openapi.json deterministically or check for OpenAPI schema drift."""
     parser = argparse.ArgumentParser(description="Export or verify FastAPI OpenAPI 3.1 schema")
     parser.add_argument(
+        "target",
+        nargs="?",
+        type=Path,
+        default=None,
+        help="Optional positional OpenAPI JSON path (alternative to --output)",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
-        default=Path("docs/openapi.json"),
+        default=None,
         help="Target OpenAPI JSON output path (default: docs/openapi.json)",
     )
     parser.add_argument(
@@ -31,8 +38,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Repository root directory (default: current working directory)",
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.target is not None and args.output is not None and args.target != args.output:
+        parser.error("Conflicting positional target and --output paths provided")
+
+    selected = (
+        args.target
+        if args.target is not None
+        else (args.output if args.output is not None else Path("docs/openapi.json"))
+    )
     root = (args.repo_root if args.repo_root is not None else Path.cwd()).resolve()
-    out_path = args.output if args.output.is_absolute() else (root / args.output)
+    out_path = selected if selected.is_absolute() else (root / selected)
 
     if args.check:
         if check_openapi_file(out_path, repo_root=root):

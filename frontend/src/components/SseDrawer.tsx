@@ -1,0 +1,174 @@
+import React from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ChevronDown, ChevronUp, ExternalLink, RefreshCw, Square, Terminal } from "lucide-react";
+import { useAuth } from "../state/auth";
+import { useSse } from "../state/sseStore";
+import { StatusBadge } from "./UiPrimitives";
+
+export function SseDrawer({
+  onOpenJobsPage,
+}: {
+  onOpenJobsPage: (jobId?: string) => void;
+}): React.JSX.Element {
+  const { apiClient, isUnlocked } = useAuth();
+  const {
+    activeJobId,
+    isDrawerOpen,
+    setDrawerOpen,
+    connectionStatus,
+    streamError,
+    entriesByJob,
+    lastSeqByJob,
+    reconnectActiveStream,
+  } = useSse();
+
+  const jobQuery = useQuery({
+    queryKey: ["jobs", "detail", activeJobId],
+    queryFn: () => apiClient.getJob(activeJobId ?? ""),
+    enabled: isUnlocked && Boolean(activeJobId),
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (status === "queued" || status === "running") {
+        return 2500;
+      }
+      return false;
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: (jobId: string) => apiClient.cancelJob(jobId),
+    onSuccess: () => {
+      void jobQuery.refetch();
+    },
+  });
+
+  const entries = activeJobId ? (entriesByJob[activeJobId] ?? []) : [];
+  const lastSeq = activeJobId ? (lastSeqByJob[activeJobId] ?? 0) : 0;
+  const activeJob = jobQuery.data;
+  const isCancellable = activeJob?.status === "queued" || activeJob?.status === "running";
+
+  return (
+    <section
+      data-testid="sse-drawer"
+      aria-label="Global Job SSE Telemetry Drawer"
+      className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface-1)] transition-all"
+      style={{ height: isDrawerOpen ? "280px" : "36px" }}
+    >
+      <div className="flex h-9 items-center justify-between border-b border-[var(--border-subtle)] px-3 text-xs">
+        <div className="flex items-center gap-2 overflow-hidden">
+          <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--accent-track-a)]" aria-hidden="true" />
+          <span className="font-semibold text-[var(--text-primary)]">SSE Stream</span>
+          {activeJobId ? (
+            <>
+              <span className="truncate font-mono-tech text-[11px] text-[var(--text-secondary)]">
+                {activeJobId}
+              </span>
+              <StatusBadge value={activeJob?.status ?? connectionStatus} />
+              <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">
+                seq={lastSeq} · events={entries.length}
+              </span>
+            </>
+          ) : (
+            <span className="text-[var(--text-muted)]">No active job selected</span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {activeJobId && isCancellable ? (
+            <button
+              type="button"
+              data-testid="sse-drawer-cancel"
+              aria-label="Cancel Active Job"
+              disabled={cancelMutation.isPending}
+              onClick={() => cancelMutation.mutate(activeJobId)}
+              className="inline-flex items-center gap-1 rounded border border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/25 disabled:opacity-50"
+            >
+              <Square className="h-3 w-3" aria-hidden="true" />
+              <span>Cancel</span>
+            </button>
+          ) : null}
+
+          {activeJobId ? (
+            <>
+              <button
+                type="button"
+                data-testid="sse-drawer-reconnect"
+                aria-label="Reconnect SSE Stream"
+                onClick={reconnectActiveStream}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                <span>Reconnect</span>
+              </button>
+              <button
+                type="button"
+                data-testid="sse-drawer-open-jobs"
+                aria-label="Open Job in Jobs and Stream Page"
+                onClick={() => onOpenJobsPage(activeJobId)}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+              >
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                <span>Jobs View</span>
+              </button>
+            </>
+          ) : null}
+
+          <button
+            type="button"
+            data-testid="sse-drawer-toggle"
+            aria-label={isDrawerOpen ? "Collapse SSE Drawer" : "Expand SSE Drawer"}
+            onClick={() => setDrawerOpen(!isDrawerOpen)}
+            className="inline-flex items-center rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+          >
+            {isDrawerOpen ? (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {isDrawerOpen ? (
+        <div
+          data-testid="sse-drawer-events"
+          className="h-[calc(280px-36px)] overflow-y-auto bg-[var(--bg-canvas)] p-3 font-mono-tech text-xs"
+        >
+          {streamError ? (
+            <div className="mb-2 rounded border border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 px-2 py-1 text-[var(--accent-danger)]">
+              Stream notice: {streamError}
+            </div>
+          ) : null}
+
+          {!activeJobId ? (
+            <p className="text-[var(--text-muted)]">
+              Submit a baseline, evolution run, or knowledge ingestion job to stream live events.
+            </p>
+          ) : entries.length === 0 ? (
+            <p className="text-[var(--text-muted)]">
+              Waiting for SSE frames on job {activeJobId} (status: {connectionStatus})...
+            </p>
+          ) : (
+            <div className="space-y-1">
+              {entries.slice(-150).map((entry) => (
+                <div key={entry.key} className="flex gap-2 leading-5">
+                  <span className="shrink-0 text-[var(--text-muted)]">
+                    #{entry.seq ?? "hb"}
+                  </span>
+                  <span className="shrink-0 text-[var(--accent-track-a)]">
+                    [{entry.eventType}]
+                  </span>
+                  <span className="break-all text-[var(--text-primary)]">
+                    {typeof entry.payload.message === "string"
+                      ? entry.payload.message
+                      : JSON.stringify(entry.payload)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}
