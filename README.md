@@ -131,13 +131,13 @@ r_valid = n_valid_in_prefix / n
 | `layer_a_lineage` | `lineage_bench_llm` / `lineage_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer A 时序谱系基准**（12 条样本）：配合 `knowledge_cutoff_date: "2026-01-01"` 与 `--drop-post-cutoff`，验证跨时间界线的防泄漏文献检索与失败切片归因闭环 |
 | `layer_b_ood` | `ood_bench_llm` / `ood_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer B 分布外泛化基准**（12 条样本）：检验演化配方在长尾否定、多目标遮挡、小目标及量化受限工况下的跨分布迁移能力 |
 
-> **参数先验与评测范围诚实声明**：当前仓库内置的 `ci_mock_*`、`ood_bench_*` 与 `lineage_bench_*` JSONL 基准及 `--mock` 运行器均为轻量级确定性科学验证夹具，旨在零外部算力成本下严格验证五层隔离、两阶段数据防漏、Pareto 总序敏感性与四闭环状态机正确性；它们不代表在大型真实基准或商业大模型权重上的最终绝对精度提升。真实单卡 GPU 训练与云端 API 实证流程目前处于 `LIVE_POC_DEFERRED_AWAITING_GPU_API` 待解锁状态（详见第 9 节）。
+> **参数先验与评测范围诚实声明**：当前仓库内置的 `ci_mock_*`、`ood_bench_*` 与 `lineage_bench_*` JSONL 基准及 `--mock` 运行器均为轻量级确定性科学验证夹具，旨在零外部算力成本下严格验证五层隔离、两阶段数据防漏、Pareto 总序敏感性与四闭环状态机正确性；它们不代表在大型真实基准或商业大模型权重上的最终绝对精度提升。单卡 RTX 5070 Ti `[gpu]` 依赖与本地 `agy` CLI 实盘垂直切片已在 `PS2b` 完成定量 `GO` 验收（详见第 9 节）。
 
 ---
 
-## 7. 仓库结构（147 个受控文件）与命名规范
+## 7. 仓库结构（151 个受控文件）与命名规范
 
-仓库通过 `FILE_MILESTONE_REGISTRY` 在 `scripts/audit_consistency.py` 中对 `MS0`–`MS11`（含 `PS1` 加固交付）共 **147 个** 跟踪文件实施逐阶段清点：
+仓库通过 `FILE_MILESTONE_REGISTRY` 在 `scripts/audit_consistency.py` 中对 `MS0`–`MS11`（含 `PS1`/`PS2a`/`PS2b` 加固交付）共 **151 个** 跟踪文件实施逐阶段清点：
 
 ```text
 <REPO_ROOT>/
@@ -172,7 +172,7 @@ r_valid = n_valid_in_prefix / n
 
 ### 全局命名规范
 
-- **`MS0`–`MS11`**：仅用于构造里程碑阶段编号（总计 12 个里程碑与发版后 `PS` 加固，当前覆盖 147 个跟踪文件）。
+- **`MS0`–`MS11`**：仅用于构造里程碑阶段编号（总计 12 个里程碑与发版后 `PS` 加固，当前覆盖 151 个跟踪文件）。
 - **`M1`–`M18`**：仅用于 18 个核心功能模块编号，不得与里程碑编号混用。
 - **`R-*`**：仅用于架构、安全、隐私与审计单一事实来源规则编号（如 `R-M1-COST`、`R-M9-AST`、`R-AUDIT-1..7`、`R-PRIV-1..5`）。
 
@@ -228,19 +228,21 @@ uv run --frozen python scripts/export_pareto_dashboard.py --ledger-db workspace/
 
 ---
 
-## 9. 单卡 GPU 与真实 API 生产指南
+## 9. 单卡 GPU 与真实 API / 本地 CLI 生产指南
 
-- **当前实盘验证状态**：如 `docs/POC_VALIDATION_REPORT.md` 所记录，当前环境已探测到局部 GPU 设备，但离线 CI 默认未安装 `[gpu]` 可选依赖且未注入云端凭证，因此真实单卡 + 云端 API 垂直切片标记为 `LIVE_POC_DEFERRED_AWAITING_GPU_API`。
+- **当前实盘验证状态（`PS2b` 已通过）**：如 `docs/POC_VALIDATION_REPORT.md` 所记录，本机已在 `NVIDIA GeForce RTX 5070 Ti` 上完成 `uv sync --frozen --extra gpu`（`torch 2.15.0+cu132`、`onnx 1.23.2`、`pynvml 13.0.1`，零 `ultralytics`）与本地认证 CLI `agy`（`1.5.25`，`subscription_local_cli` 零 API 计费）实盘垂直切片验收（`smoke_live_check.py --provider local_cli --cli-agent agy` `passed=true`、`poc_vertical_slice.py --live` `go_nogo="GO"`、`compile_rate=1.0`、`run_spent_usd=0.0`、`unoverridden_model_edit_ok=true`）。若环境无 Docker Daemon，`--sandbox-mode subprocess_pgroup` 作为验证基线（Docker 守护进程实盘标注 `DOCKER_LIVE_RUN_DEFERRED`）。
 - **安装 `[gpu]` 可选依赖组**：在具备 CUDA 驱动的节点执行 `uv sync --frozen --extra gpu`（安装 `torch>=2.2`、`onnx>=1.16` 与 `pynvml>=11.5`，全栈不含 `ultralytics`）。
-- **配置环境变量**：复制 `.env.example` 为本地未跟踪的 `.env`（严禁提交任何 `.env` 文件），填入 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`，并按需设置 `RSI_API_BASE_URL`、`RSI_SANDBOX_MODE="docker"` 与 `RSI_RUNTIME_PROFILE="live_gpu"`。
-- **生产配置约束**：在 `configs/system.yaml` 中将 `runtime_profile` 设为 `live_gpu` 与 `sandbox_mode` 设为 `docker` 后，L0 契约将强制跨字段校验 `min_trials >= 5` 且（`len(eval_seeds) >= 2` 或 `fixed_val_subset: true`），同时 `M16` 要求本地可用 NVML 以采集精确进程级 `process_nvml` 显存遥测，Docker 沙盒以 `--read-only --network=none` 运行两阶段隔离。
-- **实盘启用前检查清单**：
+- **配置环境变量与本地 CLI**：复制 `.env.example` 为本地未跟踪的 `.env`（严禁提交任何 `.env` 文件），支持 `RSI_PROVIDER`（`local_cli|openai|anthropic|mock`）、`RSI_LOCAL_CLI_AGENT`（如 `agy`）、`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`RSI_API_BASE_URL`、`RSI_SANDBOX_MODE` 与 `RSI_RUNTIME_PROFILE`。优先级为 `CLI 显式参数 > 进程环境变量 > .env > YAML 默认值`。
+- **生产配置约束**：在 `configs/system.yaml` 中将 `runtime_profile` 设为 `live_gpu` 与 `sandbox_mode` 设为 `docker` 后，L0 契约将强制跨字段校验 `min_trials >= 5` 且（`len(eval_seeds) >= 2` 或 `fixed_val_subset: true`），同时 `M16` 要求本地可用 NVML 以采集精确进程级 `process_nvml` / `device_fallback` 显存遥测，Docker 沙盒以 `--read-only --network=none` 运行两阶段隔离。
+- **实盘验证命令清单**：
 
 ```bash
-# 1. 在配置真实 API Key 后，执行受 $0.10 / 64 token 硬封顶保护的实盘连通性烟雾测试
-uv run --frozen python scripts/smoke_live_check.py --model gpt-4o-mini
+# 1. 本地认证 AI CLI（零计费配额）有界烟雾校验与 3 轮真机垂直切片验收
+uv run --frozen python scripts/smoke_live_check.py --provider local_cli --cli-agent agy
+uv run --frozen python scripts/poc_vertical_slice.py --live --provider local_cli --cli-agent agy --max-cli-calls 12 --sandbox-mode subprocess_pgroup
 
-# 2. 在正式演进前再次确认 eval_readonly/ 指纹锚定一致且无本地隐私泄漏
+# 2. 若改用云端计量 API，注入 Key 后执行 $0.10 / 64 token 硬封顶烟雾测试，并核验指纹与隐私
+uv run --frozen python scripts/smoke_live_check.py --provider openai --model gpt-4o-mini
 uv run --frozen python scripts/verify_readonly_hash.py --verify
 uv run --frozen python scripts/audit_privacy.py --all
 ```
@@ -253,9 +255,9 @@ uv run --frozen python scripts/audit_privacy.py --all
 
 本项目采用 `MIT` 开源许可，依赖策略严格限定 `MIT` / `Apache-2.0` 许可组件，并由 `R-AUDIT-5` 显式禁止 `ultralytics` 及任何 GPL / AGPL / LGPL / SSPL / BUSL 依赖与重型外部编排框架。
 
-### 工程验证状态（`MS0`–`MS11` & `PS1`）
+### 工程验证状态（`MS0`–`MS11` & `PS1`–`PS2b`）
 
-截至 `PS1` 收口，全仓门禁验证结果已完整记录于 `PROGRESS.md`：
+截至 `PS2b` 收口，全仓门禁验证结果已完整记录于 `PROGRESS.md`：
 
-- **自动化测试与覆盖率**：`uv run --frozen pytest -m "not hardware and not live_api" --cov=src --cov=tracks` 共 **730** 项测试全部通过（`src` + `tracks` 离线覆盖率达 **93%**，覆盖 Docker 命令行/挂接/故障隔离、`HardwareMonitor` 进程树强杀与 NVML 回退、`M1`–`M18` 边界矩阵、五类红队逃逸攻击与双层四闭环端到端测试）。
+- **自动化测试与覆盖率**：`uv run --frozen pytest -m "not hardware and not live_api and not live_cli" --cov=src --cov=tracks` 共 **739** 项离线测试全部通过（`src` + `tracks` 离线覆盖率达 **93%**，覆盖 `LocalCliProvider` 与 `.env` 优先级、Docker 命令行/挂接/故障隔离、`HardwareMonitor` 进程树强杀与 NVML 回退、`M1`–`M18` 边界矩阵、五类红队逃逸攻击与双层四闭环端到端测试）；此外 `uv run --frozen pytest -m "hardware or live_cli"` **4** 项真机 GPU/ONNX/NVML 与 `agy` 实盘测试全部通过。
 - **静态分析、CI 与架构/隐私审计**：`ruff check`、`mypy --strict`、`scripts/audit_consistency.py`、`scripts/audit_privacy.py --all` 与 `.github/workflows/ci.yml` 均配置完备；本地容器镜像 `Dockerfile.sandbox` 与根许可 `LICENSE` 已就绪（因离线环境无 Docker Daemon，实盘容器运行标注 `DOCKER_LIVE_RUN_DEFERRED`）。

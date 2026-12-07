@@ -198,6 +198,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "src/contracts/process_utils.py": "ms11",
     "src/outer/local_cli_provider.py": "ms11",
     "tests/unit/test_ps2a_local_cli_and_env.py": "ms11",
+    "tests/unit/test_ps2b_gpu_hardware.py": "ms11",
 }
 
 RUNTIME_AND_IGNORED_WHITELIST: frozenset[str] = frozenset(

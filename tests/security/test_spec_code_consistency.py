@@ -83,7 +83,7 @@ _EXPECTED_MILESTONE_COUNTS: dict[str, int] = {
     "ms8": 1,
     "ms9": 2,
     "ms10": 1,
-    "ms11": 14,
+    "ms11": 15,
 }
 _BANNED_FRAMEWORKS: frozenset[str] = frozenset(
     {
@@ -213,6 +213,19 @@ def _active_stage_and_prefixes() -> tuple[str, tuple[str, ...]]:
             "scripts/",
             "src/",
             "tests/",
+        )
+    if branch == "feat/post-release-ps2b-live-verified":
+        return "ms11", (
+            "configs/",
+            "docs/",
+            "PROGRESS.md",
+            "PROJECT_READINESS_REPORT.md",
+            "README.md",
+            "README.en.md",
+            "scripts/",
+            "src/",
+            "tests/",
+            "tracks/",
         )
     return "ms9", ("tests/security/", "PROGRESS.md")
 
@@ -577,14 +590,14 @@ def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
     assert "from src.runtime.ledger import SqliteLedger, format_pareto_dashboard" in export_src
 
 
-def test_150_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
-    """Verify exact 150-file FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and disk state."""
-    assert len(FILE_MILESTONE_REGISTRY) == 150
+def test_151_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
+    """Verify exact 151-file FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and disk state."""
+    assert len(FILE_MILESTONE_REGISTRY) == 151
     actual_counts: dict[str, int] = {f"ms{i}": 0 for i in range(12)}
     for ms in FILE_MILESTONE_REGISTRY.values():
         actual_counts[ms] += 1
     assert actual_counts == _EXPECTED_MILESTONE_COUNTS
-    assert sum(actual_counts.values()) == 150
+    assert sum(actual_counts.values()) == 151
 
     spec_text = (REPO_ROOT / "docs" / "SPEC_MODULES.md").read_text(encoding="utf-8")
     in_sec6 = False
@@ -631,7 +644,7 @@ def test_150_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
     # Verify future milestones (ms10, ms11) are never falsely flagged as missing at stage ms9.
     res = run_consistency_audit(REPO_ROOT, stage="ms9", base_ref=None)
     future_paths = {p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) >= 10}
-    assert len(future_paths) == 15
+    assert len(future_paths) == 16
     flagged_future = [
         f for f in res.findings if f.file_path in future_paths and f.rule_id != "R-AUDIT-7"
     ]

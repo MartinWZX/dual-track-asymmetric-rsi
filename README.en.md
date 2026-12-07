@@ -131,13 +131,13 @@ r_valid = n_valid_in_prefix / n
 | `layer_a_lineage` | `lineage_bench_llm` / `lineage_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer A Temporal-Lineage Benchmark** (12 samples): paired with `knowledge_cutoff_date: "2026-01-01"` and `--drop-post-cutoff` to verify leak-free retrieval and failure-slice attribution |
 | `layer_b_ood` | `ood_bench_llm` / `ood_bench_vision` | Track A / Track B | `8192 MB` / `10.0` & `20.0 FPS` | **Layer B Out-of-Distribution Benchmark** (12 samples): evaluates transfer across negation tracking, multi-object occlusion, small objects, and tight quantization budgets |
 
-> **Honest Parameter-Prior & Benchmark Scope Disclaimer**: The built-in `ci_mock_*`, `ood_bench_*`, and `lineage_bench_*` JSONL fixtures and `--mock` runners are lightweight deterministic scientific verification fixtures designed to validate five-layer isolation, two-phase data separation, Pareto total-order sensitivity, and four-loop FSM mechanics at zero external compute cost; they do not constitute full-scale empirical accuracy claims on large production weights or external public leaderboards. Live single-GPU training and live cloud API runs currently remain in `LIVE_POC_DEFERRED_AWAITING_GPU_API` status (see Section 9).
+> **Honest Parameter-Prior & Benchmark Scope Disclaimer**: The built-in `ci_mock_*`, `ood_bench_*`, and `lineage_bench_*` JSONL fixtures and `--mock` runners are lightweight deterministic scientific verification fixtures designed to validate five-layer isolation, two-phase data separation, Pareto total-order sensitivity, and four-loop FSM mechanics at zero external compute cost; they do not constitute full-scale empirical accuracy claims on large production weights or external public leaderboards. Single-GPU RTX 5070 Ti `[gpu]` execution and the live local `agy` CLI vertical slice passed quantitative `GO` verification in `PS2b` (see Section 9).
 
 ---
 
-## 7. Repository Layout (147 Files) & Naming Conventions
+## 7. Repository Layout (151 Files) & Naming Conventions
 
-`FILE_MILESTONE_REGISTRY` in `scripts/audit_consistency.py` inventories all **147** tracked files across `MS0`–`MS11` and `PS1` release hardening:
+`FILE_MILESTONE_REGISTRY` in `scripts/audit_consistency.py` inventories all **151** tracked files across `MS0`–`MS11` and `PS1`–`PS2b` post-release hardening:
 
 ```text
 <REPO_ROOT>/
@@ -172,7 +172,7 @@ r_valid = n_valid_in_prefix / n
 
 ### Global Namespace Conventions
 
-- **`MS0`–`MS11`**: Construction milestones exclusively (12 stages plus `PS` post-release hardening covering 147 tracked files).
+- **`MS0`–`MS11`**: Construction milestones exclusively (12 stages plus `PS` post-release hardening covering 151 tracked files).
 - **`M1`–`M18`**: The 18 core functional modules exclusively, never collided with milestone IDs.
 - **`R-*`**: Single-source-of-truth architectural, security, privacy, and audit rule IDs (e.g., `R-M1-COST`, `R-M9-AST`, `R-AUDIT-1..7`, `R-PRIV-1..5`).
 
@@ -228,19 +228,21 @@ uv run --frozen python scripts/export_pareto_dashboard.py --ledger-db workspace/
 
 ---
 
-## 9. Single-GPU & Live API Production Guide
+## 9. Single-GPU & Live API / Local CLI Production Guide
 
-- **Current Live PoC Status**: As recorded in `docs/POC_VALIDATION_REPORT.md`, a local GPU device was detected, but `[gpu]` optional dependencies and live cloud API credentials are absent in the offline CI environment; therefore, the live GPU + live API slice carries status `LIVE_POC_DEFERRED_AWAITING_GPU_API`.
+- **Current Live PoC Status (`PS2b` Verified)**: As recorded in `docs/POC_VALIDATION_REPORT.md`, `uv sync --frozen --extra gpu` (`torch 2.15.0+cu132`, `onnx 1.23.2`, `pynvml 13.0.1`, zero `ultralytics`) on `NVIDIA GeForce RTX 5070 Ti` and live authenticated local CLI `agy` (`1.5.25`, `subscription_local_cli` `$0.00` metered cost) passed end-to-end verification (`smoke_live_check.py --provider local_cli --cli-agent agy` `passed=true`, `poc_vertical_slice.py --live` `go_nogo="GO"`, `compile_rate=1.0`, `run_spent_usd=0.0`, `unoverridden_model_edit_ok=true`). Where no Docker daemon socket is available, `--sandbox-mode subprocess_pgroup` is verified (`DOCKER_LIVE_RUN_DEFERRED`).
 - **Install `[gpu]` Optional Extra**: On a CUDA-enabled host, run `uv sync --frozen --extra gpu` (installs `torch>=2.2`, `onnx>=1.16`, and `pynvml>=11.5`, with zero `ultralytics`).
-- **Configure Environment Variables**: Copy `.env.example` to an untracked local `.env` file (never commit `.env`), supply `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, and set `RSI_API_BASE_URL`, `RSI_SANDBOX_MODE="docker"`, and `RSI_RUNTIME_PROFILE="live_gpu"` as needed.
-- **Production Guardrails**: Setting `runtime_profile: live_gpu` and `sandbox_mode: docker` in `configs/system.yaml` activates L0 cross-field validation (`min_trials >= 5` and either `len(eval_seeds) >= 2` or `fixed_val_subset: true`), requires local NVML availability for `process_nvml` VRAM telemetry in `M16`, and isolates two-phase execution via Docker `--read-only --network=none`.
-- **Pre-Production Verification Checklist**:
+- **Configure Environment Variables & Local CLI**: Copy `.env.example` to an untracked local `.env` file (never commit `.env`); supports `RSI_PROVIDER` (`local_cli|openai|anthropic|mock`), `RSI_LOCAL_CLI_AGENT` (e.g. `agy`), `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `RSI_API_BASE_URL`, `RSI_SANDBOX_MODE`, and `RSI_RUNTIME_PROFILE` with precedence `CLI flags > os.environ > .env > YAML defaults`.
+- **Production Guardrails**: Setting `runtime_profile: live_gpu` and `sandbox_mode: docker` in `configs/system.yaml` activates L0 cross-field validation (`min_trials >= 5` and either `len(eval_seeds) >= 2` or `fixed_val_subset: true`), requires local NVML availability for `process_nvml` / `device_fallback` VRAM telemetry in `M16`, and isolates two-phase execution via Docker `--read-only --network=none`.
+- **Live Verification Checklist**:
 
 ```bash
-# 1. After provisioning live API credentials, run the $0.10 / 64-token bounded live smoke check
-uv run --frozen python scripts/smoke_live_check.py --model gpt-4o-mini
+# 1. Run bounded live local_cli smoke check and 3-round live vertical-slice PoC ($0 metered cost)
+uv run --frozen python scripts/smoke_live_check.py --provider local_cli --cli-agent agy
+uv run --frozen python scripts/poc_vertical_slice.py --live --provider local_cli --cli-agent agy --max-cli-calls 12 --sandbox-mode subprocess_pgroup
 
-# 2. Re-verify eval_readonly/ manifest integrity and zero privacy findings prior to live runs
+# 2. If using metered cloud APIs, supply credentials and run $0.10 / 64-token smoke + manifest/privacy checks
+uv run --frozen python scripts/smoke_live_check.py --provider openai --model gpt-4o-mini
 uv run --frozen python scripts/verify_readonly_hash.py --verify
 uv run --frozen python scripts/audit_privacy.py --all
 ```
@@ -253,9 +255,9 @@ uv run --frozen python scripts/audit_privacy.py --all
 
 This repository is licensed under `MIT`, restricts dependencies strictly to `MIT` / `Apache-2.0` packages, and relies on `R-AUDIT-5` to explicitly forbid `ultralytics`, copyleft (GPL / AGPL / LGPL / SSPL / BUSL) packages, and heavy external orchestration frameworks.
 
-### Verification Status (`MS0`–`MS11` & `PS1`)
+### Verification Status (`MS0`–`MS11` & `PS1`–`PS2b`)
 
-Gate verification evidence across `MS0`–`MS11` and `PS1` is recorded in `PROGRESS.md`:
+Gate verification evidence across `MS0`–`MS11` and `PS1`–`PS2b` is recorded in `PROGRESS.md`:
 
-- **Automated Test Suite & Coverage**: `uv run --frozen pytest -m "not hardware and not live_api" --cov=src --cov=tracks` passes **730** tests (**93%** offline coverage across `src` + `tracks`), covering Docker command/mount/isolation, `HardwareMonitor` tree kill and NVML fallback, the `M1`–`M18` edge matrix, five red-team attack classes, and dual-layer four-loop E2E workflows.
+- **Automated Test Suite & Coverage**: `uv run --frozen pytest -m "not hardware and not live_api and not live_cli" --cov=src --cov=tracks` passes **739** offline tests (**93%** offline coverage across `src` + `tracks`), covering `LocalCliProvider` and `.env` precedence, Docker command/mount/isolation, `HardwareMonitor` tree kill and NVML fallback, the `M1`–`M18` edge matrix, five red-team attack classes, and dual-layer four-loop E2E workflows; additionally, `uv run --frozen pytest -m "hardware or live_cli"` passes all **4** RTX 5070 Ti GPU/ONNX/NVML and live `agy` CLI tests.
 - **Static Analysis, CI & Audits**: `ruff check`, `mypy --strict`, `scripts/audit_consistency.py`, `scripts/audit_privacy.py --all`, and `.github/workflows/ci.yml` all pass cleanly; `LICENSE` and `Dockerfile.sandbox` are in place (live daemon execution recorded as `DOCKER_LIVE_RUN_DEFERRED` where no Docker daemon is running).

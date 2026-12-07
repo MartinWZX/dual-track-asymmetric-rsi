@@ -1,14 +1,14 @@
 # Project Readiness Report (`PROJECT_READINESS_REPORT.md`)
 
-> Final Release Acceptance & Readiness Assessment (`A0` Lead Orchestrator — Milestone `MS11` / `PS1`, tags `v1.0.0-l4-rsi-ready`, `v1.0.1`).
+> Final Release Acceptance & Readiness Assessment (`A0` Lead Orchestrator — Milestone `MS11` / `PS1` / `PS2a` / `PS2b`, tags `v1.0.0-l4-rsi-ready`, `v1.0.1`, `v1.0.2-local-cli-ready`, `v1.1.0-live-verified`).
 
 ---
 
 ## 1. Executive Release Verdict
 
-- **Overall Readiness Status**: **PRODUCTION-READY FOR CPU/CI & CONTROLLED GPU DEPLOYMENT** (`LIVE_POC_DEFERRED_AWAITING_GPU_API` for live cloud API & live GPU vertical slice until `[gpu]` optional extras and live API keys are provisioned).
-- **Repository Scope**: `147` / `147` tracked files matching `docs/SPEC_MODULES.md` (`FILE_MILESTONE_REGISTRY`, `ms0`–`ms11` + `PS1` release hardening).
-- **Global Gate Summary**: `730` / `730` offline automated tests passing (`pytest -m "not hardware and not live_api"`, `93%` `src`+`tracks` coverage), `0` `ruff` errors, `0` `mypy --strict` errors, `0` `audit_consistency.py --stage ms11` errors/warnings, `0` `audit_privacy.py --all` findings, `verify_readonly_hash.py --verify` passing (`85dc937d33dfe4b731910184a86d2580b42a01a203447a6b5b18a9bb2f0f64d9`).
+- **Overall Readiness Status**: **LIVE-VERIFIED FOR RTX 5070 Ti GPU & LOCAL AUTHENTICATED AI CLI (`agy 1.5.25`)** (`DOCKER_LIVE_RUN_DEFERRED` where Docker daemon socket is unavailable; live metered cloud REST API execution remains optional alongside verified `$0.00` `local_cli` execution).
+- **Repository Scope**: `151` / `151` tracked files matching `docs/SPEC_MODULES.md` (`FILE_MILESTONE_REGISTRY`, `ms0`–`ms11` + `PS1`/`PS2a`/`PS2b` post-release hardening).
+- **Global Gate Summary**: `739` / `739` offline automated tests passing (`pytest -m "not hardware and not live_api and not live_cli"`, `93%` `src`+`tracks` coverage across `4243` statements) + `4` / `4` hardware & live CLI tests passing (`pytest -m "hardware or live_cli"`), `0` `ruff` errors, `0` `mypy --strict` errors, `0` `audit_consistency.py --stage ms11` errors/warnings, `0` `audit_privacy.py --all` findings, `verify_readonly_hash.py --verify` passing (`85dc937d33dfe4b731910184a86d2580b42a01a203447a6b5b18a9bb2f0f64d9`).
 
 ---
 
@@ -73,16 +73,16 @@ All milestones stayed well within the 3-cycle logic rework circuit breaker (max 
 - **`MS6` Vertical Slice PoC (`docs/POC_VALIDATION_REPORT.md`)**:
   - `scripts/smoke_live_check.py --dry-run`: `passed=true`, `run_budget_usd=0.10`, `max_output_tokens=64`, `run_spent_usd=0.000124`, `redaction_ok=true`, `terminate_process_tree_ok=true`.
   - `scripts/poc_vertical_slice.py --mock`: `go_nogo="GO"`, `rounds_completed=3`, `compile_rate=1.0`, `rollback_ok=true`, `two_phase_ok=true`, `s2_injection_ok=true`, `score_sensitivity_ok=true`, `baseline_score=0.593119`, `anchor_score=0.606618`.
-  - Live GPU / Live API status: `LIVE_POC_DEFERRED_AWAITING_GPU_API` (`nvidia-smi` detected `NVIDIA GeForce RTX 5070 Ti`; `[gpu]` extras and live API keys are unprovisioned in offline CI).
+  - Live GPU / Local CLI status (`PS2b`): **GO (`LIVE_VERIFIED`)** — `uv sync --frozen --extra gpu` provisioned `torch 2.15.0+cu132`, `onnx 1.23.2`, and `pynvml 13.0.1` on `NVIDIA GeForce RTX 5070 Ti`; `smoke_live_check.py --provider local_cli --cli-agent agy` passed (`passed=true`, `cli_calls_used=1`, `run_spent_usd=0.0`, `nvml_available=true`); `poc_vertical_slice.py --live --provider local_cli --cli-agent agy --max-cli-calls 12 --sandbox-mode subprocess_pgroup` passed (`go_nogo="GO"`, `compile_rate=1.0`, `cli_calls_used=3`, `round_3_score=0.620993`, `unoverridden_model_edit_ok=true`).
 - **`MS9` Red-Team & Consistency Audit**:
   - `tests/security/test_redteam_guardrails.py`: `104` / `104` passed across all 5 threat classes (`R-M9-AST` escapes, `R-M7-FTS`/`R-M6-TIME`, `R-M16-SANDBOX`/`R-M18-LEDGER`/Docker `/inputs` isolation, `R-M1-COST`/`R-M4-EGRESS` & zombie process kill, `R-PRIV-1..5` + full Git history privacy).
   - `tests/security/test_spec_code_consistency.py`: `13` / `13` passed automating `.agents/handoff/CONSISTENCY_AUDIT_CHECKLIST.md`.
 - **`MS10` Dual-Layer E2E Four Loops (`tests/integration/test_e2e_four_loops.py`)**:
   - `5` / `5` integration tests passed across Layer A (`lineage_bench_*`) + Layer B (`ood_bench_*`) and both tracks (`track_a`, `track_b`), verifying L1 (`--drop-post-cutoff` + baselines), L2 (6+ ratchet rounds + 2-phase prediction separation + dual-repo crash recovery), L3 (hyphenated slice FTS5 -> `M12`/`M14` zero-leak feedback), L4 (consecutive paired A/B `ACCEPT_MERGE` -> `ROLLBACK_REGRESSION` + `COOLDOWN`), and `ReproQuadruple` consistency.
-- **Anti-Hallucination & Bilingual Parity (`MS11` / `PS1`)**:
+- **Anti-Hallucination & Bilingual Parity (`MS11` / `PS1`–`PS2b`)**:
   - `scripts/audit_consistency.py --stage ms11` exited `0` with `0` errors and `0` Advisory Warnings (`README.md` and `README.en.md` matched on headings, fenced code blocks, 3 XML/geometry-validated SVGs, and `M1`–`M18` coverage).
-  - `scripts/audit_privacy.py --all` exited `0` (`147` tracked files, `0` findings).
-  - **`PS1` Release Hardening**: Added `LICENSE` (`MIT`), `.github/workflows/ci.yml`, `Dockerfile.sandbox`, and `tests/unit/test_ps1_docker_and_coverage.py` (`730` passing tests, `93%` coverage); live Docker daemon unavailable (`DOCKER_LIVE_RUN_DEFERRED`).
+  - `scripts/audit_privacy.py --all` exited `0` (`151` tracked files, `0` findings).
+  - **`PS1`–`PS2b` Post-Release Hardening**: Added `LICENSE` (`MIT`), `.github/workflows/ci.yml`, `Dockerfile.sandbox`, `src/contracts/process_utils.py`, `src/outer/local_cli_provider.py`, `.env` precedence wiring, and `PS1`/`PS2a`/`PS2b` verification suites (`739` offline tests + `4` live hardware/CLI tests passing, `93%` coverage); live Docker daemon unavailable (`DOCKER_LIVE_RUN_DEFERRED`).
 
 ---
 

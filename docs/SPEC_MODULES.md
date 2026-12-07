@@ -1,6 +1,6 @@
 # Technical Specification & Module Contracts (`docs/SPEC_MODULES.md`)
 
-> Single Source of Truth (SSOT) for all 18 modules (`M1`–`M18`), all `R-*` rules, frozen signatures, centralized exceptions, mathematical formulas, and the 150-file repository registry.
+> Single Source of Truth (SSOT) for all 18 modules (`M1`–`M18`), all `R-*` rules, frozen signatures, centralized exceptions, mathematical formulas, and the 151-file repository registry.
 > Status: Captured losslessly in `MS0`; signature alignment frozen in `MS1`; read-only from `MS2` onward unless amended jointly by `A0` + `A4` with matching test updates.
 
 ---
@@ -141,7 +141,7 @@ class AuditResult:
     error_count: int
     warning_count: int
 
-FILE_MILESTONE_REGISTRY: dict[str, str]  # Exact 150 tracked files -> "ms0".."ms11"
+FILE_MILESTONE_REGISTRY: dict[str, str]  # Exact 151 tracked files -> "ms0".."ms11"
 RUNTIME_AND_IGNORED_WHITELIST: frozenset[str]  # Runtime/untracked paths
 
 def run_consistency_audit(
@@ -328,9 +328,18 @@ def main(argv: Sequence[str] | None = None) -> int: ...
   - `poc_vertical_slice.py` supports `--live`, `--max-cost-usd`, `--max-cli-calls` (default `12` in live mode), `--provider`, `--cli-agent`, and `--sandbox-mode`; when `--live` (`mock=False`), real model proposals flow unmodified to `M9` AST validation and `M16`/`M17` evaluation (removing `_mutate_first_unit_float_body` override).
   - `pyproject.toml` registers `live_cli` pytest marker alongside `hardware` and `live_api`.
 
+### Contract Amendment (`PS2b`: Live GPU/ONNX Compatibility & Live `agy` CLI Arg Mode)
+*Jointly authorized by `A0` + `A4` under `AGENTS.md` Section 3.*
+- **`configs/system.yaml` (`agy` preset)**:
+  - Live probing of host `agy 1.5.25` confirmed `--print` requires the prompt as a flag argument rather than `stdin` (`--input-format text` fails with exit code 2). Updates `local_cli_agents.agy` to `prompt_mode: arg` with `args: ["--output-format", "json", "--sandbox", "--print"]` and `disable_tools_args: ["--disable-slash-commands"]`.
+- **`src/outer/local_cli_provider.py` (`_extract_cli_usage`)**:
+  - Supports `agy`'s `usage.cache_read_tokens` field in addition to `cache_read_input_tokens`.
+- **`tracks/track_b_vision/runner.py` (`_try_optional_onnx_export`)**:
+  - Passes `dynamo=False` when `torch.onnx.export` exposes a `dynamo` parameter (PyTorch >= 2.9 defaults `dynamo=True` requiring external `onnxscript`, whereas frozen `[gpu]` extra pins `torch>=2.2`, `onnx>=1.16`, `pynvml>=11.5`).
+
 ---
 
-## 6. Exact 150-File Milestone Registry (`FILE_MILESTONE_REGISTRY`)
+## 6. Exact 151-File Milestone Registry (`FILE_MILESTONE_REGISTRY`)
 
 | Path | Milestone |
 | :--- | :--- |
@@ -345,4 +354,4 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 | `tests/unit/test_m1_m18_edge_matrix.py` | `ms8` (1) |
 | `tests/security/test_redteam_guardrails.py`, `tests/security/test_spec_code_consistency.py` | `ms9` (2) |
 | `tests/integration/test_e2e_four_loops.py` | `ms10` (1) |
-| `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `docs/assets/architecture_overview.svg`, `docs/assets/four_loops_workflow.svg`, `docs/assets/permission_boundaries.svg`, `scripts/generate_readme_diagrams.py`, `tests/unit/test_ps1_docker_and_coverage.py`, `src/contracts/process_utils.py`, `src/outer/local_cli_provider.py`, `tests/unit/test_ps2a_local_cli_and_env.py` | `ms11` (14) |
+| `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `docs/assets/architecture_overview.svg`, `docs/assets/four_loops_workflow.svg`, `docs/assets/permission_boundaries.svg`, `scripts/generate_readme_diagrams.py`, `tests/unit/test_ps1_docker_and_coverage.py`, `src/contracts/process_utils.py`, `src/outer/local_cli_provider.py`, `tests/unit/test_ps2a_local_cli_and_env.py`, `tests/unit/test_ps2b_gpu_hardware.py` | `ms11` (15) |

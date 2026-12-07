@@ -569,7 +569,8 @@ def test_smoke_live_check_with_local_cli_and_cli_override(
         bin_dir,
         "custom-agy",
         (
-            "import json, sys\n_ = sys.stdin.read()\n"
+            "import json, sys\n"
+            "_ = sys.stdin.read() or (sys.argv[-1] if len(sys.argv) > 1 else '')\n"
             'print(json.dumps({"response": "{\\"ok\\": true}"}))\n'
         ),
     )
@@ -604,7 +605,7 @@ def test_poc_vertical_slice_live_uses_real_model_output_without_override(
     fake_cli_body = """
 import json, sys
 
-prompt = sys.stdin.read()
+prompt = sys.stdin.read() or (sys.argv[-1] if len(sys.argv) > 1 else "")
 start = prompt.find("{")
 payload = json.JSONDecoder().raw_decode(prompt, start)[0] if start != -1 else {}
 allowed = payload.get("allowed_files", [])
@@ -685,7 +686,7 @@ print(
         "noop-agy",
         """
 import json, sys
-prompt = sys.stdin.read()
+prompt = sys.stdin.read() or (sys.argv[-1] if len(sys.argv) > 1 else "")
 payload = json.JSONDecoder().raw_decode(prompt, prompt.find("{"))[0]
 target = payload["allowed_files"][0]
 src_text = payload["file_contents"][target]
@@ -739,7 +740,7 @@ print(json.dumps({"response": json.dumps(hyp)}))
         "bad-agy",
         """
 import json, sys
-prompt = sys.stdin.read()
+prompt = sys.stdin.read() or (sys.argv[-1] if len(sys.argv) > 1 else "")
 payload = json.JSONDecoder().raw_decode(prompt, prompt.find("{"))[0]
 target = payload["allowed_files"][0]
 hypothesis = {
@@ -803,7 +804,7 @@ def test_rsi_cli_run_accepts_provider_and_cli_agent_flags(
         "cli-agy",
         """
 import json, sys
-prompt = sys.stdin.read()
+prompt = sys.stdin.read() or (sys.argv[-1] if len(sys.argv) > 1 else "")
 payload = json.JSONDecoder().raw_decode(prompt, prompt.find("{"))[0]
 target = payload["allowed_files"][0]
 src_text = payload["file_contents"][target]

@@ -20,15 +20,11 @@ local_cli_agents:
     name: agy
     executable: agy
     args:
-      - "--print"
       - "--output-format"
       - "json"
-      - "--input-format"
-      - "text"
-      - "--mode"
-      - "plan"
       - "--sandbox"
-    prompt_mode: stdin
+      - "--print"
+    prompt_mode: arg
     output_format: json
     json_content_field: response
     disable_tools_args:

@@ -95,7 +95,10 @@ def _extract_cli_usage(
         if out_tok is None:
             out_tok = _as_nonneg_int(raw_usage.get("completion_tokens"))
         if in_tok is not None and out_tok is not None:
-            cache_read = _as_nonneg_int(raw_usage.get("cache_read_input_tokens", 0))
+            cache_read_raw = raw_usage.get("cache_read_input_tokens")
+            if cache_read_raw is None:
+                cache_read_raw = raw_usage.get("cache_read_tokens", 0)
+            cache_read = _as_nonneg_int(cache_read_raw)
             cache_write = _as_nonneg_int(raw_usage.get("cache_creation_input_tokens", 0))
             usage_obj = CanonicalTokenUsage(
                 uncached_input_tokens=in_tok,

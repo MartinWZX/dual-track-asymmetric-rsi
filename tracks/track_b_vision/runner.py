@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import inspect
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -107,13 +108,18 @@ def _try_optional_onnx_export(
     dummy_input = torch_mod.zeros(1, 4)
     onnx_path = artifact_out / "model.onnx"
     export_fn = onnx_ns.export
+    export_kwargs: dict[str, object] = {
+        "opset_version": kernel_cfg.opset_version,
+        "input_names": ["features"],
+        "output_names": ["logits"],
+    }
+    if "dynamo" in inspect.signature(export_fn).parameters:
+        export_kwargs["dynamo"] = False
     export_fn(
         model,
         dummy_input,
         str(onnx_path),
-        opset_version=kernel_cfg.opset_version,
-        input_names=["features"],
-        output_names=["logits"],
+        **export_kwargs,
     )
     checker = getattr(onnx_mod, "checker", None)
     if checker is not None:
