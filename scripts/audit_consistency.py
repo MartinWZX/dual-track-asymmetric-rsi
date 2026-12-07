@@ -199,6 +199,80 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "src/outer/local_cli_provider.py": "ms11",
     "tests/unit/test_ps2a_local_cli_and_env.py": "ms11",
     "tests/unit/test_ps2b_gpu_hardware.py": "ms11",
+    # ms12 (26)
+    "THIRD_PARTY_NOTICES.md": "ms12",
+    "docs/API_DISCOVERY_REPORT.md": "ms12",
+    "docs/API_SPEC.md": "ms12",
+    "docs/openapi.json": "ms12",
+    "docs/references/api_reference_analysis.md": "ms12",
+    "src/contracts/schemas/api.py": "ms12",
+    "src/api/__init__.py": "ms12",
+    "src/api/config.py": "ms12",
+    "src/api/security.py": "ms12",
+    "src/api/middleware.py": "ms12",
+    "src/api/job_store.py": "ms12",
+    "src/api/job_manager.py": "ms12",
+    "src/api/sse.py": "ms12",
+    "src/api/dependencies.py": "ms12",
+    "src/api/app.py": "ms12",
+    "src/api/openapi_export.py": "ms12",
+    "src/api/routers/__init__.py": "ms12",
+    "src/api/routers/system.py": "ms12",
+    "src/api/routers/knowledge.py": "ms12",
+    "src/api/routers/tracks.py": "ms12",
+    "src/api/routers/ledger.py": "ms12",
+    "src/api/routers/meta.py": "ms12",
+    "src/api/routers/jobs.py": "ms12",
+    "scripts/export_openapi.py": "ms12",
+    "tests/unit/test_api_infra_and_jobs.py": "ms12",
+    "tests/unit/test_api_routers.py": "ms12",
+    # ms13 (8)
+    "scripts/run_e2e_stack.py": "ms13",
+    "tests/security/test_api_security.py": "ms13",
+    "tests/integration/test_api_e2e.py": "ms13",
+    "docs/FRONTEND_INTEGRATION.md": "ms13",
+    "docs/FRONTEND_INTEGRATION.en.md": "ms13",
+    "docs/FRONTEND_SPEC.md": "ms13",
+    "docs/UI_DESIGN_SPEC.md": "ms13",
+    "docs/references/frontend_reference_analysis.md": "ms13",
+    # ms15 (8)
+    ".dockerignore": "ms15",
+    "docker-compose.yml": "ms15",
+    "docker-compose.gpu.yml": "ms15",
+    "deploy/Dockerfile.api": "ms15",
+    "deploy/Dockerfile.web": "ms15",
+    "deploy/nginx.conf": "ms15",
+    "scripts/smoke_deploy_check.py": "ms15",
+    "tests/unit/test_deploy_configs.py": "ms15",
+    # ms16 (1; .github/workflows/ci.yml is already registered in ms11)
+    "tests/unit/test_ci_workflows.py": "ms16",
+}
+
+FRONTEND_PREFIX_MILESTONE_REGISTRY: dict[str, str] = {
+    "frontend/package.json": "ms13",
+    "frontend/package-lock.json": "ms13",
+    "frontend/tsconfig.json": "ms13",
+    "frontend/vite.config.ts": "ms13",
+    "frontend/index.html": "ms13",
+    "frontend/.env.example": "ms13",
+    "frontend/scripts/sync_api_types.mjs": "ms13",
+    "frontend/src/": "ms13",
+    "frontend/tests/setup.ts": "ms13",
+    "frontend/tests/unit/": "ms13",
+    "frontend/playwright.config.ts": "ms14",
+    "frontend/e2e/": "ms14",
+    "frontend/tests/security/": "ms14",
+    "frontend/tests/integration/": "ms14",
+}
+
+CLI_SUBCOMMAND_MILESTONE_REGISTRY: dict[str, str] = {
+    "verify": "ms7",
+    "ingest": "ms7",
+    "baseline": "ms7",
+    "run": "ms7",
+    "report": "ms7",
+    "serve": "ms12",
+    "export-openapi": "ms12",
 }
 
 RUNTIME_AND_IGNORED_WHITELIST: frozenset[str] = frozenset(
@@ -212,6 +286,13 @@ RUNTIME_AND_IGNORED_WHITELIST: frozenset[str] = frozenset(
         "m16_telemetry.json",
         "predictions.jsonl",
         "artifact",
+        "frontend/node_modules/",
+        "frontend/dist/",
+        "frontend/.env",
+        "frontend/coverage/",
+        "frontend/playwright-report/",
+        "frontend/test-results/",
+        "frontend/.playwright/",
     }
 )
 
@@ -225,6 +306,8 @@ _KNOWN_TOP_DIRS: tuple[str, ...] = (
     "harnesses/",
     "knowledge/",
     "tests/",
+    "frontend/",
+    "deploy/",
     ".agents/",
     ".githooks/",
     ".github/",
@@ -234,7 +317,11 @@ _EXACT_ROOT_FILES: frozenset[str] = frozenset(
     {
         "AGENTS.md",
         "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
         "Dockerfile.sandbox",
+        ".dockerignore",
+        "docker-compose.yml",
+        "docker-compose.gpu.yml",
         "pyproject.toml",
         "uv.lock",
         "PROGRESS.md",
@@ -258,14 +345,24 @@ _IGNORED_WALK_DIRS: frozenset[str] = frozenset(
         ".pytest_cache",
         ".mypy_cache",
         ".ruff_cache",
+        "node_modules",
+        "dist",
+        "coverage",
+        "playwright-report",
+        "test-results",
+        ".playwright",
     }
 )
 
 _DERIVED_DIR_PREFIXES: frozenset[str] = frozenset(
     str(parent)
-    for path in FILE_MILESTONE_REGISTRY
-    for parent in PurePosixPath(path).parents
+    for path in (*FILE_MILESTONE_REGISTRY, *FRONTEND_PREFIX_MILESTONE_REGISTRY)
+    for parent in PurePosixPath(path.rstrip("/")).parents
     if str(parent) != "."
+) | frozenset(
+    entry.rstrip("/")
+    for entry in FRONTEND_PREFIX_MILESTONE_REGISTRY
+    if entry.endswith("/")
 )
 
 _BANNED_MARKERS_RE = re.compile(
@@ -310,7 +407,23 @@ _STOP_DELIMITERS: frozenset[str] = frozenset(
     "\u3010\u3011\u300a\u300b\u201c\u201d\u2018\u2019"
 )
 
-_STAGE_RE = re.compile(r"^ms(0|[1-9]|1[01])$")
+_DIRECT_DEP_ALLOWED_LICENSES: frozenset[str] = frozenset(
+    {"MIT", "Apache-2.0", "BSD-3-Clause", "BSD-2-Clause", "ISC"}
+)
+_FRONTEND_TRANSITIVE_ALLOWED_LICENSES: frozenset[str] = (
+    _DIRECT_DEP_ALLOWED_LICENSES
+    | frozenset({"MPL-2.0", "0BSD", "CC-BY-4.0", "Unlicense", "CC0-1.0", "Python-2.0"})
+)
+_PURE_STDLIB_SCRIPTS: frozenset[str] = frozenset(
+    {
+        "scripts/audit_consistency.py",
+        "scripts/audit_privacy.py",
+        "scripts/run_e2e_stack.py",
+        "scripts/smoke_deploy_check.py",
+    }
+)
+
+_STAGE_RE = re.compile(r"^ms(0|[1-9]|1[0-6])$")
 
 
 def _milestone_num(stage: str) -> int:
@@ -926,8 +1039,9 @@ def _clean_path_token(raw: str) -> str:
     return tok
 
 
-def _tokenize_line_candidates(line: str) -> list[str]:
+def _tokenize_line_candidates(line: str, source_rel: str = "") -> list[str]:
     candidates: list[str] = []
+    source_parent = str(PurePosixPath(source_rel).parent) if source_rel else "."
 
     for m in _MARKDOWN_LINK_RE.finditer(line):
         if m.group(0) == "[text](path)":
@@ -936,10 +1050,23 @@ def _tokenize_line_candidates(line: str) -> list[str]:
         if not target:
             continue
         target = target.split()[0]
-        if target.startswith(("http://", "https://", "mailto:", "#", "<")):
+        if target.startswith(("http://", "https://", "mailto:", "#", "<", "/")):
             continue
         cleaned = _clean_path_token(target)
         if cleaned:
+            if (
+                source_parent != "."
+                and cleaned not in FILE_MILESTONE_REGISTRY
+                and cleaned not in FRONTEND_PREFIX_MILESTONE_REGISTRY
+                and cleaned not in _EXACT_ROOT_FILES
+                and not cleaned.startswith(_KNOWN_TOP_DIRS)
+            ):
+                rel_candidate = f"{source_parent}/{cleaned}"
+                if (
+                    rel_candidate in FILE_MILESTONE_REGISTRY
+                    or rel_candidate in FRONTEND_PREFIX_MILESTONE_REGISTRY
+                ):
+                    cleaned = rel_candidate
             candidates.append(cleaned)
 
     tokens: list[str] = []
@@ -972,7 +1099,7 @@ def _tokenize_line_candidates(line: str) -> list[str]:
         tokens.append("".join(cur))
 
     for raw_tok in tokens:
-        if raw_tok.startswith(("http://", "https://", "mailto:", "refs/", "feat/")):
+        if raw_tok.startswith(("http://", "https://", "mailto:", "refs/", "feat/", "/")):
             continue
         cleaned = _clean_path_token(raw_tok)
         if not cleaned:
@@ -1023,6 +1150,33 @@ def _validate_extracted_subpath(
                 )
             )
         return
+    if subpath in FRONTEND_PREFIX_MILESTONE_REGISTRY:
+        target_ms = _milestone_num(FRONTEND_PREFIX_MILESTONE_REGISTRY[subpath])
+        if target_ms <= stage_num and not (repo_root / subpath).exists():
+            findings.append(
+                AuditFinding(
+                    "R-AUDIT-4",
+                    "error",
+                    source_rel,
+                    lineno,
+                    f"Referenced frontend path `{subpath}` (ms{target_ms}) does not exist",
+                )
+            )
+        return
+    for prefix, ms in FRONTEND_PREFIX_MILESTONE_REGISTRY.items():
+        if prefix.endswith("/") and subpath.startswith(prefix):
+            target_ms = _milestone_num(ms)
+            if target_ms <= stage_num and not (repo_root / subpath).exists():
+                findings.append(
+                    AuditFinding(
+                        "R-AUDIT-4",
+                        "error",
+                        source_rel,
+                        lineno,
+                        f"Referenced frontend path `{subpath}` (ms{target_ms}) does not exist",
+                    )
+                )
+            return
     findings.append(
         AuditFinding(
             "R-AUDIT-4",
@@ -1194,6 +1348,76 @@ def _audit_r4_bilingual_readme(repo_root: Path, findings: list[AuditFinding]) ->
         )
 
 
+def _audit_r4_bilingual_frontend_integration(
+    repo_root: Path,
+    findings: list[AuditFinding],
+) -> None:
+    zh_rel = "docs/FRONTEND_INTEGRATION.md"
+    en_rel = "docs/FRONTEND_INTEGRATION.en.md"
+    zh_path = repo_root / zh_rel
+    en_path = repo_root / en_rel
+
+    if not zh_path.exists():
+        findings.append(AuditFinding("R-AUDIT-4", "error", zh_rel, None, f"Missing `{zh_rel}`"))
+    if not en_path.exists():
+        findings.append(AuditFinding("R-AUDIT-4", "error", en_rel, None, f"Missing `{en_rel}`"))
+    if not zh_path.exists() or not en_path.exists():
+        return
+
+    zh_text = zh_path.read_text(encoding="utf-8")
+    en_text = en_path.read_text(encoding="utf-8")
+
+    for rel, text in ((zh_rel, zh_text), (en_rel, en_text)):
+        top_lines = "\n".join(text.splitlines()[:10])
+        if (
+            "FRONTEND_INTEGRATION.md" not in top_lines
+            or "FRONTEND_INTEGRATION.en.md" not in top_lines
+        ):
+            findings.append(
+                AuditFinding(
+                    "R-AUDIT-4",
+                    "error",
+                    rel,
+                    1,
+                    f"`{rel}` missing top bilingual cross-link",
+                )
+            )
+        marker = _BANNED_MARKERS_RE.search(text)
+        if marker:
+            findings.append(
+                AuditFinding(
+                    "R-AUDIT-4",
+                    "error",
+                    rel,
+                    None,
+                    f"`{rel}` contains banned uppercase marker {marker.group(0)!r}",
+                )
+            )
+
+    zh_h, zh_c = _count_headings_and_code_blocks(zh_text)
+    en_h, en_c = _count_headings_and_code_blocks(en_text)
+    if zh_h != en_h:
+        findings.append(
+            AuditFinding(
+                "R-AUDIT-4",
+                "warning",
+                en_rel,
+                None,
+                f"Heading count parity mismatch: {zh_rel}={zh_h} vs {en_rel}={en_h}",
+            )
+        )
+    if zh_c != en_c:
+        findings.append(
+            AuditFinding(
+                "R-AUDIT-4",
+                "warning",
+                en_rel,
+                None,
+                f"Code block count parity mismatch: {zh_rel}={zh_c} vs {en_rel}={en_c}",
+            )
+        )
+
+
 def _audit_r4(
     repo_root: Path,
     stage: str,
@@ -1214,6 +1438,17 @@ def _audit_r4(
                     f"Registered file `{rel_path}` (milestone {ms}) is missing for stage {stage}",
                 )
             )
+    for fe_entry, ms in FRONTEND_PREFIX_MILESTONE_REGISTRY.items():
+        if _milestone_num(ms) <= stage_num and not (repo_root / fe_entry).exists():
+            findings.append(
+                AuditFinding(
+                    "R-AUDIT-4",
+                    "error",
+                    fe_entry,
+                    None,
+                    f"Registered frontend path `{fe_entry}` (ms {ms}) missing for {stage}",
+                )
+            )
 
     # 2) Lexical path extraction in Markdown and configs/*.yaml
     md_files = _iter_repo_files(repo_root, (".md",))
@@ -1230,7 +1465,7 @@ def _audit_r4(
         except (OSError, UnicodeDecodeError):
             continue
         for lineno, line in enumerate(text.splitlines(), 1):
-            for candidate in _tokenize_line_candidates(line):
+            for candidate in _tokenize_line_candidates(line, rel_path):
                 for expanded in _expand_braces(candidate):
                     _validate_extracted_subpath(
                         expanded, stage_num, repo_root, rel_path, lineno, findings
@@ -1241,6 +1476,18 @@ def _audit_r4(
         cli_path = repo_root / "src" / "cli.py"
         if cli_path.exists():
             cli_cmds = _extract_cli_subcommands(cli_path)
+            for reg_cmd, reg_ms in CLI_SUBCOMMAND_MILESTONE_REGISTRY.items():
+                if _milestone_num(reg_ms) <= stage_num and reg_cmd not in cli_cmds:
+                    findings.append(
+                        AuditFinding(
+                            "R-AUDIT-4",
+                            "error",
+                            "src/cli.py",
+                            None,
+                            f"Registered CLI subcommand `rsi {reg_cmd}` (milestone {reg_ms}) "
+                            "missing in `src/cli.py`",
+                        )
+                    )
             for rel_path, file_path in md_files:
                 try:
                     text = file_path.read_text(encoding="utf-8")
@@ -1249,6 +1496,9 @@ def _audit_r4(
                 for lineno, line in enumerate(text.splitlines(), 1):
                     for match in _RSI_SUBCMD_RE.finditer(line):
                         for subcmd in match.group(1).split("/"):
+                            doc_reg_ms = CLI_SUBCOMMAND_MILESTONE_REGISTRY.get(subcmd)
+                            if doc_reg_ms is not None and _milestone_num(doc_reg_ms) > stage_num:
+                                continue
                             if subcmd not in cli_cmds:
                                 findings.append(
                                     AuditFinding(
@@ -1317,9 +1567,137 @@ def _audit_r4(
                         msg = err or f"Scheduled target `{target}` lacks EVOLVE-BLOCK markers"
                         findings.append(AuditFinding("R-AUDIT-4", "error", rel_path, lineno, msg))
 
-    # 5) Bilingual README gate (--full or ms11)
-    if full or stage == "ms11":
+    # 5) Bilingual gates (README >= ms11, FRONTEND_INTEGRATION >= ms13)
+    if full or stage_num >= 11:
         _audit_r4_bilingual_readme(repo_root, findings)
+    if stage_num >= 13:
+        _audit_r4_bilingual_frontend_integration(repo_root, findings)
+
+
+def _extract_license_identifiers(raw_license: object) -> list[str]:
+    if isinstance(raw_license, str):
+        stripped = raw_license.strip()
+        if not stripped:
+            return []
+        tokens = re.split(r"\s+(?:OR|AND|WITH)\s+|[()]", stripped)
+        return [tok.strip() for tok in tokens if tok.strip()]
+    if isinstance(raw_license, dict):
+        lic_type = raw_license.get("type")
+        if isinstance(lic_type, str) and lic_type.strip():
+            return _extract_license_identifiers(lic_type)
+        return []
+    if isinstance(raw_license, list):
+        out: list[str] = []
+        for item in raw_license:
+            out.extend(_extract_license_identifiers(item))
+        return out
+    return []
+
+
+def _check_frontend_licenses(repo_root: Path, findings: list[AuditFinding]) -> None:
+    pkg_json_path = repo_root / "frontend" / "package.json"
+    direct_deps: set[str] = set()
+    if pkg_json_path.is_file():
+        try:
+            pkg_data = json.loads(pkg_json_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            findings.append(
+                AuditFinding(
+                    "R-AUDIT-5",
+                    "error",
+                    "frontend/package.json",
+                    None,
+                    f"JSON error: {exc}",
+                )
+            )
+            pkg_data = {}
+        if isinstance(pkg_data, dict):
+            lic = pkg_data.get("license")
+            if isinstance(lic, str) and lic.strip():
+                ids = _extract_license_identifiers(lic)
+                if _COPYLEFT_RE.search(lic) or not any(
+                    i in _DIRECT_DEP_ALLOWED_LICENSES for i in ids
+                ):
+                    findings.append(
+                        AuditFinding(
+                            "R-AUDIT-5",
+                            "error",
+                            "frontend/package.json",
+                            None,
+                            f"Frontend package.json license {lic!r} not in direct allowlist",
+                        )
+                    )
+            for section in ("dependencies", "devDependencies"):
+                sec_map = pkg_data.get(section)
+                if isinstance(sec_map, dict):
+                    for dep_name in sec_map:
+                        direct_deps.add(str(dep_name))
+
+    lock_path = repo_root / "frontend" / "package-lock.json"
+    if not lock_path.is_file():
+        return
+    try:
+        lock_data = json.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        findings.append(
+            AuditFinding(
+                "R-AUDIT-5",
+                "error",
+                "frontend/package-lock.json",
+                None,
+                f"JSON error: {exc}",
+            )
+        )
+        return
+    if not isinstance(lock_data, dict):
+        return
+
+    packages = lock_data.get("packages")
+    if isinstance(packages, dict):
+        for pkg_key, meta in packages.items():
+            if not isinstance(meta, dict):
+                continue
+            raw_lic = meta.get("license")
+            if raw_lic is None:
+                continue
+            lic_str = json.dumps(raw_lic) if not isinstance(raw_lic, str) else raw_lic
+            if _COPYLEFT_RE.search(lic_str):
+                findings.append(
+                    AuditFinding(
+                        "R-AUDIT-5",
+                        "error",
+                        "frontend/package-lock.json",
+                        None,
+                        f"Forbidden copyleft license {lic_str!r} on `{pkg_key}`",
+                    )
+                )
+                continue
+            ids = _extract_license_identifiers(raw_lic)
+            if not ids:
+                continue
+            pkg_name = pkg_key.removeprefix("node_modules/")
+            if pkg_key == "" or pkg_name in direct_deps:
+                if not any(i in _DIRECT_DEP_ALLOWED_LICENSES for i in ids):
+                    findings.append(
+                        AuditFinding(
+                            "R-AUDIT-5",
+                            "error",
+                            "frontend/package-lock.json",
+                            None,
+                            f"Direct frontend dependency `{pkg_key}` license {lic_str!r} "
+                            "outside strict direct allowlist",
+                        )
+                    )
+            elif not any(i in _FRONTEND_TRANSITIVE_ALLOWED_LICENSES for i in ids):
+                findings.append(
+                    AuditFinding(
+                        "R-AUDIT-5",
+                        "error",
+                        "frontend/package-lock.json",
+                        None,
+                        f"Transitive frontend dep `{pkg_key}` disallowed license {lic_str!r}",
+                    )
+                )
 
 
 def _audit_r5(
@@ -1409,6 +1787,8 @@ def _audit_r5(
                     )
                 )
 
+    _check_frontend_licenses(repo_root, findings)
+
 
 def _resolve_import_modules(
     rel_path: str,
@@ -1419,7 +1799,10 @@ def _resolve_import_modules(
 
     level = node.level
     if level == 0:
-        return [(node.module or "", 0)]
+        if not node.module:
+            return [("", 0)]
+        resolved_mods = [(f"{node.module}.{alias.name}", 0) for alias in node.names]
+        return resolved_mods if resolved_mods else [(node.module, 0)]
 
     parts = list(PurePosixPath(rel_path).parts[:-1])
     up = level - 1
@@ -1464,8 +1847,8 @@ def _audit_r6_file(
 
             if rel_path.startswith("src/contracts/"):
                 if mod.startswith(("src.outer", "src.knowledge_engine", "src.orchestrator",
-                                   "src.runtime", "src.cli", "scripts", "tracks", "eval_readonly",
-                                   "<escaped_relative_root>")):
+                                   "src.runtime", "src.cli", "src.api", "scripts", "tracks",
+                                   "eval_readonly", "<escaped_relative_root>")):
                     findings.append(
                         AuditFinding(
                             "R-AUDIT-6",
@@ -1512,10 +1895,22 @@ def _audit_r6_file(
                             f"L1 `eval_readonly/judges/` non-stdlib import `{mod}`",
                         )
                     )
+            elif rel_path.startswith("src/api/"):
+                if mod.startswith(("scripts", "tracks", "eval_readonly", "src.cli",
+                                   "<escaped_relative_root>")):
+                    findings.append(
+                        AuditFinding(
+                            "R-AUDIT-6",
+                            "error",
+                            rel_path,
+                            node.lineno,
+                            f"L4 `src/api/` forbidden import `{mod}`",
+                        )
+                    )
             elif rel_path.startswith("src/") and rel_path != "src/cli.py":
                 subsys = PurePosixPath(rel_path).parts[1]
                 if subsys in _L2_SUBSYSTEMS:
-                    if mod.startswith(("scripts", "tracks", "eval_readonly", "src.cli",
+                    if mod.startswith(("scripts", "tracks", "eval_readonly", "src.cli", "src.api",
                                        "<escaped_relative_root>")):
                         findings.append(
                             AuditFinding(
@@ -1574,7 +1969,7 @@ def _audit_r6_file(
                             f"L4 `scripts/` forbidden import `{mod}`",
                         )
                     )
-                if rel_path in {"scripts/audit_consistency.py", "scripts/audit_privacy.py"} and (
+                if rel_path in _PURE_STDLIB_SCRIPTS and (
                     level > 0 or not _is_stdlib_top(top)
                 ):
                     findings.append(
@@ -1737,7 +2132,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--stage",
         required=True,
-        choices=[f"ms{i}" for i in range(12)],
+        choices=[f"ms{i}" for i in range(17)],
     )
     parser.add_argument("--base-ref", default="main")
     parser.add_argument("--allowed-prefixes", default="")

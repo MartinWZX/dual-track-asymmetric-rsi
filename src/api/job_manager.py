@@ -1,0 +1,853 @@
+"""M20 bounded background job executor, cancellation, and isolated subprocess runner."""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from src.api.job_store import ApiJobStore
+from src.api.security import resolve_safe_subpath, sanitize_text_for_api
+from src.contracts.exceptions import RsiBaseError
+from src.contracts.process_utils import terminate_process_tree
+from src.contracts.schemas.api import (
+    ApiErrorDetail,
+    JobRecord,
+    KnowledgeIngestRequest,
+    KnowledgeIngestResult,
+    TrackBaselineRequest,
+    TrackBaselineResult,
+    TrackRunRequest,
+    TrackRunResult,
+    TrackRunRoundSummary,
+)
+from src.contracts.schemas.common import ReproQuadruple, TrackId
+from src.contracts.schemas.config import (
+    EffectiveRunConfig,
+    apply_runtime_overrides,
+    load_extrapolation_bench_config,
+    load_pricing_config,
+    load_system_config,
+    load_track_schedule_config,
+    resolve_runtime_env,
+)
+from src.contracts.schemas.evolution_diff import EvolutionDiffTriplet, PaperGenealogyNode
+from src.contracts.schemas.hypothesis import (
+    EvolutionHypothesis,
+    FailureSliceSummary,
+    FileEditProposal,
+)
+from src.knowledge_engine.diff_sanitizer import DiffSanitizer
+from src.knowledge_engine.genealogy_parser import GenealogyParser
+from src.knowledge_engine.retriever import KnowledgeRetriever
+from src.orchestrator.island_ratchet import IslandRatchet
+from src.orchestrator.patch_engine import (
+    MD_END_MARKER,
+    MD_START_MARKER,
+    PY_END_MARKER,
+    PY_START_MARKER,
+    PatchEngine,
+)
+from src.orchestrator.scheduler import OrchestratorScheduler
+from src.outer.api_router import ApiRouter
+from src.outer.harness_registry import HarnessRegistry
+from src.outer.planner import CloudPlanner
+from src.runtime.hardware_monitor import build_sanitized_env
+from src.runtime.judge_adapter import JudgeAdapter
+from src.runtime.ledger import SqliteLedger
+from src.runtime.sandbox_runner import SandboxRunner, verify_eval_manifest
+
+_ALLOWED_SCRIPT_MODULES: frozenset[str] = frozenset(
+    {"scripts.poc_vertical_slice", "scripts.smoke_live_check"}
+)
+_CLOUD_ENV_KEYS: tuple[str, ...] = (
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "RSI_API_BASE_URL",
+)
+_LIVE_PASSTHROUGH_KEYS: tuple[str, ...] = (
+    "HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    "RSI_PROVIDER",
+    "RSI_LOCAL_CLI_AGENT",
+    "RSI_LOCAL_CLI_BIN",
+    "RSI_SANDBOX_MODE",
+    "RSI_RUNTIME_PROFILE",
+    *_CLOUD_ENV_KEYS,
+)
+
+
+class _JobCancelledError(Exception):
+    """Internal signal raised when cooperative cancellation is detected."""
+
+
+def _resolve_repo_subpath(repo_root: Path, configured: str | Path) -> Path:
+    candidate = Path(configured)
+    return candidate if candidate.is_absolute() else (repo_root / candidate)
+
+
+def _extract_py_evolve_body(source: str) -> tuple[str, int, int]:
+    lines = source.splitlines(keepends=True)
+    start_idx: int | None = None
+    end_idx: int | None = None
+    for idx, line in enumerate(lines, start=1):
+        stripped = line.rstrip("\r\n")
+        if stripped == PY_START_MARKER:
+            start_idx = idx
+        elif stripped == PY_END_MARKER:
+            end_idx = idx
+    if start_idx is None or end_idx is None or start_idx >= end_idx:
+        raise ValueError("Python source missing valid EVOLVE-BLOCK markers")
+    return "".join(lines[start_idx : end_idx - 1]), start_idx, end_idx
+
+
+def _extract_md_evolve_body(text: str) -> str:
+    lines = text.splitlines(keepends=True)
+    start_idx: int | None = None
+    end_idx: int | None = None
+    for idx, line in enumerate(lines, start=1):
+        stripped = line.rstrip("\r\n")
+        if stripped == MD_START_MARKER:
+            start_idx = idx
+        elif stripped == MD_END_MARKER:
+            end_idx = idx
+    if start_idx is None or end_idx is None or start_idx >= end_idx:
+        raise ValueError("Markdown source missing valid EVOLVE-BLOCK markers")
+    return "".join(lines[start_idx : end_idx - 1])
+
+
+def _mutate_py_evolve_body(source: str, step: int) -> str:
+    _, start_line, end_line = _extract_py_evolve_body(source)
+    tree = ast.parse(source)
+    lines = source.splitlines(keepends=True)
+    delta = 0.07 * float(step)
+    for prefer_float in (True, False):
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Constant) or isinstance(node.value, bool):
+                continue
+            lineno = getattr(node, "lineno", None)
+            end_lineno = getattr(node, "end_lineno", None)
+            col = getattr(node, "col_offset", None)
+            end_col = getattr(node, "end_col_offset", None)
+            if lineno is None or end_lineno is None or col is None or end_col is None:
+                continue
+            if lineno != end_lineno or not (start_line < lineno < end_line):
+                continue
+
+            if prefer_float and isinstance(node.value, float) and 0.0 < node.value < 1.0:
+                val = node.value
+                shifted = val + delta
+                if shifted >= 0.95:
+                    shifted = max(0.05, val - delta)
+                new_val: float | int = round(shifted, 4)
+                if abs(new_val - val) < 1e-9:
+                    new_val = round(0.73 if val < 0.70 else 0.41, 4)
+            elif not prefer_float and isinstance(node.value, int) and node.value > 0:
+                new_val = node.value + step
+            else:
+                continue
+
+            line_bytes = lines[lineno - 1].encode("utf-8")
+            mutated = line_bytes[:col] + repr(new_val).encode("utf-8") + line_bytes[end_col:]
+            lines[lineno - 1] = mutated.decode("utf-8")
+            body, _, _ = _extract_py_evolve_body("".join(lines))
+            return body
+    raise ValueError("No mutable numeric literal found inside EVOLVE-BLOCK")
+
+
+def _mutate_md_evolve_body(text: str, step: int) -> str:
+    body = _extract_md_evolve_body(text).rstrip()
+    cue = f"- Verify exact count, color, negation, and spatial state (cycle {step})."
+    return f"{body}\n{cue}\n"
+
+
+class _MockPlannerAdapter:
+    """Mock-only planner exercising CloudPlanner egress checks with deterministic mutations."""
+
+    def __init__(self, cloud_planner: CloudPlanner) -> None:
+        self._cloud_planner = cloud_planner
+        self._step = 0
+
+    def propose_edit(
+        self,
+        *,
+        track_id: TrackId,
+        benchmark_id: str,
+        axis_id: str,
+        parent_commit: str,
+        allowed_files: Sequence[str],
+        file_contents: Mapping[str, str],
+        slice_summary: FailureSliceSummary,
+        retrieved_triplets: Sequence[EvolutionDiffTriplet],
+        harness_files: Mapping[str, str],
+    ) -> EvolutionHypothesis:
+        self._step += 1
+        base_hyp = self._cloud_planner.propose_edit(
+            track_id=track_id,
+            benchmark_id=benchmark_id,
+            axis_id=axis_id,
+            parent_commit=parent_commit,
+            allowed_files=allowed_files,
+            file_contents=file_contents,
+            slice_summary=slice_summary,
+            retrieved_triplets=retrieved_triplets,
+            harness_files=harness_files,
+        )
+        target_file = base_hyp.edit.target_file
+        raw_source = file_contents[target_file]
+        if target_file.endswith(".md"):
+            mutated_body = _mutate_md_evolve_body(raw_source, self._step)
+        else:
+            mutated_body = _mutate_py_evolve_body(raw_source, self._step)
+        return base_hyp.model_copy(
+            update={
+                "edit": FileEditProposal(
+                    target_file=target_file,
+                    evolve_block_content=mutated_body,
+                    rationale=f"Mock cycle {self._step} mutation on {axis_id}",
+                )
+            }
+        )
+
+
+class ApiJobManager:
+    """Bounded executor managing async RSI jobs, cooperative cancel, and tree kill."""
+
+    def __init__(
+        self,
+        *,
+        repo_root: Path,
+        job_store: ApiJobStore,
+        max_workers: int = 2,
+    ) -> None:
+        self._repo_root = repo_root.resolve()
+        self._store = job_store
+        self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="rsi-api")
+        self._lock = threading.Lock()
+        self._cancel_events: dict[str, threading.Event] = {}
+        self._active_procs: dict[str, subprocess.Popen[str]] = {}
+        self._shutting_down = False
+
+    def _get_or_create_cancel_event(self, job_id: str) -> threading.Event:
+        with self._lock:
+            ev = self._cancel_events.get(job_id)
+            if ev is None:
+                ev = threading.Event()
+                self._cancel_events[job_id] = ev
+            return ev
+
+    def _cleanup_job_tracking(self, job_id: str) -> None:
+        with self._lock:
+            self._cancel_events.pop(job_id, None)
+            self._active_procs.pop(job_id, None)
+
+    def register_process(self, job_id: str, proc: subprocess.Popen[str]) -> None:
+        """Register an active child subprocess for process-tree termination on cancel."""
+        with self._lock:
+            ev = self._cancel_events.get(job_id)
+            if ev is not None and ev.is_set():
+                terminate_process_tree(proc)
+                return
+            self._active_procs[job_id] = proc
+
+    def unregister_process(self, job_id: str) -> None:
+        """Unregister a finished child subprocess."""
+        with self._lock:
+            self._active_procs.pop(job_id, None)
+
+    def cancel_job(self, job_id: str) -> JobRecord:
+        """Cooperatively cancel a queued or running job and kill any active process tree."""
+        record = self._store.request_cancel(job_id)
+        with self._lock:
+            ev = self._cancel_events.get(job_id)
+            if ev is not None:
+                ev.set()
+            proc = self._active_procs.get(job_id)
+        if proc is not None:
+            terminate_process_tree(proc)
+        return record
+
+    def _check_cancelled(self, job_id: str, cancel_event: threading.Event) -> None:
+        if cancel_event.is_set():
+            raise _JobCancelledError()
+        current = self._store.get_job(job_id)
+        if current is not None and (current.cancel_requested or current.status == "cancelled"):
+            cancel_event.set()
+            raise _JobCancelledError()
+
+    def apply_mock_delay(
+        self,
+        req: KnowledgeIngestRequest | TrackBaselineRequest | TrackRunRequest,
+        *,
+        cancel_event: threading.Event | None = None,
+    ) -> None:
+        """Sleep mock_delay_ms in cancellable slices ONLY when mock execution is active."""
+        is_mock = getattr(req, "mock", True)
+        if not is_mock or req.mock_delay_ms <= 0:
+            return
+        remaining = float(req.mock_delay_ms) / 1000.0
+        while remaining > 0.0:
+            if cancel_event is not None and cancel_event.is_set():
+                raise _JobCancelledError()
+            slice_sec = min(0.02, remaining)
+            if cancel_event is not None:
+                if cancel_event.wait(slice_sec):
+                    raise _JobCancelledError()
+            else:
+                threading.Event().wait(slice_sec)
+            remaining -= slice_sec
+
+    def build_isolated_script_env(
+        self,
+        run_tmp_dir: Path,
+        *,
+        strip_cloud_keys: bool,
+    ) -> dict[str, str]:
+        """Build M16-sanitized env stripping RSI_API_TOKEN (and cloud keys in mock/dry-run)."""
+        extra: dict[str, str] = {}
+        if not strip_cloud_keys:
+            for key in _LIVE_PASSTHROUGH_KEYS:
+                val = os.environ.get(key)
+                if val is not None:
+                    extra[key] = val
+        env = build_sanitized_env(self._repo_root, run_tmp_dir, extra_env=extra)
+        env.pop("RSI_API_TOKEN", None)
+        if strip_cloud_keys:
+            for key in _CLOUD_ENV_KEYS:
+                env.pop(key, None)
+        return env
+
+    def run_script_subprocess(
+        self,
+        *,
+        module: str,
+        argv: Sequence[str],
+        strip_cloud_keys: bool,
+        timeout_sec: float = 60.0,
+        job_id: str | None = None,
+    ) -> dict[str, object]:
+        """Execute an allowlisted L4 script via python -B -m with isolated env & tree kill."""
+        if module not in _ALLOWED_SCRIPT_MODULES:
+            raise ValueError(f"Disallowed script module {module!r}")
+
+        cmd = [sys.executable, "-B", "-m", module, *argv]
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            env = self.build_isolated_script_env(
+                Path(tmp_dir) / "script_tmp",
+                strip_cloud_keys=strip_cloud_keys,
+            )
+            proc = subprocess.Popen(
+                cmd,
+                cwd=self._repo_root,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                start_new_session=(os.name == "posix"),
+            )
+            if job_id is not None:
+                self.register_process(job_id, proc)
+            try:
+                stdout, stderr = proc.communicate(timeout=timeout_sec)
+            except subprocess.TimeoutExpired as exc:
+                terminate_process_tree(proc)
+                raise TimeoutError(f"Script {module} timed out after {timeout_sec}s") from exc
+            finally:
+                if job_id is not None:
+                    self.unregister_process(job_id)
+
+        if proc.returncode != 0:
+            clean_err = sanitize_text_for_api(stderr or stdout, repo_root=self._repo_root)
+            raise RuntimeError(f"Script {module} failed (rc={proc.returncode}): {clean_err}")
+        parsed = json.loads(stdout.strip().splitlines()[-1])
+        if not isinstance(parsed, dict):
+            raise ValueError(f"Script {module} returned non-object JSON")
+        return {str(k): v for k, v in parsed.items()}
+
+    def submit_knowledge_ingest(self, req: KnowledgeIngestRequest) -> JobRecord:
+        """Enqueue an async knowledge_ingest job."""
+        job = self._store.create_job(
+            kind="knowledge_ingest",
+            track_id=None,
+            benchmark_id=None,
+            lock_key=None,
+            request_payload=req.model_dump(mode="json"),
+        )
+        cancel_ev = self._get_or_create_cancel_event(job.job_id)
+        self._executor.submit(self._run_knowledge_ingest, job.job_id, req, cancel_ev)
+        return job
+
+    def submit_track_baseline(self, track_id: TrackId, req: TrackBaselineRequest) -> JobRecord:
+        """Enqueue an async track_baseline job guarded by single-writer lock_key."""
+        lock_key = f"track:{track_id.value}:{req.benchmark_id}"
+        job = self._store.create_job(
+            kind="track_baseline",
+            track_id=track_id,
+            benchmark_id=req.benchmark_id,
+            lock_key=lock_key,
+            request_payload=req.model_dump(mode="json"),
+        )
+        cancel_ev = self._get_or_create_cancel_event(job.job_id)
+        self._executor.submit(self._run_track_baseline, job.job_id, track_id, req, cancel_ev)
+        return job
+
+    def submit_track_run(self, track_id: TrackId, req: TrackRunRequest) -> JobRecord:
+        """Enqueue an async track_run job guarded by single-writer lock_key."""
+        lock_key = f"track:{track_id.value}:{req.benchmark_id}"
+        job = self._store.create_job(
+            kind="track_run",
+            track_id=track_id,
+            benchmark_id=req.benchmark_id,
+            lock_key=lock_key,
+            request_payload=req.model_dump(mode="json"),
+        )
+        cancel_ev = self._get_or_create_cancel_event(job.job_id)
+        self._executor.submit(self._run_track_evolution, job.job_id, track_id, req, cancel_ev)
+        return job
+
+    def _run_knowledge_ingest(
+        self,
+        job_id: str,
+        req: KnowledgeIngestRequest,
+        cancel_ev: threading.Event,
+    ) -> None:
+        try:
+            running = self._store.mark_running(job_id, "Starting knowledge ingestion")
+            if running.status == "cancelled":
+                return
+            self._check_cancelled(job_id, cancel_ev)
+            self.apply_mock_delay(req, cancel_event=cancel_ev)
+
+            cfg_path = self._repo_root / "configs" / "system.yaml"
+            system_cfg = load_system_config(cfg_path) if cfg_path.is_file() else None
+            effective_cutoff = (
+                req.cutoff_date
+                if req.cutoff_date is not None
+                else (system_cfg.knowledge_cutoff_date if system_cfg is not None else "2026-01-01")
+            )
+            ws_root = (
+                _resolve_repo_subpath(self._repo_root, system_cfg.workspace_root)
+                if system_cfg is not None
+                else self._repo_root / "workspace"
+            )
+            target_db = ws_root / "knowledge.sqlite"
+            knowledge_root = self._repo_root / "knowledge"
+
+            seed_paths: list[Path] = [
+                resolve_safe_subpath(knowledge_root, raw_p, must_exist=True)
+                for raw_p in req.seed_files
+            ]
+            if req.seed_dir is not None:
+                safe_dir = resolve_safe_subpath(knowledge_root, req.seed_dir, must_exist=True)
+                if not safe_dir.is_dir():
+                    raise ValueError("seed_dir must be a directory")
+                seed_paths.extend(sorted(safe_dir.glob("*.json")))
+            elif not seed_paths:
+                default_dir = resolve_safe_subpath(
+                    knowledge_root, "seed_lineages", must_exist=True
+                )
+                seed_paths.extend(sorted(default_dir.glob("*.json")))
+
+            if not seed_paths:
+                raise ValueError("No seed lineage JSON files found")
+
+            self._store.append_progress(job_id, 0.35, "Parsing seed lineages")
+            self._check_cancelled(job_id, cancel_ev)
+
+            parser = GenealogyParser()
+            all_nodes: list[PaperGenealogyNode] = []
+            all_triplets: list[EvolutionDiffTriplet] = []
+            for path in seed_paths:
+                nodes, triplets = parser.parse_file(path)
+                all_nodes.extend(nodes)
+                all_triplets.extend(triplets)
+
+            self._store.append_progress(job_id, 0.70, "Sanitizing and FTS5-indexing lineages")
+            self._check_cancelled(job_id, cancel_ev)
+
+            sanitizer = DiffSanitizer()
+            batch = sanitizer.ingest_batch(
+                all_nodes,
+                all_triplets,
+                effective_cutoff,
+                drop_post_cutoff=req.drop_post_cutoff,
+            )
+            retriever = KnowledgeRetriever(target_db)
+            retriever.index_batch(batch)
+
+            result = KnowledgeIngestResult(
+                ingested_nodes=len(batch.nodes),
+                ingested_triplets=len(batch.triplets),
+                quarantined_post_cutoff_count=batch.quarantined_post_cutoff_count,
+                cutoff_date=effective_cutoff,
+            )
+            self._store.complete_job(
+                job_id,
+                result.model_dump(mode="json"),
+                "Knowledge ingestion completed",
+            )
+        except _JobCancelledError:
+            self._store.mark_cancelled(job_id, "Knowledge ingestion cancelled")
+        except (RsiBaseError, OSError, ValueError) as exc:
+            self._store.fail_job(
+                job_id,
+                ApiErrorDetail(
+                    code="INGEST_FAILED",
+                    message=sanitize_text_for_api(str(exc), repo_root=self._repo_root),
+                ),
+            )
+        except Exception as exc:
+            self._store.fail_job(
+                job_id,
+                ApiErrorDetail(
+                    code="INTERNAL_ERROR",
+                    message=sanitize_text_for_api(str(exc), repo_root=self._repo_root),
+                ),
+            )
+        finally:
+            self._cleanup_job_tracking(job_id)
+
+    def _run_track_baseline(
+        self,
+        job_id: str,
+        track_id: TrackId,
+        req: TrackBaselineRequest,
+        cancel_ev: threading.Event,
+    ) -> None:
+        try:
+            running = self._store.mark_running(job_id, "Starting baseline evaluation")
+            if running.status == "cancelled":
+                return
+            self._check_cancelled(job_id, cancel_ev)
+            self.apply_mock_delay(req, cancel_event=cancel_ev)
+
+            env_vars = resolve_runtime_env(env_file=self._repo_root / ".env")
+            raw_cfg = load_system_config(self._repo_root / "configs" / "system.yaml")
+            benches = load_extrapolation_bench_config(
+                self._repo_root / "configs" / "extrapolation_bench.yaml"
+            )
+            system_cfg = apply_runtime_overrides(
+                raw_cfg,
+                env_vars=env_vars,
+                run_budget_usd=(req.run_budget_usd if not req.mock else None),
+            )
+            bench = benches.benchmarks[req.benchmark_id]
+            track_spec = system_cfg.tracks[track_id]
+            schedule = load_track_schedule_config(
+                _resolve_repo_subpath(self._repo_root, track_spec.schedule_path)
+            )
+
+            self._store.append_progress(job_id, 0.25, "Verifying eval_readonly manifest")
+            self._check_cancelled(job_id, cancel_ev)
+
+            manifest_path = _resolve_repo_subpath(self._repo_root, system_cfg.eval_manifest_path)
+            manifest_sha = verify_eval_manifest(
+                self._repo_root,
+                manifest_path,
+                system_cfg.eval_manifest_anchor_sha256,
+            )
+
+            workspace_root = _resolve_repo_subpath(self._repo_root, system_cfg.workspace_root)
+            ledger_path = _resolve_repo_subpath(self._repo_root, system_cfg.ledger_db_path)
+            workspace_root.mkdir(parents=True, exist_ok=True)
+            resolved_cfg = system_cfg.model_copy(
+                update={
+                    "workspace_root": str(workspace_root),
+                    "ledger_db_path": str(ledger_path),
+                    "eval_manifest_path": str(manifest_path),
+                }
+            )
+
+            ledger = SqliteLedger(ledger_path)
+            ratchet = IslandRatchet(workspace_root, self._repo_root)
+            harness_registry = HarnessRegistry(workspace_root, self._repo_root)
+            track_benchmarks = [
+                spec.benchmark_id
+                for spec in benches.benchmarks.values()
+                if spec.track_id == track_id
+            ]
+            ratchet.init_or_open(track_id, track_benchmarks)
+            active_harness = harness_registry.init_or_open(track_id)
+            ledger.upsert_fsm_state(
+                ledger.get_fsm_state(track_id, default_harness_commit=active_harness)
+            )
+
+            self._store.append_progress(job_id, 0.55, "Running two-phase sandbox baseline")
+            self._check_cancelled(job_id, cancel_ev)
+
+            sandbox = SandboxRunner(resolved_cfg)
+            judge = JudgeAdapter(resolved_cfg, repo_root=self._repo_root)
+            baseline_run_dir = (
+                workspace_root / track_id.value / "runs" / f"baseline_{req.benchmark_id}"
+            )
+            telemetry, preds_path = sandbox.run_two_phase(
+                runner_module=track_spec.baseline_runner_module,
+                workspace_worktree=self._repo_root,
+                run_dir=baseline_run_dir,
+                inputs_path=_resolve_repo_subpath(self._repo_root, bench.inputs_path),
+                mock=req.mock,
+            )
+
+            self._store.append_progress(job_id, 0.85, "Evaluating predictions with pure judge")
+            self._check_cancelled(job_id, cancel_ev)
+
+            config_sha = EffectiveRunConfig(
+                system=resolved_cfg,
+                active_track=track_id,
+                track_schedule=schedule,
+                extrapolation_bench=benches,
+            ).compute_config_sha256()
+            repro = ReproQuadruple(
+                code_commit_hash=ratchet.get_frontier_commit(track_id, req.benchmark_id),
+                harness_commit_hash=active_harness,
+                eval_manifest_sha256=manifest_sha,
+                config_sha256=config_sha,
+            )
+            report = judge.evaluate(
+                benchmark=bench,
+                predictions_path=preds_path,
+                telemetry=telemetry,
+                repro=repro,
+                island_id="baseline",
+                judge_module=track_spec.judge_module,
+            )
+            baseline_name = track_spec.baseline_runner_module.rsplit(".", 1)[-1]
+            baseline_id = ledger.record_baseline(
+                track_id=track_id,
+                benchmark_id=req.benchmark_id,
+                baseline_name=baseline_name,
+                report=report,
+            )
+            result = TrackBaselineResult(
+                baseline_id=baseline_id,
+                track_id=track_id,
+                benchmark_id=req.benchmark_id,
+                baseline_name=baseline_name,
+                report=report,
+            )
+            self._store.complete_job(
+                job_id,
+                result.model_dump(mode="json"),
+                "Baseline evaluation completed",
+            )
+        except _JobCancelledError:
+            self._store.mark_cancelled(job_id, "Baseline evaluation cancelled")
+        except (RsiBaseError, OSError, ValueError) as exc:
+            self._store.fail_job(
+                job_id,
+                ApiErrorDetail(
+                    code="BASELINE_FAILED",
+                    message=sanitize_text_for_api(str(exc), repo_root=self._repo_root),
+                ),
+            )
+        except Exception as exc:
+            self._store.fail_job(
+                job_id,
+                ApiErrorDetail(
+                    code="INTERNAL_ERROR",
+                    message=sanitize_text_for_api(str(exc), repo_root=self._repo_root),
+                ),
+            )
+        finally:
+            self._cleanup_job_tracking(job_id)
+
+    def _run_track_evolution(
+        self,
+        job_id: str,
+        track_id: TrackId,
+        req: TrackRunRequest,
+        cancel_ev: threading.Event,
+    ) -> None:
+        try:
+            running = self._store.mark_running(job_id, "Starting RSI evolution run")
+            if running.status == "cancelled":
+                return
+            self._check_cancelled(job_id, cancel_ev)
+
+            env_vars = resolve_runtime_env(
+                env_file=self._repo_root / ".env",
+                cli_overrides={
+                    "RSI_PROVIDER": "mock" if req.mock else req.provider,
+                    "RSI_LOCAL_CLI_AGENT": req.cli_agent,
+                },
+            )
+            raw_cfg = load_system_config(self._repo_root / "configs" / "system.yaml")
+            benches = load_extrapolation_bench_config(
+                self._repo_root / "configs" / "extrapolation_bench.yaml"
+            )
+            pricing_cfg = load_pricing_config(self._repo_root / "configs" / "pricing.yaml")
+            system_cfg = apply_runtime_overrides(
+                raw_cfg,
+                env_vars=env_vars,
+                run_budget_usd=(req.run_budget_usd if not req.mock else None),
+            )
+            track_spec = system_cfg.tracks[track_id]
+            schedule = load_track_schedule_config(
+                _resolve_repo_subpath(self._repo_root, track_spec.schedule_path)
+            )
+
+            manifest_path = _resolve_repo_subpath(self._repo_root, system_cfg.eval_manifest_path)
+            verify_eval_manifest(
+                self._repo_root,
+                manifest_path,
+                system_cfg.eval_manifest_anchor_sha256,
+            )
+
+            workspace_root = _resolve_repo_subpath(self._repo_root, system_cfg.workspace_root)
+            ledger_path = _resolve_repo_subpath(self._repo_root, system_cfg.ledger_db_path)
+            workspace_root.mkdir(parents=True, exist_ok=True)
+            resolved_cfg = system_cfg.model_copy(
+                update={
+                    "workspace_root": str(workspace_root),
+                    "ledger_db_path": str(ledger_path),
+                    "eval_manifest_path": str(manifest_path),
+                }
+            )
+
+            ledger = SqliteLedger(ledger_path)
+            ratchet = IslandRatchet(workspace_root, self._repo_root)
+            harness_registry = HarnessRegistry(workspace_root, self._repo_root)
+            track_benchmarks = [
+                spec.benchmark_id
+                for spec in benches.benchmarks.values()
+                if spec.track_id == track_id
+            ]
+            ratchet.init_or_open(track_id, track_benchmarks)
+            active_harness = harness_registry.init_or_open(track_id)
+            ledger.upsert_fsm_state(
+                ledger.get_fsm_state(track_id, default_harness_commit=active_harness)
+            )
+
+            kdb_path = workspace_root / "knowledge.sqlite"
+            retriever = KnowledgeRetriever(kdb_path) if kdb_path.is_file() else None
+            eff_provider = (
+                "mock"
+                if req.mock
+                else (req.provider or env_vars.get("RSI_PROVIDER") or "openai").strip().lower()
+            )
+            eff_agent = (
+                (req.cli_agent or env_vars.get("RSI_LOCAL_CLI_AGENT") or "agy")
+                if eff_provider == "local_cli"
+                else None
+            )
+            router = ApiRouter(
+                resolved_cfg,
+                pricing_cfg,
+                ledger,
+                env_vars=env_vars,
+                cli_agent=eff_agent,
+            )
+            if req.model is not None:
+                active_model = req.model
+            elif eff_provider == "mock":
+                active_model = "mock-coding"
+            elif eff_provider == "local_cli":
+                cand_model = f"local-cli/{eff_agent}"
+                active_model = (
+                    cand_model if cand_model in pricing_cfg.models else "local-cli/custom"
+                )
+            elif eff_provider == "anthropic":
+                active_model = "claude-3-5-haiku-20241022"
+            else:
+                active_model = "gpt-4o-mini"
+
+            cloud_planner = CloudPlanner(router, model=active_model)
+            planner = _MockPlannerAdapter(cloud_planner) if req.mock else cloud_planner
+
+            scheduler = OrchestratorScheduler(
+                config=resolved_cfg,
+                schedule=schedule,
+                benchmarks=benches,
+                repo_root=self._repo_root,
+                ledger=ledger,
+                ratchet=ratchet,
+                patch_engine=PatchEngine(),
+                sandbox_runner=SandboxRunner(resolved_cfg),
+                judge_adapter=JudgeAdapter(resolved_cfg, repo_root=self._repo_root),
+                planner=planner,
+                harness_registry=harness_registry,
+                retriever=retriever,
+                mock=req.mock,
+            )
+            scheduler.reconcile_on_startup(track_id, req.benchmark_id)
+
+            round_summaries: list[TrackRunRoundSummary] = []
+            for idx in range(1, req.rounds + 1):
+                self._check_cancelled(job_id, cancel_ev)
+                self.apply_mock_delay(req, cancel_event=cancel_ev)
+                rep = scheduler.run_cycle(track_id, req.benchmark_id, island_id=req.island_id)
+                assert rep.experiment_id is not None
+                summary = TrackRunRoundSummary(
+                    round=idx,
+                    experiment_id=rep.experiment_id,
+                    valid=rep.valid,
+                    primary_score=rep.primary_score,
+                    effective_fps=rep.effective_fps,
+                    peak_vram_mb=rep.peak_vram_mb,
+                    code_commit_hash=rep.repro.code_commit_hash,
+                )
+                round_summaries.append(summary)
+                self._store.append_progress(
+                    job_id,
+                    float(idx) / float(req.rounds),
+                    f"Completed round {idx}/{req.rounds}",
+                    payload={"round": idx, "experiment_id": rep.experiment_id},
+                )
+
+            result = TrackRunResult(
+                track_id=track_id,
+                benchmark_id=req.benchmark_id,
+                island_id=req.island_id,
+                rounds=tuple(round_summaries),
+            )
+            self._store.complete_job(
+                job_id,
+                result.model_dump(mode="json"),
+                f"Completed {req.rounds} RSI evolution round(s)",
+            )
+        except _JobCancelledError:
+            self._store.mark_cancelled(job_id, "RSI evolution run cancelled")
+        except (RsiBaseError, OSError, ValueError) as exc:
+            self._store.fail_job(
+                job_id,
+                ApiErrorDetail(
+                    code="TRACK_RUN_FAILED",
+                    message=sanitize_text_for_api(str(exc), repo_root=self._repo_root),
+                ),
+            )
+        except Exception as exc:
+            self._store.fail_job(
+                job_id,
+                ApiErrorDetail(
+                    code="INTERNAL_ERROR",
+                    message=sanitize_text_for_api(str(exc), repo_root=self._repo_root),
+                ),
+            )
+        finally:
+            self._cleanup_job_tracking(job_id)
+
+    def shutdown(self) -> None:
+        """Signal cooperative cancel on all active jobs and terminate active subprocess trees."""
+        with self._lock:
+            self._shutting_down = True
+            events = list(self._cancel_events.values())
+            procs = list(self._active_procs.values())
+        for ev in events:
+            ev.set()
+        for proc in procs:
+            terminate_process_tree(proc)
+        self._executor.shutdown(wait=True, cancel_futures=True)
+
+
+__all__ = ["ApiJobManager"]

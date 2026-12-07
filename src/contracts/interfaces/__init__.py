@@ -26,6 +26,7 @@ from src.contracts.interfaces.s6_runtime import (
     HardwareMonitorProtocol,
     JudgeAdapterProtocol,
     LedgerProtocol,
+    LedgerQueryProtocol,
     SandboxRunnerProtocol,
 )
 
@@ -40,6 +41,7 @@ __all__ = [
     "JudgeAdapterProtocol",
     "KnowledgeRetrieverProtocol",
     "LedgerProtocol",
+    "LedgerQueryProtocol",
     "MetaEvolverProtocol",
     "PatchEngineProtocol",
     "PlannerProtocol",

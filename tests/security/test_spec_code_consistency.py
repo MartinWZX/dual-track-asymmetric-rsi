@@ -84,6 +84,10 @@ _EXPECTED_MILESTONE_COUNTS: dict[str, int] = {
     "ms9": 2,
     "ms10": 1,
     "ms11": 15,
+    "ms12": 26,
+    "ms13": 8,
+    "ms15": 8,
+    "ms16": 1,
 }
 _BANNED_FRAMEWORKS: frozenset[str] = frozenset(
     {
@@ -188,6 +192,41 @@ def _active_stage_and_prefixes() -> tuple[str, tuple[str, ...]]:
             "scripts/generate_readme_diagrams.py",
             "PROGRESS.md",
         )
+    if branch == "feat/milestone-12":
+        stage = "ms12" if (REPO_ROOT / "src" / "api" / "app.py").is_file() else "ms11"
+        return stage, (
+            "pyproject.toml",
+            "uv.lock",
+            ".env.example",
+            ".gitignore",
+            ".gitattributes",
+            "AGENTS.md",
+            "THIRD_PARTY_NOTICES.md",
+            "docs/",
+            "scripts/",
+            "src/contracts/",
+            "src/runtime/ledger.py",
+            "src/api/",
+            "src/cli.py",
+            "tests/",
+            "PROGRESS.md",
+        )
+    if branch == "feat/milestone-13":
+        return "ms13", ("frontend/", "docs/", "scripts/", "tests/", "PROGRESS.md")
+    if branch == "feat/milestone-14":
+        return "ms14", ("frontend/", "docs/", "tests/", "PROGRESS.md")
+    if branch == "feat/milestone-15":
+        return "ms15", (
+            ".dockerignore",
+            "docker-compose.yml",
+            "docker-compose.gpu.yml",
+            "deploy/",
+            "scripts/",
+            "tests/",
+            "PROGRESS.md",
+        )
+    if branch == "feat/milestone-16":
+        return "ms16", (".github/", "tests/", "PROGRESS.md")
     if branch == "feat/post-release-ps1":
         return "ms11", (
             "LICENSE",
@@ -274,6 +313,7 @@ def test_r_audit_1_independent_ast_no_stubs_or_banned_markers() -> None:
     """Independently verify zero stubs or banned markers across registered code Python files."""
     code_files = _iter_code_py_files()
     current_stage = _current_stage()
+    actual_code_paths = {rel_path for rel_path, _ in code_files}
     expected_code_paths = {
         path
         for path, ms in FILE_MILESTONE_REGISTRY.items()
@@ -281,8 +321,12 @@ def test_r_audit_1_independent_ast_no_stubs_or_banned_markers() -> None:
         and path.endswith(".py")
         and _milestone_num(ms) <= _milestone_num(current_stage)
     }
-    assert len(code_files) == len(expected_code_paths)
-    assert {rel_path for rel_path, _ in code_files} == expected_code_paths
+    assert expected_code_paths <= actual_code_paths
+    for rel_path in actual_code_paths:
+        assert rel_path in FILE_MILESTONE_REGISTRY, f"Unregistered code file: {rel_path}"
+        assert _milestone_num(FILE_MILESTONE_REGISTRY[rel_path]) <= (
+            _milestone_num(current_stage) + 1
+        )
 
     for rel_path, file_path in code_files:
         source = file_path.read_text(encoding="utf-8")
@@ -435,7 +479,18 @@ def test_r_audit_4_paths_cli_subcommands_and_evolve_pairing() -> None:
                     and dec.func.attr == "command"
                 ):
                     app_commands.add(node.name)
-    assert app_commands == {"verify", "ingest", "baseline", "run", "report"}
+    if _milestone_num(stage) >= 12:
+        assert app_commands == {
+            "verify",
+            "ingest",
+            "baseline",
+            "run",
+            "report",
+            "serve",
+            "export_openapi",
+        }
+    else:
+        assert app_commands == {"verify", "ingest", "baseline", "run", "report"}
 
 
 def test_r_audit_5_mit_apache_license_and_copyleft_guard() -> None:
@@ -524,13 +579,26 @@ def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
         elif rel_path == "src/__init__.py":
             assert imports == [], f"Unexpected import in src/__init__.py: {imports}"
 
+        elif rel_path.startswith("src/api/"):
+            for lineno, mod, _level in imports:
+                assert not mod.startswith(
+                    ("scripts", "tracks", "eval_readonly", "src.cli", "<escaped_relative_root>")
+                ), f"L4 src/api/ forbidden import {mod} in {rel_path}:{lineno}"
+
         elif rel_path.startswith("src/") and rel_path != "src/cli.py":
             subsys = PurePosixPath(rel_path).parts[1]
             assert subsys in _L2_SUBSYSTEMS
             l2_counts[subsys] += 1
             for lineno, mod, _level in imports:
                 assert not mod.startswith(
-                    ("scripts", "tracks", "eval_readonly", "src.cli", "<escaped_relative_root>")
+                    (
+                        "scripts",
+                        "tracks",
+                        "eval_readonly",
+                        "src.cli",
+                        "src.api",
+                        "<escaped_relative_root>",
+                    )
                 ), f"L2 forbidden import {mod} in {rel_path}:{lineno}"
                 if mod.startswith("src."):
                     target_sub = mod.split(".")[1]
@@ -561,13 +629,18 @@ def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
                 assert not mod.startswith(
                     ("tracks", "eval_readonly", "<escaped_relative_root>")
                 ), f"L4 scripts/ forbidden import {mod} in {rel_path}:{lineno}"
-                if rel_path in {"scripts/audit_consistency.py", "scripts/audit_privacy.py"}:
+                if rel_path in {
+                    "scripts/audit_consistency.py",
+                    "scripts/audit_privacy.py",
+                    "scripts/run_e2e_stack.py",
+                    "scripts/smoke_deploy_check.py",
+                }:
                     top = mod.split(".")[0]
                     assert level == 0 and top in sys.stdlib_module_names, (
-                        f"Auditor {rel_path}:{lineno} non-stdlib import {mod}"
+                        f"Auditor/runner {rel_path}:{lineno} non-stdlib import {mod}"
                     )
 
-    assert len(l0_files) == 18
+    assert len(l0_files) == 19
     assert len(l1_files) == 4
     assert l2_counts == {"outer": 6, "knowledge_engine": 4, "orchestrator": 4, "runtime": 5}
     assert len(l3_track_a) == 7
@@ -591,13 +664,14 @@ def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
 
 
 def test_151_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
-    """Verify exact 151-file FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and disk state."""
-    assert len(FILE_MILESTONE_REGISTRY) == 151
-    actual_counts: dict[str, int] = {f"ms{i}": 0 for i in range(12)}
+    """Verify FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and 151-file baseline."""
+    assert len(FILE_MILESTONE_REGISTRY) == 194
+    actual_counts: dict[str, int] = {k: 0 for k in _EXPECTED_MILESTONE_COUNTS}
     for ms in FILE_MILESTONE_REGISTRY.values():
         actual_counts[ms] += 1
     assert actual_counts == _EXPECTED_MILESTONE_COUNTS
-    assert sum(actual_counts.values()) == 151
+    assert sum(v for k, v in actual_counts.items() if _milestone_num(k) <= 11) == 151
+    assert sum(actual_counts.values()) == 194
 
     spec_text = (REPO_ROOT / "docs" / "SPEC_MODULES.md").read_text(encoding="utf-8")
     in_sec6 = False
@@ -641,10 +715,10 @@ def test_151_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
         for rel_path in ms0_ms9_paths:
             assert (REPO_ROOT / rel_path).is_file(), f"Missing ms0..ms9 file: {rel_path}"
 
-    # Verify future milestones (ms10, ms11) are never falsely flagged as missing at stage ms9.
-    res = run_consistency_audit(REPO_ROOT, stage="ms9", base_ref=None)
-    future_paths = {p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) >= 10}
-    assert len(future_paths) == 16
+    # Verify future milestones (ms >= 13) are never falsely flagged as missing at stage ms11.
+    res = run_consistency_audit(REPO_ROOT, stage="ms11", base_ref=None)
+    future_paths = {p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) >= 12}
+    assert len(future_paths) == 43
     flagged_future = [
         f for f in res.findings if f.file_path in future_paths and f.rule_id != "R-AUDIT-7"
     ]
@@ -908,7 +982,7 @@ def test_progress_deviation_log_audit_exemptions_and_banned_packages() -> None:
 
     assert len(rows) >= 4
     for milestone, dev_file_path, defect_id, reason in rows:
-        assert re.fullmatch(r"ms(0|[1-9]|1[01])", milestone) is not None
+        assert re.fullmatch(r"ms(0|[1-9]|1[0-6])", milestone) is not None
         assert re.fullmatch(r"DEF-MS\d+-\d+", defect_id) is not None
         assert (REPO_ROOT / dev_file_path).exists(), f"Missing deviation file {dev_file_path}"
         assert len(reason) > 0

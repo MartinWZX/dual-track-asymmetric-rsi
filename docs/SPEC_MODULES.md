@@ -1,25 +1,25 @@
 # Technical Specification & Module Contracts (`docs/SPEC_MODULES.md`)
 
-> Single Source of Truth (SSOT) for all 18 modules (`M1`–`M18`), all `R-*` rules, frozen signatures, centralized exceptions, mathematical formulas, and the 151-file repository registry.
-> Status: Captured losslessly in `MS0`; signature alignment frozen in `MS1`; read-only from `MS2` onward unless amended jointly by `A0` + `A4` with matching test updates.
+> Single Source of Truth (SSOT) for all 27 modules (`M1`–`M27`), all `R-*` rules, frozen signatures, centralized exceptions, mathematical formulas, and the milestone repository registry.
+> Status: `M1`–`M18` captured in `MS0`–`MS11`; extended with `M19`–`M27` (`MS12`–`MS16`) control plane, web console, deployment, and CI specifications.
 
 ---
 
 ## 1. Global Namespace & Five-Layer Architecture
 
-- **`MS0`–`MS11`**: Construction Milestones exclusively.
-- **`M1`–`M18`**: The 18 Core Functional Modules exclusively.
+- **`MS0`–`MS16`**: Construction Milestones exclusively (`MS0`–`MS11` core RSI + readiness; `MS12`–`MS16` FastAPI control plane, React web console, E2E/security verification, container deployment & CI).
+- **`M1`–`M27`**: Functional Modules exclusively (`M1`–`M18` Core RSI; `M19`–`M22` FastAPI Control Plane; `M23`–`M25` Web Console; `M26` Multi-Service Deployment; `M27` Extended CI Workflows).
 - **`R-*`**: SSOT Technical, Architectural, and Security Rules exclusively.
 
 ### Five-Layer Unidirectional Dependency Matrix (`R-AUDIT-6`)
 
 | Layer | Directory Scope | Allowed Imports | Runtime Permission |
 | :--- | :--- | :--- | :--- |
-| **L0** | `src/contracts/` | Python stdlib + `pydantic`/`pyyaml` only. Zero upward imports of `src.{outer,knowledge_engine,orchestrator,runtime,cli}`, `scripts.`, `tracks.`, `eval_readonly.`. | `[ABS-RO]` |
+| **L0** | `src/contracts/` | Python stdlib + `pydantic`/`pyyaml` only. Zero upward imports of `src.{outer,knowledge_engine,orchestrator,runtime,cli,api}`, `scripts.`, `tracks.`, `eval_readonly.`. | `[ABS-RO]` |
 | **L1** | `eval_readonly/judges/`, `eval_readonly/datasets/` | `eval_readonly/judges/` is **100% pure stdlib** (top-level names in `sys.stdlib_module_names` or prefix `eval_readonly.judges`; relative imports `level == 1` only). Zero 3rd-party libs, zero `src.`, `tracks.`, `scripts.`, `eval_readonly.baselines`. | `[ABS-RO]` |
-| **L2** | `src/outer/` (S1), `src/knowledge_engine/` (S2), `src/orchestrator/` (S3), `src/runtime/` (S6) | Downward `src/contracts/` only. **Zero cross-imports among the four L2 subsystems**. Zero `scripts.`, `tracks.`, `eval_readonly.` imports. Coordination strictly via L0 `Protocol` injection. | `[ABS-RO]` |
+| **L2** | `src/outer/` (S1), `src/knowledge_engine/` (S2), `src/orchestrator/` (S3), `src/runtime/` (S6) | Downward `src/contracts/` only. **Zero cross-imports among the four L2 subsystems**. Zero `src.api`, `src.cli`, `scripts.`, `tracks.`, `eval_readonly.` imports. Coordination strictly via L0 `Protocol` injection. | `[ABS-RO]` |
 | **L3** | `tracks/track_a_llm/` (S4), `tracks/track_b_vision/` (S5), `eval_readonly/baselines/` | Zero `src.`, `scripts.`, `eval_readonly.judges` imports. Implements Two-Phase Runner CLI contract. Evolvable files obey `Scaffold-Owns-IO`. | `runner.py`/baselines `[ABS-RO]`; axis files `[EVOLVE]` |
-| **L4** | `src/cli.py`, `scripts/`, `configs/`, `harnesses/`, `knowledge/` | `src/cli.py` wires L2 via `src.{contracts,outer,knowledge_engine,orchestrator,runtime}` only (no `scripts.`, `tracks.`, `eval_readonly.`). `scripts/` must not import `tracks.` or `eval_readonly.`; `scripts/verify_readonly_hash.py` imports L2 `sandbox_runner.py`; `scripts/export_pareto_dashboard.py` imports L2 `ledger.py`. `scripts/audit_consistency.py` & `scripts/audit_privacy.py` are **100% pure stdlib**. | `cli.py`/`configs/` `[ABS-RO]`; `harnesses/` `[M3-RW]`; `knowledge/` `[OFF-RO]` |
+| **L4** | `src/cli.py`, `src/api/`, `scripts/`, `configs/`, `harnesses/`, `knowledge/`, `deploy/`, `frontend/` | `src/cli.py` and `src/api/` wire L2 via `src.{contracts,outer,knowledge_engine,orchestrator,runtime}` only (`src/api/` also forbids `src.cli`; both forbid `scripts.`, `tracks.`, `eval_readonly.`). `scripts/` must not import `tracks.` or `eval_readonly.`; `scripts/verify_readonly_hash.py` imports L2 `sandbox_runner.py`; `scripts/export_pareto_dashboard.py` imports L2 `ledger.py`. `scripts/audit_consistency.py`, `scripts/audit_privacy.py`, `scripts/run_e2e_stack.py`, & `scripts/smoke_deploy_check.py` are **100% pure stdlib**. | `cli.py`/`api/`/`configs/`/`deploy/` `[ABS-RO]`; `harnesses/` `[M3-RW]`; `knowledge/` `[OFF-RO]` |
 
 ---
 
@@ -45,6 +45,20 @@
 | `M16` | S6 | `src/runtime/hardware_monitor.py`, `src/runtime/sandbox_runner.py` | Manifest verification SSOT (LF deterministic), cross-platform process-tree kill, UTF-8 minimal env, 3-state `VramScope`, 2-phase isolated sandbox (`R-M16-SANDBOX`, `R-M16-CLI`) | `MS2` |
 | `M17` | S6 | `src/runtime/judge_adapter.py`, `eval_readonly/judges/pareto_scorer.py`, `eval_readonly/judges/track_a_judge.py`, `eval_readonly/judges/track_b_judge.py` | 100% pure stdlib 3-objective Pareto module judges & signed report adapter (`R-M17-PARETO`) | `MS2` |
 | `M18` | S6 | `src/runtime/ledger.py` | 5-table SQLite WAL, atomic `CostStore`, Pareto report formatter, repro quadruple & traversal-safe cleanup (`R-M18-LEDGER`) | `MS2` |
+
+### Control Plane, Frontend, Deployment & CI Modules (`M19`–`M27`)
+
+| Module | Layer | Exact File Scope | Core Responsibility | Milestone |
+| :--- | :--- | :--- | :--- | :--- |
+| `M19` | L4 API | `src/api/{config,security,middleware,dependencies,app,openapi_export}.py` | FastAPI app factory, Bearer token auth, body limit, security headers, redacting error handler, OpenAPI SSOT (`R-API-1`–`R-API-3`, `R-API-7`, `R-API-8`) | `MS12` |
+| `M20` | L4 API | `src/api/{job_store,job_manager,sse}.py`, `src/api/routers/jobs.py` | SQLite WAL job/event store, startup stale-job recovery, single-writer track/benchmark lock, resumable SSE streaming (`R-API-4`, `R-API-5`) | `MS12` |
+| `M21` | L4 API | `src/api/routers/{system,knowledge,tracks,ledger}.py` | Health, manifest verify, config/env summary, knowledge FTS5 search/stats, track list/detail, paginated ledger & Pareto frontier queries (`R-API-6`, `R-API-7`) | `MS12` |
+| `M22` | L4 API | `src/api/routers/meta.py`, `src/cli.py`, `scripts/export_openapi.py` | Knowledge ingest/baseline/run async dispatch, outer meta propose/evaluate/harness endpoints, CLI `serve` & `export-openapi` (`R-API-2`, `R-API-8`) | `MS12` |
+| `M23` | L4 Web | `frontend/scripts/sync_api_types.mjs`, `frontend/src/` | OpenAPI TypeScript schema sync, typed REST + SSE client, auth/request-id handling (`R-FE-1`–`R-FE-3`) | `MS13` |
+| `M24` | L4 Web | `frontend/src/` | System health, config/env posture, Pareto frontier dashboard, experiment/baseline/cost explorer, knowledge FTS5 explorer (`R-FE-4`, `R-FE-5`) | `MS13` |
+| `M25` | L4 Web | `frontend/src/` | Track execution & baseline launcher, live SSE job monitor, outer meta-evolution FSM & harness A/B control console (`R-FE-6`–`R-FE-8`) | `MS13`–`MS14` |
+| `M26` | L4 Ops | `deploy/{Dockerfile.api,Dockerfile.web,nginx.conf}`, `docker-compose.yml`, `docker-compose.gpu.yml`, `scripts/smoke_deploy_check.py` | Non-root CPU/GPU multi-service Docker & Nginx reverse proxy stack with loopback bind & pure-stdlib smoke probe (`R-DEPLOY-1`–`R-DEPLOY-6`) | `MS15` |
+| `M27` | L4 CI | `.github/workflows/ci.yml`, `tests/unit/test_ci_workflows.py` | Multi-job CI verifying backend gates, OpenAPI parity, frontend lint/typecheck/build/Vitest/Playwright, compose config & E2E (`R-CI-1`–`R-CI-6`) | `MS16` |
 
 ---
 
@@ -104,13 +118,16 @@
   - `is_better_frontier_candidate(cand_report: EvalReport, cand_experiment_id: int, inc_report: EvalReport, inc_experiment_id: int) -> bool`
 - **`src/contracts/schemas/meta_review.py`**:
   - `MetaDecisionKind`, `HarnessRevisionProposal`, `FsmStateRecord`, `MetaRevisionDecision`
+- **`src/contracts/schemas/api.py`** *(MS12)*:
+  - `ApiErrorDetail`, `ApiResponse[T]`, `PaginationParams`, `PaginatedResponse[T]`
+  - 6-domain REST/SSE request & response schemas (`system`, `knowledge`, `tracks`, `ledger`, `meta`, `jobs`) using `StrictContractModel` (`frozen=True`, `extra="forbid"`, `allow_inf_nan=False`, recursive nested float finiteness check)
 - **`src/contracts/interfaces/`** (`@runtime_checkable Protocol` classes):
   - `s1_outer.py`: `ProviderProtocol` *(PS2a)*, `ApiRouterProtocol`, `HarnessRegistryProtocol`, `PlannerProtocol`, `MetaEvolverProtocol`
   - `s2_knowledge.py`: `GenealogyParserProtocol`, `DiffSanitizerProtocol`, `KnowledgeRetrieverProtocol`
   - `s3_orchestrator.py`: `PatchEngineProtocol`, `IslandRatchetProtocol`, `SchedulerProtocol`
   - `s4_track_a.py`: `TrackARunnerProtocol`
   - `s5_track_b.py`: `TrackBRunnerProtocol`
-  - `s6_runtime.py`: `CostStoreProtocol`, `HardwareMonitorProtocol`, `SandboxRunnerProtocol`, `JudgeAdapterProtocol`, `LedgerProtocol`
+  - `s6_runtime.py`: `CostStoreProtocol`, `HardwareMonitorProtocol`, `SandboxRunnerProtocol`, `JudgeAdapterProtocol`, `LedgerProtocol`, `LedgerQueryProtocol` *(MS12 standalone pure read-only paginated query protocol)*
 
 ---
 
@@ -141,7 +158,9 @@ class AuditResult:
     error_count: int
     warning_count: int
 
-FILE_MILESTONE_REGISTRY: dict[str, str]  # Exact 151 tracked files -> "ms0".."ms11"
+FILE_MILESTONE_REGISTRY: dict[str, str]  # Registered files -> "ms0".."ms16"
+FRONTEND_PREFIX_MILESTONE_REGISTRY: dict[str, str]  # Frontend paths/prefixes -> "ms13".."ms14"
+CLI_SUBCOMMAND_MILESTONE_REGISTRY: dict[str, str]  # CLI subcommands -> "ms7" | "ms12"
 RUNTIME_AND_IGNORED_WHITELIST: frozenset[str]  # Runtime/untracked paths
 
 def run_consistency_audit(
@@ -159,7 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 
 **CLI Arguments (`scripts/audit_consistency.py`)**:
 - `--repo-root <Path>`: Repository root directory (default: `Path.cwd()`).
-- `--stage <str>`: Required milestone stage (`ms0`..`ms11`). `--stage ms11` automatically enables `--full`.
+- `--stage <str>`: Required milestone stage (`ms0`..`ms16`). `--stage >= ms11` automatically enables bilingual `README` checks; `--stage >= ms13` enables bilingual `docs/FRONTEND_INTEGRATION.md` checks.
 - `--base-ref <str>`: Git base ref for range diff check (default: `"main"`).
 - `--allowed-prefixes <str>`: Comma-separated allowed path prefixes for `R-AUDIT-7` (default: `""`).
 - `--deviation-log <Path>`: Path to `PROGRESS.md` containing `## Scope Deviation Log` (default: `None`).
@@ -171,17 +190,17 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 - `R-AUDIT-2` [Hard Blocker]: Reject unread function parameters and dummy consumptions (`_ = arg` standalone assign or bare expression `arg`). Exempt: `self`, `cls`, `_`-prefixed parameters, standard protocol callbacks (`__exit__`, signal handlers), and parameters annotated with `# audit: ignore[unused-arg] reason=<reason>` on the parameter/signature line.
 - `R-AUDIT-3` [Hard Blocker]: Reject test functions (`test_*`) in `tests/` lacking `assert` or `pytest.raises`, and reject tautological assertions (`assert True`, `assert 1 == 1`, `assert False` only when not testing failure? Specifically `assert True` and `assert 1 == 1` literal constant tautologies).
 - `R-AUDIT-4` [Hard Blocker + Advisory Warning]:
-  - Lexical path extraction from Markdown docs and `configs/*.yaml`: extract only paths starting with known repo top-level dirs (`src/`, `tracks/`, `eval_readonly/`, `scripts/`, `configs/`, `docs/`, `harnesses/`, `knowledge/`, `tests/`, `.agents/`, `.githooks/`, `.github/`), Markdown relative links `[text](path)` (excluding `http://`, `https://`, `mailto:`, `#`), or exact root filenames (`AGENTS.md`, `LICENSE`, `Dockerfile.sandbox`, `pyproject.toml`, `uv.lock`, `PROGRESS.md`, `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `HANDOFF.md`, `.gitignore`, `.gitattributes`, `.env.example`).
+  - Lexical path extraction from Markdown docs and `configs/*.yaml`: extract only paths starting with known repo top-level dirs (`src/`, `tracks/`, `eval_readonly/`, `scripts/`, `configs/`, `docs/`, `harnesses/`, `knowledge/`, `tests/`, `frontend/`, `deploy/`, `.agents/`, `.githooks/`, `.github/`), Markdown relative links `[text](path)` (excluding `http://`, `https://`, `mailto:`, `#`, and HTTP API routes starting with `/`), or exact root filenames (`AGENTS.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `Dockerfile.sandbox`, `.dockerignore`, `docker-compose.yml`, `docker-compose.gpu.yml`, `pyproject.toml`, `uv.lock`, `PROGRESS.md`, `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `HANDOFF.md`, `.gitignore`, `.gitattributes`, `.env.example`).
   - Strictly terminate tokens at whitespace, backticks, quotes, ASCII delimiters, and full-width Chinese punctuation (`、，。；：（）【】《》“”‘’`).
   - Strip leading `./`, trailing `:line` / `:start-end` / `#anchor`, and Docker volume mount suffixes `:/...` (e.g., `:/workspace/...:ro`).
-  - Recursively expand `{a,b}` brace shorthands into concrete subpaths and validate EVERY expanded subpath against `FILE_MILESTONE_REGISTRY` and derived directory prefix set (stripping trailing `/` during directory prefix comparison).
-  - Ignore external `owner/repo` identifiers (unless matching known repo top-level dirs) and Git refs (`refs/...`, `feat/...`). Allow derived directory prefixes, wildcard patterns (`*`), template paths containing `<...>`, and `RUNTIME_AND_IGNORED_WHITELIST` (`HANDOFF.md`, `.env`, `.agents/handoff/`, `workspace/`, `.worktrees/`, `ledger.sqlite`, `m16_telemetry.json`, `predictions.jsonl`, `artifact`).
+  - Recursively expand `{a,b}` brace shorthands into concrete subpaths and validate EVERY expanded subpath against `FILE_MILESTONE_REGISTRY`, `FRONTEND_PREFIX_MILESTONE_REGISTRY`, and derived directory prefix set (stripping trailing `/` during directory prefix comparison).
+  - Ignore external `owner/repo` identifiers (unless matching known repo top-level dirs), Git refs (`refs/...`, `feat/...`), and HTTP API routes starting with `/`. Allow derived directory prefixes, wildcard patterns (`*`), template paths containing `<...>`, and `RUNTIME_AND_IGNORED_WHITELIST`.
   - Registered paths with `milestone <= stage` MUST exist on disk; `milestone > stage` are permitted; unregistered/hallucinated paths fail as Hard Blocker.
-  - When `--stage >= ms7`: parse `src/cli.py` via AST for subcommands/options; split slash-combined doc shorthands like `rsi verify/ingest/baseline/run/report` by `/` into individual subcommands before verification.
+  - When `--stage >= ms7`: parse `src/cli.py` via AST for subcommands/options against `CLI_SUBCOMMAND_MILESTONE_REGISTRY` (`verify`, `ingest`, `baseline`, `run`, `report` -> `ms7`; `serve`, `export-openapi` -> `ms12`); split slash-combined doc shorthands like `rsi verify/ingest/baseline/run/report` by `/` into individual subcommands before verification.
   - Stage-aware `EVOLVE-BLOCK` pairing check: for mutable targets in `configs/schedule_*.yaml`, require existence & paired closure ONLY when target milestone `<= stage`; for any existing repo file containing either `# EVOLVE-BLOCK-START`/`# EVOLVE-BLOCK-END` (`.py`) or `<!-- EVOLVE-BLOCK-START -->`/`<!-- EVOLVE-BLOCK-END -->` (`.md`), always enforce paired closure.
-  - Bilingual gate (`--full` or `--stage ms11`): verify `README.md` & `README.en.md` exist, top cross-links valid, 3 SVGs referenced & exist, `M1`–`M18` all covered, zero uppercase `TODO`/`TBD`/`FIXME` in `README.md`/`README.en.md`. Emit `[WARN]` Advisory Warning (exit 0) if heading count or code-block count differs between ZH and EN READMEs.
-- `R-AUDIT-5` [Hard Blocker]: Scan `pyproject.toml` (including `gpu` group) and all AST `import` statements to require `MIT` or `Apache-2.0` project licensing and block `ultralytics` and any GPL/AGPL/LGPL/SSPL/BUSL dependency.
-- `R-AUDIT-6` [Hard Blocker]: Block `langchain`, `langchain-*`, `langgraph`, `crewai`, `autogen`, `llama-index`. Enforce five-layer unidirectional dependencies via AST, plus 100% pure-stdlib verification (`sys.stdlib_module_names`) for `eval_readonly/judges/`, `scripts/audit_consistency.py`, and `scripts/audit_privacy.py`.
+  - Bilingual gates: `README.md` & `README.en.md` (`--full` or `--stage >= ms11`) verify top cross-links, 3 SVGs referenced & exist, `M1`–`M18` all covered, zero uppercase `TODO`/`TBD`/`FIXME`; `docs/FRONTEND_INTEGRATION.md` & `docs/FRONTEND_INTEGRATION.en.md` (`--stage >= ms13`) verify top cross-links and zero banned markers. Emit `[WARN]` Advisory Warning (exit 0) if heading count or code-block count differs.
+- `R-AUDIT-5` [Hard Blocker]: Scan `pyproject.toml` (including `gpu` group), `frontend/package.json`, `frontend/package-lock.json`, and all AST `import` statements to require `MIT` or `Apache-2.0` project licensing, enforce direct dependency license allowlist `{"MIT", "Apache-2.0", "BSD-3-Clause", "BSD-2-Clause", "ISC"}`, forbid copyleft (`GPL`/`AGPL`/`LGPL`/`SSPL`/`BUSL`) and `ultralytics` across both Python and JS transitive trees, and allow build-time `MPL-2.0`, `0BSD`, `CC-BY-4.0`, and `Unlicense` in `frontend/package-lock.json` transitive nodes.
+- `R-AUDIT-6` [Hard Blocker]: Block `langchain`, `langchain-*`, `langgraph`, `crewai`, `autogen`, `llama-index`. Enforce five-layer unidirectional dependencies via AST (`src/api/` is L4 composition root alongside `src/cli.py`, forbidden from `L0`–`L3` and forbidden from importing `tracks.`, `eval_readonly.`, `scripts.`, `src.cli`), plus 100% pure-stdlib verification (`sys.stdlib_module_names`) for `eval_readonly/judges/`, `scripts/audit_consistency.py`, `scripts/audit_privacy.py`, `scripts/run_e2e_stack.py`, and `scripts/smoke_deploy_check.py`.
 - `R-AUDIT-7` [Hard Blocker]: Merge `git diff --name-only <base_ref>...HEAD`, staged diff, unstaged tracked diff, AND `git ls-files --others --exclude-standard` (untracked non-ignored files). Any changed/untracked path outside `--allowed-prefixes` fails unless logged in `PROGRESS.md` `## Scope Deviation Log` with `milestone == stage` and non-empty `defect_id`.
 
 ### 4.2 `scripts/audit_privacy.py` (`R-PRIV-1` through `R-PRIV-5`)
@@ -239,6 +258,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...
   - Windows drive pattern with negative lookbehind excluding URL schemes: `(?<![A-Za-z0-9_+.-])[A-Za-z]:(?:\\|/(?!/))` and UNC paths; macOS `/Users/<name>/`, `/Volumes/<name>/`; Linux/WSL `/home/<name>/`, `/root/<...>`, `/mnt/<drive>/` (exclude `<...>` placeholders; explicitly allow standard shebangs and container mount points `/workspace`, `/train_data`, `/slices`, `/inputs`, `/outputs`, `/artifact`).
   - Block RFC 1918 private IPv4 addresses; block loopback proxy URLs having explicit scheme + port (do not false-positive on bare loopback IPs in prose); block mainland China mobile numbers and 18-digit ID numbers (with non-alphanumeric boundaries, valid birth date, and ISO 7064 Mod 11-2 checksum); context-gated WeChat ID check (only `wxid_` followed by >= 4 `[A-Za-z0-9_-]` chars, OR same-line WeChat keyword + assignment/colon separator + 6–20 char letter-initial account value); block non-whitelisted emails (content & Git metadata share whitelist `*@users.noreply.github.com`, `*@*.invalid`, `*@example.com`).
   - `uv.lock` dedicated check: exempt wheel SHA256 hashes from high-entropy trigger; enforce every `url`/`registry` points only to `pypi.org` or `files.pythonhosted.org`; still enforce key prefixes, embedded URL credentials, and host absolute paths.
+  - `frontend/package-lock.json` structured `json.loads()` check: skip only each package's `integrity` SRI field, enforce every non-empty `resolved` URL starts with `https://registry.npmjs.org/`, require file size strictly `< 2MB` (`R-PRIV-4`), and scan all remaining keys/values for secrets, credentials, and host paths.
 - `R-PRIV-3` Git Metadata Whitelist: Repo-level `git config user.email` (`cwd=repo_root`) and all commit/tag/trailer emails must satisfy `is_allowed_email`.
 - `R-PRIV-4` High-Risk Extensions, Symlinks & File Size Caps: Block symlinks (`120000`), block banned extensions (`.sqlite`, `.sqlite3`, `.db`, `.pt`, `.pth`, `.ckpt`, `.onnx`, `.engine`, `.gguf`, `.safetensors`, `.bin`, `.pem`, `.key`, `.pdf`, `.png`, `.jpg`, `.jpeg`, `.mp4`; explicitly allow `docs/assets/*.svg` and `eval_readonly/datasets/*.jsonl`), block any tracked/staged file `> 2MB`, and block `eval_readonly/datasets/*.jsonl` `> 512KB`.
 - `R-PRIV-5` Regex Exemption & Hygiene: `# privacy-audit: regex-def` is permitted ONLY on regex definition lines (`re.compile(` or raw regex pattern declaration, never secret literals) inside `scripts/audit_privacy.py` and `src/contracts/redactor.py`. Zero exemption everywhere else.
@@ -339,7 +359,51 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 
 ---
 
-## 6. Exact 151-File Milestone Registry (`FILE_MILESTONE_REGISTRY`)
+### Control Plane, Frontend, E2E, Deployment & CI Specifications (`R-API-*`, `R-FE-*`, `R-E2E-*`, `R-DEPLOY-*`, `R-CI-*`)
+
+- **API Control Plane (`R-API-1`–`R-API-8`, full spec in `docs/API_SPEC.md`)**:
+  - `R-API-1`: Uniform immutable `ApiResponse[T]` envelope (`request_id`, `ok`, `data`, `error`, `timestamp_utc`; `allow_inf_nan=False`), `ApiErrorDetail`, deterministic HTTP status mapping (`400`/`401`/`403`/`404`/`409`/`413`/`422`/`429`/`500`), zero unredacted tracebacks/secrets.
+  - `R-API-2`: Constant-time `RSI_API_TOKEN` bearer auth on mutating/execution endpoints (and all `/api/v1/*` except `/api/v1/health` when configured), fail-closed live execution gate requiring `confirm_live=True` and `run_budget_usd > 0`, strict CORS origin allowlist, `RSI_API_ENABLE_DOCS=false` default.
+  - `R-API-3`: Request body cap (`RSI_API_MAX_BODY_BYTES`, default `1048576` -> `413`), security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Cache-Control: no-store`), `X-Request-ID` propagation.
+  - `R-API-4`: SQLite WAL `jobs` & `job_events` store, startup reconciliation marking stale `queued`/`running` jobs `failed`, single-writer per `(track_id, benchmark_id)` lock (`409`), cooperative cancellation, `mock_delay_ms` (`0..2000`).
+  - `R-API-5`: Resumable SSE (`GET /api/v1/jobs/{job_id}/events`) supporting `Last-Event-ID` replay, terminal close events, and periodic heartbeat.
+  - `R-API-6`: Standalone `LedgerQueryProtocol` & pure read-only paginated queries (`limit` `1..200`, `offset >= 0`) preserving M18 5-table DDL and `LedgerProtocol` unchanged.
+  - `R-API-7`: L4 composition boundary (`src/api/`), read-only manifest verification via `sandbox_runner.verify_eval_manifest`, path traversal guards, redaction via `src/contracts/redactor.py`.
+  - `R-API-8`: Deterministic OpenAPI 3.1 SSOT export (`src/api/openapi_export.py`, `scripts/export_openapi.py`, `rsi export-openapi` -> `docs/openapi.json`).
+- **Frontend Console (`R-FE-1`–`R-FE-8`)**:
+  - `R-FE-1`: React 19 + TypeScript strict mode (`noUnusedLocals`, `noUnusedParameters`) + Vite; zero runtime copyleft dependencies.
+  - `R-FE-2`: OpenAPI-driven TypeScript contract sync (`frontend/scripts/sync_api_types.mjs` consuming `docs/openapi.json`).
+  - `R-FE-3`: Uniform `ApiResponse<T>` unwrap, `X-Request-ID` surface, optional bearer token memory/session store (never baked into build bundle).
+  - `R-FE-4`: Telemetry, budget/cost ledger, and Pareto frontier charts with explicit valid/veto/frontier badges.
+  - `R-FE-5`: Knowledge genealogy FTS5 search & post-cutoff quarantine status view.
+  - `R-FE-6`: Track runner & baseline launcher with explicit live confirmation modal (`confirm_live` + `run_budget_usd`) when `mock=false`.
+  - `R-FE-7`: Resumable `EventSource` / fetch-stream SSE job monitor with `Last-Event-ID` reconnect & cooperative cancel.
+  - `R-FE-8`: Outer meta-evolution FSM viewer (`IDLE` / `PENDING_AB_EVAL` / `COOLDOWN`), harness revision proposal & OLS A/B adjudication controls.
+- **Full-Stack E2E (`R-E2E-1`–`R-E2E-4`)**:
+  - `R-E2E-1`: Pure-stdlib `scripts/run_e2e_stack.py` orchestrating ephemeral API + Vite/static frontend in isolated temp workspace with dynamic port allocation (zero hardcoded loopback URLs).
+  - `R-E2E-2`: Real mock-mode end-to-end flow (`verify` -> `ingest` -> `baseline` -> `run` -> `ledger` -> `meta` -> `SSE`).
+  - `R-E2E-3`: Security regression verification (`tests/security/test_api_security.py`) covering auth, CORS, body limit, traversal, live confirmation, and error redaction.
+  - `R-E2E-4`: Playwright browser E2E (`frontend/e2e/`) covering critical user journeys with zero console errors or uncaught page errors.
+- **Deployment (`R-DEPLOY-1`–`R-DEPLOY-6`)**:
+  - `R-DEPLOY-1`: Multi-stage non-root `deploy/Dockerfile.api` & `deploy/Dockerfile.web` (Nginx unprivileged/non-root), explicit `.dockerignore`.
+  - `R-DEPLOY-2`: `deploy/nginx.conf` reverse-proxying `/api/` and SSE (`proxy_buffering off`) with security headers and SPA fallback.
+  - `R-DEPLOY-3`: `docker-compose.yml` binding web strictly to `${RSI_WEB_BIND_IP:-127.0.0.1}:${RSI_WEB_PORT:-8080}` (zero `0.0.0.0` exposure by default).
+  - `R-DEPLOY-4`: `docker-compose.gpu.yml` overlay enabling NVIDIA GPU runtime & `live_gpu` profile cleanly.
+  - `R-DEPLOY-5`: Healthchecks on both `api` and `web` services; persistent named volume for `workspace/`.
+  - `R-DEPLOY-6`: Pure-stdlib `scripts/smoke_deploy_check.py` & `tests/unit/test_deploy_configs.py` validating compose/Docker/Nginx configs without requiring daemon push.
+- **Extended CI (`R-CI-1`–`R-CI-6`)**:
+  - `R-CI-1`: Existing offline Python gates (`ruff`, `mypy --strict`, `audit_consistency.py`, `audit_privacy.py`, `verify_readonly_hash.py`, `pytest`) remain green.
+  - `R-CI-2`: OpenAPI drift gate ensuring `docs/openapi.json` matches `rsi export-openapi` output byte-for-byte.
+  - `R-CI-3`: Frontend CI job running `npm ci`, TypeScript `tsc --noEmit`, Vite production build, and Vitest unit/security/integration suites.
+  - `R-CI-4`: Playwright headless E2E CI job against live mock stack (`scripts/run_e2e_stack.py`).
+  - `R-CI-5`: Compose/Docker static validation (`docker compose config`) and `scripts/smoke_deploy_check.py`.
+  - `R-CI-6`: Automated workflow validation in `tests/unit/test_ci_workflows.py` verifying zero unpinned/forbidden steps and complete gate coverage.
+
+---
+
+## 6. Milestone File Registry (`FILE_MILESTONE_REGISTRY` & `FRONTEND_PREFIX_MILESTONE_REGISTRY`)
+
+> Preserves the exact 151-file `ms0`–`ms11` baseline plus 43 registered `ms12`–`ms16` files (194 total in `FILE_MILESTONE_REGISTRY`), alongside frontend prefix registrations (`ms13`–`ms14`).
 
 | Path | Milestone |
 | :--- | :--- |
@@ -355,3 +419,12 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 | `tests/security/test_redteam_guardrails.py`, `tests/security/test_spec_code_consistency.py` | `ms9` (2) |
 | `tests/integration/test_e2e_four_loops.py` | `ms10` (1) |
 | `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `docs/assets/architecture_overview.svg`, `docs/assets/four_loops_workflow.svg`, `docs/assets/permission_boundaries.svg`, `scripts/generate_readme_diagrams.py`, `tests/unit/test_ps1_docker_and_coverage.py`, `src/contracts/process_utils.py`, `src/outer/local_cli_provider.py`, `tests/unit/test_ps2a_local_cli_and_env.py`, `tests/unit/test_ps2b_gpu_hardware.py` | `ms11` (15) |
+| `THIRD_PARTY_NOTICES.md`, `docs/API_DISCOVERY_REPORT.md`, `docs/API_SPEC.md`, `docs/openapi.json`, `docs/references/api_reference_analysis.md`, `src/contracts/schemas/api.py`, `src/api/__init__.py`, `src/api/config.py`, `src/api/security.py`, `src/api/middleware.py`, `src/api/job_store.py`, `src/api/job_manager.py`, `src/api/sse.py`, `src/api/dependencies.py`, `src/api/app.py`, `src/api/openapi_export.py`, `src/api/routers/__init__.py`, `src/api/routers/system.py`, `src/api/routers/knowledge.py`, `src/api/routers/tracks.py`, `src/api/routers/ledger.py`, `src/api/routers/meta.py`, `src/api/routers/jobs.py`, `scripts/export_openapi.py`, `tests/unit/test_api_infra_and_jobs.py`, `tests/unit/test_api_routers.py` | `ms12` (26) |
+| `scripts/run_e2e_stack.py`, `tests/security/test_api_security.py`, `tests/integration/test_api_e2e.py`, `docs/FRONTEND_INTEGRATION.md`, `docs/FRONTEND_INTEGRATION.en.md`, `docs/FRONTEND_SPEC.md`, `docs/UI_DESIGN_SPEC.md`, `docs/references/frontend_reference_analysis.md` | `ms13` (8) |
+| `.dockerignore`, `docker-compose.yml`, `docker-compose.gpu.yml`, `deploy/Dockerfile.api`, `deploy/Dockerfile.web`, `deploy/nginx.conf`, `scripts/smoke_deploy_check.py`, `tests/unit/test_deploy_configs.py` | `ms15` (8) |
+| `tests/unit/test_ci_workflows.py` | `ms16` (1) |
+
+### Frontend Prefix Registry (`FRONTEND_PREFIX_MILESTONE_REGISTRY`)
+
+- `ms13`: `frontend/package.json`, `frontend/package-lock.json`, `frontend/tsconfig.json`, `frontend/vite.config.ts`, `frontend/index.html`, `frontend/.env.example`, `frontend/scripts/sync_api_types.mjs`, `frontend/src/`, `frontend/tests/setup.ts`, `frontend/tests/unit/`.
+- `ms14`: `frontend/playwright.config.ts`, `frontend/e2e/`, `frontend/tests/security/`, `frontend/tests/integration/`.

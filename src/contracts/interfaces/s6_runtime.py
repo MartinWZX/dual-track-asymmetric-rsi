@@ -6,6 +6,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from src.contracts.schemas.api import (
+    ApiCostLedgerEntry,
+    BaselineRecord,
+    ExperimentDetailRecord,
+    MetaRevisionRecord,
+    ParetoFrontierGroup,
+)
 from src.contracts.schemas.common import ApiCostRecord, ReproQuadruple, TrackId
 from src.contracts.schemas.config import BenchmarkSpec
 from src.contracts.schemas.eval_report import EvalReport, ExperimentRecord, HardwareTelemetry
@@ -144,10 +151,64 @@ class LedgerProtocol(CostStoreProtocol, Protocol):
     ) -> list[Path]: ...
 
 
+@runtime_checkable
+class LedgerQueryProtocol(Protocol):
+    """Standalone pure read-only paginated query protocol over M18 SQLite ledger (R-API-6)."""
+
+    def query_experiments(
+        self,
+        *,
+        track_id: TrackId | None = None,
+        benchmark_id: str | None = None,
+        valid_only: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[ExperimentRecord], int]: ...
+
+    def get_experiment(self, experiment_id: int) -> ExperimentDetailRecord | None: ...
+
+    def query_baselines(
+        self,
+        *,
+        track_id: TrackId | None = None,
+        benchmark_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[BaselineRecord], int]: ...
+
+    def query_meta_revisions(
+        self,
+        *,
+        track_id: TrackId | None = None,
+        benchmark_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[MetaRevisionRecord], int]: ...
+
+    def query_costs(
+        self,
+        *,
+        utc_date: str | None = None,
+        provider: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[ApiCostLedgerEntry], int, float]: ...
+
+    def get_pareto_frontier(
+        self,
+        *,
+        track_id: TrackId | None = None,
+        benchmark_id: str | None = None,
+    ) -> list[ParetoFrontierGroup]: ...
+
+    def list_fsm_states(self) -> dict[TrackId, FsmStateRecord]: ...
+
+
 __all__ = [
     "CostStoreProtocol",
     "HardwareMonitorProtocol",
     "JudgeAdapterProtocol",
     "LedgerProtocol",
+    "LedgerQueryProtocol",
     "SandboxRunnerProtocol",
 ]

@@ -64,6 +64,12 @@ _IGNORED_PREFIXES: tuple[str, ...] = (
     "workspace/",
     ".worktrees/",
     ".agents/handoff/",
+    "frontend/node_modules/",
+    "frontend/dist/",
+    "frontend/coverage/",
+    "frontend/playwright-report/",
+    "frontend/test-results/",
+    "frontend/.playwright/",
 )
 
 _IGNORED_EXACT: frozenset[str] = frozenset({"HANDOFF.md", ".env"})
@@ -228,7 +234,12 @@ def _check_file_metadata(
     if size_bytes is not None:
         is_ds_jsonl = rel_path.startswith("eval_readonly/datasets/") and rel_path.endswith(".jsonl")
         cap = _MAX_DATASET_JSONL_BYTES if is_ds_jsonl else _MAX_FILE_BYTES
-        if size_bytes > cap:
+        exceeded = (
+            size_bytes >= cap
+            if rel_path == "frontend/package-lock.json"
+            else size_bytes > cap
+        )
+        if exceeded:
             findings.append(
                 PrivacyFinding(
                     "R-PRIV-4",
@@ -378,6 +389,95 @@ def _scan_line(
             )
 
 
+def _scan_package_lock_node(
+    rel_path: str,
+    node: object,
+    *,
+    in_pkg_entry: bool,
+    findings: list[PrivacyFinding],
+) -> None:
+    if isinstance(node, dict):
+        for raw_key, val in node.items():
+            key = str(raw_key)
+            if in_pkg_entry and key == "integrity":
+                continue
+            if in_pkg_entry and key == "resolved":
+                if isinstance(val, str):
+                    if val and not val.startswith("https://registry.npmjs.org/"):
+                        findings.append(
+                            PrivacyFinding(
+                                "R-PRIV-2",
+                                rel_path,
+                                None,
+                                f"Disallowed resolved URL `{val}` in `{rel_path}` "
+                                "(must start with https://registry.npmjs.org/)",
+                            )
+                        )
+                elif val is not None:
+                    findings.append(
+                        PrivacyFinding(
+                            "R-PRIV-2",
+                            rel_path,
+                            None,
+                            f"Invalid non-string resolved field in `{rel_path}`",
+                        )
+                    )
+                continue
+            if key in {"packages", "dependencies"} and isinstance(val, dict):
+                _scan_line(rel_path, 1, key, findings)
+                for dep_key, dep_val in val.items():
+                    _scan_line(rel_path, 1, str(dep_key), findings)
+                    _scan_package_lock_node(
+                        rel_path,
+                        dep_val,
+                        in_pkg_entry=isinstance(dep_val, dict),
+                        findings=findings,
+                    )
+                continue
+            if isinstance(val, str):
+                _scan_line(rel_path, 1, f"{key}: {val}", findings)
+            elif isinstance(val, (dict, list)):
+                _scan_line(rel_path, 1, key, findings)
+                _scan_package_lock_node(rel_path, val, in_pkg_entry=False, findings=findings)
+            else:
+                _scan_line(rel_path, 1, key, findings)
+    elif isinstance(node, list):
+        for item in node:
+            _scan_package_lock_node(rel_path, item, in_pkg_entry=False, findings=findings)
+    elif isinstance(node, str):
+        _scan_line(rel_path, 1, node, findings)
+
+
+def _scan_package_lock_json(
+    rel_path: str,
+    text: str,
+    findings: list[PrivacyFinding],
+) -> None:
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError as exc:
+        findings.append(
+            PrivacyFinding(
+                "R-PRIV-4",
+                rel_path,
+                None,
+                f"Invalid JSON in `{rel_path}`: {exc}",
+            )
+        )
+        return
+    if not isinstance(parsed, dict):
+        findings.append(
+            PrivacyFinding(
+                "R-PRIV-4",
+                rel_path,
+                None,
+                f"Top-level JSON in `{rel_path}` must be an object",
+            )
+        )
+        return
+    _scan_package_lock_node(rel_path, parsed, in_pkg_entry=False, findings=findings)
+
+
 def _git_run(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", *args],
@@ -418,6 +518,8 @@ def _scan_unified_diff_added_lines(diff_text: str, findings: list[PrivacyFinding
             current_line = int(hunk_match.group(1)) if hunk_match else 1
             continue
         if not current_file or _is_ignored_repo_path(current_file):
+            continue
+        if current_file == "frontend/package-lock.json":
             continue
         if raw_line.startswith("+") and not raw_line.startswith("+++"):
             _scan_line(current_file, current_line, raw_line[1:], findings)
@@ -486,6 +588,10 @@ def _scan_commit(repo_root: Path, commit_sha: str, findings: list[PrivacyFinding
                 is_symlink=(mode == "120000"),
                 findings=findings,
             )
+            if rel_path == "frontend/package-lock.json" and mode != "120000":
+                blob_proc = _git_run(repo_root, "show", f"{commit_sha}:{rel_path}")
+                if blob_proc.returncode == 0:
+                    _scan_package_lock_json(rel_path, blob_proc.stdout, findings)
     return scanned
 
 
@@ -544,6 +650,9 @@ def _audit_mode_all(repo_root: Path, findings: list[PrivacyFinding]) -> int:
         if b"\x00" in raw_bytes:
             continue
         text = raw_bytes.decode("utf-8", errors="replace")
+        if rel_path == "frontend/package-lock.json":
+            _scan_package_lock_json(rel_path, text, findings)
+            continue
         for lineno, line_text in enumerate(text.splitlines(), 1):
             _scan_line(rel_path, lineno, line_text, findings)
 
@@ -596,6 +705,10 @@ def _audit_mode_staged(repo_root: Path, findings: list[PrivacyFinding]) -> int:
                 else None
             )
             _check_file_metadata(rel_path, size_bytes, is_symlink=is_sym, findings=findings)
+            if rel_path == "frontend/package-lock.json" and not is_sym:
+                blob_proc = _git_run(repo_root, "show", f":{rel_path}")
+                if blob_proc.returncode == 0:
+                    _scan_package_lock_json(rel_path, blob_proc.stdout, findings)
 
     diff_proc = _git_run(repo_root, "diff", "--cached", "-U0", "--no-color")
     if diff_proc.returncode == 0:

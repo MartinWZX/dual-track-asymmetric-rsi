@@ -9,7 +9,11 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+import uvicorn
 
+from src.api.app import create_app
+from src.api.config import ApiConfig
+from src.api.openapi_export import check_openapi_file, write_openapi_file
 from src.contracts.exceptions import RsiBaseError
 from src.contracts.redactor import redact_exception_message
 from src.contracts.schemas.common import ReproQuadruple, TrackId
@@ -627,4 +631,40 @@ def report(
     typer.echo(output.rstrip("\n"))
 
 
-__all__ = ["app", "baseline", "ingest", "report", "run", "verify"]
+@app.command()
+def serve(
+    host: Annotated[str | None, typer.Option("--host")] = None,
+    port: Annotated[int | None, typer.Option("--port", min=1, max=65535)] = None,
+    repo_root: Annotated[Path | None, typer.Option("--repo-root")] = None,
+) -> None:
+    """Start the FastAPI control plane (hard-locked to workers=1 for SQLite WAL safety)."""
+    root = _resolve_repo_root(repo_root)
+    try:
+        api_cfg = ApiConfig.from_env(repo_root=root, host=host, port=port)
+        api_app = create_app(api_cfg)
+        uvicorn.run(api_app, host=api_cfg.host, port=api_cfg.port, workers=1)
+    except (RsiBaseError, OSError, ValueError) as exc:
+        typer.echo(f"API server failed: {redact_exception_message(exc)}", err=True)
+        raise typer.Exit(code=1) from exc
+
+
+@app.command("export-openapi")
+def export_openapi(
+    output: Annotated[Path, typer.Option("--output")] = Path("docs/openapi.json"),
+    check: Annotated[bool, typer.Option("--check")] = False,
+    repo_root: Annotated[Path | None, typer.Option("--repo-root")] = None,
+) -> None:
+    """Export deterministic OpenAPI 3.1 schema or verify zero drift (--check)."""
+    root = _resolve_repo_root(repo_root)
+    out_path = _resolve_path(root, output)
+    if check:
+        if check_openapi_file(out_path, repo_root=root):
+            typer.echo(f"OpenAPI schema matches {out_path.name}")
+            return
+        typer.echo(f"OpenAPI schema drift detected: {out_path.name}", err=True)
+        raise typer.Exit(code=1)
+    write_openapi_file(out_path, repo_root=root)
+    typer.echo(f"Exported OpenAPI schema to {out_path}")
+
+
+__all__ = ["app", "baseline", "export_openapi", "ingest", "report", "run", "serve", "verify"]

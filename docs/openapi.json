@@ -1,0 +1,4868 @@
+{
+  "components": {
+    "schemas": {
+      "ApiCostLedgerEntry": {
+        "additionalProperties": false,
+        "description": "Persisted row representation from M18 api_cost_ledger table.",
+        "properties": {
+          "cache_read_tokens": {
+            "minimum": 0.0,
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "minimum": 0.0,
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "call_kind": {
+            "minLength": 1,
+            "title": "Call Kind",
+            "type": "string"
+          },
+          "cost_usd": {
+            "minimum": 0.0,
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "created_utc": {
+            "minLength": 1,
+            "title": "Created Utc",
+            "type": "string"
+          },
+          "id": {
+            "minimum": 1.0,
+            "title": "Id",
+            "type": "integer"
+          },
+          "model": {
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "minimum": 0.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "provider": {
+            "minLength": 1,
+            "title": "Provider",
+            "type": "string"
+          },
+          "uncached_input_tokens": {
+            "minimum": 0.0,
+            "title": "Uncached Input Tokens",
+            "type": "integer"
+          },
+          "usage_estimated": {
+            "title": "Usage Estimated",
+            "type": "boolean"
+          },
+          "utc_date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Utc Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "provider",
+          "utc_date",
+          "uncached_input_tokens",
+          "cache_read_tokens",
+          "cache_write_tokens",
+          "output_tokens",
+          "cost_usd",
+          "usage_estimated",
+          "call_kind",
+          "created_utc"
+        ],
+        "title": "ApiCostLedgerEntry",
+        "type": "object"
+      },
+      "ApiErrorDetail": {
+        "additionalProperties": false,
+        "description": "Structured machine-readable API error payload.",
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "message": {
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ApiErrorDetail",
+        "type": "object"
+      },
+      "ApiResponse_CostSummaryResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[CostSummaryResponse]",
+        "type": "object"
+      },
+      "ApiResponse_ExperimentDetailRecord_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperimentDetailRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ExperimentDetailRecord]",
+        "type": "object"
+      },
+      "ApiResponse_HealthResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[HealthResponse]",
+        "type": "object"
+      },
+      "ApiResponse_JobCreateResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobCreateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[JobCreateResponse]",
+        "type": "object"
+      },
+      "ApiResponse_JobRecord_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[JobRecord]",
+        "type": "object"
+      },
+      "ApiResponse_KnowledgeSearchResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeSearchResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[KnowledgeSearchResponse]",
+        "type": "object"
+      },
+      "ApiResponse_KnowledgeStatsResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeStatsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[KnowledgeStatsResponse]",
+        "type": "object"
+      },
+      "ApiResponse_ManifestVerifyResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManifestVerifyResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ManifestVerifyResponse]",
+        "type": "object"
+      },
+      "ApiResponse_MetaHarnessResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetaHarnessResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[MetaHarnessResponse]",
+        "type": "object"
+      },
+      "ApiResponse_MetaProposeResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetaProposeResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[MetaProposeResponse]",
+        "type": "object"
+      },
+      "ApiResponse_MetaRevisionDecision_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetaRevisionDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[MetaRevisionDecision]",
+        "type": "object"
+      },
+      "ApiResponse_MetaStateResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetaStateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[MetaStateResponse]",
+        "type": "object"
+      },
+      "ApiResponse_PaginatedResponse_BaselineRecord__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaginatedResponse_BaselineRecord_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[PaginatedResponse[BaselineRecord]]",
+        "type": "object"
+      },
+      "ApiResponse_PaginatedResponse_ExperimentRecord__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaginatedResponse_ExperimentRecord_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[PaginatedResponse[ExperimentRecord]]",
+        "type": "object"
+      },
+      "ApiResponse_PaginatedResponse_JobRecord__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaginatedResponse_JobRecord_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[PaginatedResponse[JobRecord]]",
+        "type": "object"
+      },
+      "ApiResponse_PaginatedResponse_MetaRevisionRecord__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaginatedResponse_MetaRevisionRecord_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[PaginatedResponse[MetaRevisionRecord]]",
+        "type": "object"
+      },
+      "ApiResponse_ParetoDashboardResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParetoDashboardResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ParetoDashboardResponse]",
+        "type": "object"
+      },
+      "ApiResponse_RuntimeEnvStatusResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeEnvStatusResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[RuntimeEnvStatusResponse]",
+        "type": "object"
+      },
+      "ApiResponse_SystemConfigSummaryResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemConfigSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[SystemConfigSummaryResponse]",
+        "type": "object"
+      },
+      "ApiResponse_TrackDetailResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackDetailResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[TrackDetailResponse]",
+        "type": "object"
+      },
+      "ApiResponse_TrackListResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackListResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[TrackListResponse]",
+        "type": "object"
+      },
+      "ApiResponse_dict_str__object__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[dict[str, object]]",
+        "type": "object"
+      },
+      "AxisSpec": {
+        "additionalProperties": false,
+        "description": "Single optimization axis with its exclusive mutable file whitelist.",
+        "properties": {
+          "axis_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Axis Id",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "mutable_files": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Mutable Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "axis_id",
+          "mutable_files"
+        ],
+        "title": "AxisSpec",
+        "type": "object"
+      },
+      "BaselineRecord": {
+        "additionalProperties": false,
+        "description": "Persisted row representation from M18 baselines table.",
+        "properties": {
+          "applied_constraints_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Applied Constraints Sha256",
+            "type": "string"
+          },
+          "baseline_id": {
+            "minimum": 1.0,
+            "title": "Baseline Id",
+            "type": "integer"
+          },
+          "baseline_name": {
+            "minLength": 1,
+            "title": "Baseline Name",
+            "type": "string"
+          },
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "code_commit_hash": {
+            "minLength": 1,
+            "title": "Code Commit Hash",
+            "type": "string"
+          },
+          "config_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Config Sha256",
+            "type": "string"
+          },
+          "created_utc": {
+            "minLength": 1,
+            "title": "Created Utc",
+            "type": "string"
+          },
+          "effective_fps": {
+            "minimum": 0.0,
+            "title": "Effective Fps",
+            "type": "number"
+          },
+          "error_buckets": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Error Buckets",
+            "type": "object"
+          },
+          "eval_manifest_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Eval Manifest Sha256",
+            "type": "string"
+          },
+          "harness_commit_hash": {
+            "minLength": 1,
+            "title": "Harness Commit Hash",
+            "type": "string"
+          },
+          "peak_vram_mb": {
+            "minimum": 0.0,
+            "title": "Peak Vram Mb",
+            "type": "number"
+          },
+          "primary_score": {
+            "title": "Primary Score",
+            "type": "number"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "veto_reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Veto Reasons",
+            "type": "array"
+          },
+          "vram_scope": {
+            "enum": [
+              "process_nvml",
+              "device_fallback",
+              "cpu_mock_zero"
+            ],
+            "title": "Vram Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "baseline_id",
+          "track_id",
+          "benchmark_id",
+          "baseline_name",
+          "code_commit_hash",
+          "harness_commit_hash",
+          "eval_manifest_sha256",
+          "config_sha256",
+          "primary_score",
+          "effective_fps",
+          "peak_vram_mb",
+          "vram_scope",
+          "valid",
+          "applied_constraints_sha256",
+          "created_utc"
+        ],
+        "title": "BaselineRecord",
+        "type": "object"
+      },
+      "BenchmarkSpec": {
+        "additionalProperties": false,
+        "description": "Extrapolation benchmark specification and hard Pareto veto thresholds.",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "inputs_path": {
+            "minLength": 1,
+            "title": "Inputs Path",
+            "type": "string"
+          },
+          "max_vram_mb": {
+            "exclusiveMinimum": 0.0,
+            "title": "Max Vram Mb",
+            "type": "number"
+          },
+          "min_fps": {
+            "exclusiveMinimum": 0.0,
+            "title": "Min Fps",
+            "type": "number"
+          },
+          "tier": {
+            "enum": [
+              "ci_mock",
+              "layer_a_lineage",
+              "layer_b_ood"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          },
+          "truth_path": {
+            "minLength": 1,
+            "title": "Truth Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "benchmark_id",
+          "track_id",
+          "tier",
+          "inputs_path",
+          "truth_path",
+          "max_vram_mb",
+          "min_fps"
+        ],
+        "title": "BenchmarkSpec",
+        "type": "object"
+      },
+      "CostSummaryResponse": {
+        "additionalProperties": false,
+        "description": "Aggregated API cost summary plus paginated cost ledger entries.",
+        "properties": {
+          "daily_budget_usd": {
+            "exclusiveMinimum": 0.0,
+            "title": "Daily Budget Usd",
+            "type": "number"
+          },
+          "entries": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ApiCostLedgerEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "today_cost_usd": {
+            "minimum": 0.0,
+            "title": "Today Cost Usd",
+            "type": "number"
+          },
+          "today_utc": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Today Utc",
+            "type": "string"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_cost_usd": {
+            "minimum": 0.0,
+            "title": "Total Cost Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_cost_usd",
+          "today_utc",
+          "today_cost_usd",
+          "daily_budget_usd",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "CostSummaryResponse",
+        "type": "object"
+      },
+      "EvolutionDiffTriplet": {
+        "additionalProperties": false,
+        "description": "Sanitized evolution-diff triplet indexed in SQLite FTS5.",
+        "properties": {
+          "axis_hint": {
+            "minLength": 1,
+            "title": "Axis Hint",
+            "type": "string"
+          },
+          "child_node_id": {
+            "minLength": 1,
+            "title": "Child Node Id",
+            "type": "string"
+          },
+          "expected_tradeoff": {
+            "minLength": 1,
+            "title": "Expected Tradeoff",
+            "type": "string"
+          },
+          "mechanism_delta": {
+            "minLength": 1,
+            "title": "Mechanism Delta",
+            "type": "string"
+          },
+          "parent_node_id": {
+            "minLength": 1,
+            "title": "Parent Node Id",
+            "type": "string"
+          },
+          "problem_slice": {
+            "minLength": 1,
+            "title": "Problem Slice",
+            "type": "string"
+          },
+          "published_date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Published Date",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          },
+          "triplet_id": {
+            "minLength": 1,
+            "title": "Triplet Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "triplet_id",
+          "parent_node_id",
+          "child_node_id",
+          "track_id",
+          "axis_hint",
+          "problem_slice",
+          "mechanism_delta",
+          "expected_tradeoff",
+          "published_date"
+        ],
+        "title": "EvolutionDiffTriplet",
+        "type": "object"
+      },
+      "ExperimentDetailRecord": {
+        "additionalProperties": false,
+        "description": "Full persisted M18 experiment row with veto reasons, error buckets, and frontier flag.",
+        "properties": {
+          "ab_arm": {
+            "default": "none",
+            "enum": [
+              "none",
+              "base",
+              "cand"
+            ],
+            "title": "Ab Arm",
+            "type": "string"
+          },
+          "applied_constraints_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Applied Constraints Sha256",
+            "type": "string"
+          },
+          "axis_id": {
+            "minLength": 1,
+            "title": "Axis Id",
+            "type": "string"
+          },
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "code_commit_hash": {
+            "minLength": 1,
+            "title": "Code Commit Hash",
+            "type": "string"
+          },
+          "config_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Config Sha256",
+            "type": "string"
+          },
+          "created_utc": {
+            "minLength": 1,
+            "title": "Created Utc",
+            "type": "string"
+          },
+          "effective_fps": {
+            "minimum": 0.0,
+            "title": "Effective Fps",
+            "type": "number"
+          },
+          "error_buckets": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Error Buckets",
+            "type": "object"
+          },
+          "eval_manifest_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Eval Manifest Sha256",
+            "type": "string"
+          },
+          "experiment_id": {
+            "minimum": 1.0,
+            "title": "Experiment Id",
+            "type": "integer"
+          },
+          "harness_commit_hash": {
+            "minLength": 1,
+            "title": "Harness Commit Hash",
+            "type": "string"
+          },
+          "is_frontier": {
+            "default": false,
+            "title": "Is Frontier",
+            "type": "boolean"
+          },
+          "island_id": {
+            "minLength": 1,
+            "title": "Island Id",
+            "type": "string"
+          },
+          "meta_revision_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta Revision Id"
+          },
+          "peak_vram_mb": {
+            "minimum": 0.0,
+            "title": "Peak Vram Mb",
+            "type": "number"
+          },
+          "primary_score": {
+            "title": "Primary Score",
+            "type": "number"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "veto_reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Veto Reasons",
+            "type": "array"
+          },
+          "vram_scope": {
+            "enum": [
+              "process_nvml",
+              "device_fallback",
+              "cpu_mock_zero"
+            ],
+            "title": "Vram Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "track_id",
+          "benchmark_id",
+          "island_id",
+          "axis_id",
+          "code_commit_hash",
+          "harness_commit_hash",
+          "eval_manifest_sha256",
+          "config_sha256",
+          "primary_score",
+          "effective_fps",
+          "peak_vram_mb",
+          "vram_scope",
+          "valid",
+          "applied_constraints_sha256",
+          "created_utc"
+        ],
+        "title": "ExperimentDetailRecord",
+        "type": "object"
+      },
+      "ExperimentRecord": {
+        "additionalProperties": false,
+        "description": "Persisted row representation from M18 experiments table.",
+        "properties": {
+          "ab_arm": {
+            "default": "none",
+            "enum": [
+              "none",
+              "base",
+              "cand"
+            ],
+            "title": "Ab Arm",
+            "type": "string"
+          },
+          "axis_id": {
+            "minLength": 1,
+            "title": "Axis Id",
+            "type": "string"
+          },
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "code_commit_hash": {
+            "minLength": 1,
+            "title": "Code Commit Hash",
+            "type": "string"
+          },
+          "config_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Config Sha256",
+            "type": "string"
+          },
+          "created_utc": {
+            "minLength": 1,
+            "title": "Created Utc",
+            "type": "string"
+          },
+          "effective_fps": {
+            "minimum": 0.0,
+            "title": "Effective Fps",
+            "type": "number"
+          },
+          "eval_manifest_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Eval Manifest Sha256",
+            "type": "string"
+          },
+          "experiment_id": {
+            "minimum": 1.0,
+            "title": "Experiment Id",
+            "type": "integer"
+          },
+          "harness_commit_hash": {
+            "minLength": 1,
+            "title": "Harness Commit Hash",
+            "type": "string"
+          },
+          "island_id": {
+            "minLength": 1,
+            "title": "Island Id",
+            "type": "string"
+          },
+          "meta_revision_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta Revision Id"
+          },
+          "peak_vram_mb": {
+            "minimum": 0.0,
+            "title": "Peak Vram Mb",
+            "type": "number"
+          },
+          "primary_score": {
+            "title": "Primary Score",
+            "type": "number"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "vram_scope": {
+            "enum": [
+              "process_nvml",
+              "device_fallback",
+              "cpu_mock_zero"
+            ],
+            "title": "Vram Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "track_id",
+          "benchmark_id",
+          "island_id",
+          "axis_id",
+          "code_commit_hash",
+          "harness_commit_hash",
+          "eval_manifest_sha256",
+          "config_sha256",
+          "primary_score",
+          "effective_fps",
+          "peak_vram_mb",
+          "vram_scope",
+          "valid",
+          "created_utc"
+        ],
+        "title": "ExperimentRecord",
+        "type": "object"
+      },
+      "FsmStateRecord": {
+        "additionalProperties": false,
+        "description": "Persisted M18 fsm_state table representation for one track.",
+        "properties": {
+          "ab_benchmark_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "pattern": "^[a-z0-9_]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ab Benchmark Id"
+          },
+          "active_harness_commit": {
+            "minLength": 1,
+            "title": "Active Harness Commit",
+            "type": "string"
+          },
+          "anchor_code_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Code Commit"
+          },
+          "anchor_frontier": {
+            "default": 0.0,
+            "title": "Anchor Frontier",
+            "type": "number"
+          },
+          "base_harness_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Harness Commit"
+          },
+          "benchmark_axis_cursors": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Benchmark Axis Cursors",
+            "type": "object"
+          },
+          "cand_harness_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cand Harness Commit"
+          },
+          "consecutive_rollbacks": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Consecutive Rollbacks",
+            "type": "integer"
+          },
+          "cooldown_remaining": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Cooldown Remaining",
+            "type": "integer"
+          },
+          "pending_revision_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Revision Id"
+          },
+          "status": {
+            "default": "IDLE",
+            "enum": [
+              "IDLE",
+              "PENDING_AB_EVAL",
+              "COOLDOWN"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "track_id",
+          "active_harness_commit"
+        ],
+        "title": "FsmStateRecord",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "additionalProperties": false,
+        "description": "Public gateway liveness and non-secret runtime posture summary.",
+        "properties": {
+          "auth_enabled": {
+            "title": "Auth Enabled",
+            "type": "boolean"
+          },
+          "docs_enabled": {
+            "title": "Docs Enabled",
+            "type": "boolean"
+          },
+          "runtime_profile": {
+            "enum": [
+              "ci_mock",
+              "live_gpu"
+            ],
+            "title": "Runtime Profile",
+            "type": "string"
+          },
+          "sandbox_mode": {
+            "enum": [
+              "subprocess_pgroup",
+              "docker"
+            ],
+            "title": "Sandbox Mode",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          },
+          "version": {
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "runtime_profile",
+          "sandbox_mode",
+          "auth_enabled",
+          "docs_enabled",
+          "timestamp_utc"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "JobCreateResponse": {
+        "additionalProperties": false,
+        "description": "HTTP 202 acknowledgement returned when an async background job is enqueued.",
+        "properties": {
+          "benchmark_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Id"
+          },
+          "created_utc": {
+            "minLength": 1,
+            "title": "Created Utc",
+            "type": "string"
+          },
+          "job_id": {
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "knowledge_ingest",
+              "track_baseline",
+              "track_run"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "status",
+          "created_utc"
+        ],
+        "title": "JobCreateResponse",
+        "type": "object"
+      },
+      "JobRecord": {
+        "additionalProperties": false,
+        "description": "Persisted background job state stored in SQLite WAL.",
+        "properties": {
+          "benchmark_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Id"
+          },
+          "cancel_requested": {
+            "default": false,
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
+          "created_utc": {
+            "minLength": 1,
+            "title": "Created Utc",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished Utc"
+          },
+          "job_id": {
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "knowledge_ingest",
+              "track_baseline",
+              "track_run"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "progress": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "type": "number"
+          },
+          "progress_message": {
+            "default": "",
+            "title": "Progress Message",
+            "type": "string"
+          },
+          "request_payload": {
+            "additionalProperties": true,
+            "title": "Request Payload",
+            "type": "object"
+          },
+          "result_payload": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Payload"
+          },
+          "started_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started Utc"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "status",
+          "created_utc"
+        ],
+        "title": "JobRecord",
+        "type": "object"
+      },
+      "KnowledgeIngestRequest": {
+        "additionalProperties": false,
+        "description": "Request to parse, temporally sanitize (M6), and FTS5-index (M7) seed lineages.",
+        "properties": {
+          "cutoff_date": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutoff Date"
+          },
+          "drop_post_cutoff": {
+            "default": false,
+            "title": "Drop Post Cutoff",
+            "type": "boolean"
+          },
+          "mock_delay_ms": {
+            "default": 0,
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Mock Delay Ms",
+            "type": "integer"
+          },
+          "seed_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed Dir"
+          },
+          "seed_files": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Seed Files",
+            "type": "array"
+          }
+        },
+        "title": "KnowledgeIngestRequest",
+        "type": "object"
+      },
+      "KnowledgeSearchResponse": {
+        "additionalProperties": false,
+        "description": "FTS5 strategy search results from M7 KnowledgeRetriever.",
+        "properties": {
+          "limit": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "triplets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EvolutionDiffTriplet"
+            },
+            "title": "Triplets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "query",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "KnowledgeSearchResponse",
+        "type": "object"
+      },
+      "KnowledgeStatsResponse": {
+        "additionalProperties": false,
+        "description": "Read-only summary of indexed SQLite FTS5 knowledge base.",
+        "properties": {
+          "db_exists": {
+            "title": "Db Exists",
+            "type": "boolean"
+          },
+          "latest_published_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Published Date"
+          },
+          "total_triplets": {
+            "minimum": 0.0,
+            "title": "Total Triplets",
+            "type": "integer"
+          },
+          "triplets_by_track": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Triplets By Track",
+            "type": "object"
+          }
+        },
+        "required": [
+          "db_exists",
+          "total_triplets"
+        ],
+        "title": "KnowledgeStatsResponse",
+        "type": "object"
+      },
+      "ManifestVerifyRequest": {
+        "additionalProperties": false,
+        "description": "Request to verify eval_readonly/integrity_manifest.sha256.",
+        "properties": {
+          "check_only": {
+            "default": true,
+            "title": "Check Only",
+            "type": "boolean"
+          }
+        },
+        "title": "ManifestVerifyRequest",
+        "type": "object"
+      },
+      "ManifestVerifyResponse": {
+        "additionalProperties": false,
+        "description": "Result of M16 verify_eval_manifest integrity verification.",
+        "properties": {
+          "anchor_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Sha256"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "manifest_path": {
+            "minLength": 1,
+            "title": "Manifest Path",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified",
+          "manifest_path"
+        ],
+        "title": "ManifestVerifyResponse",
+        "type": "object"
+      },
+      "MetaEvaluateRequest": {
+        "additionalProperties": false,
+        "description": "Request to adjudicate a pending paired A/B harness revision via OLS.",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "track_id",
+          "benchmark_id"
+        ],
+        "title": "MetaEvaluateRequest",
+        "type": "object"
+      },
+      "MetaHarnessResponse": {
+        "additionalProperties": false,
+        "description": "Pinned read-only harness files loaded from M2 HarnessRegistry.",
+        "properties": {
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "object"
+          },
+          "ref": {
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "track_id",
+          "ref",
+          "files"
+        ],
+        "title": "MetaHarnessResponse",
+        "type": "object"
+      },
+      "MetaProposeRequest": {
+        "additionalProperties": false,
+        "description": "Request to propose an outer harness revision (enters PENDING_AB_EVAL).",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "file_updates": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "minProperties": 1,
+            "title": "File Updates",
+            "type": "object"
+          },
+          "rationale": {
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "track_id",
+          "benchmark_id",
+          "file_updates",
+          "rationale"
+        ],
+        "title": "MetaProposeRequest",
+        "type": "object"
+      },
+      "MetaProposeResponse": {
+        "additionalProperties": false,
+        "description": "Created candidate harness revision metadata and updated FSM state.",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "fsm_state": {
+            "$ref": "#/components/schemas/FsmStateRecord"
+          },
+          "revision_id": {
+            "minimum": 1.0,
+            "title": "Revision Id",
+            "type": "integer"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "revision_id",
+          "track_id",
+          "benchmark_id",
+          "fsm_state"
+        ],
+        "title": "MetaProposeResponse",
+        "type": "object"
+      },
+      "MetaRevisionDecision": {
+        "additionalProperties": false,
+        "description": "Zero-intercept OLS A/B adjudication outcome produced by M3 MetaEvolver.",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "best_frontier_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Frontier Commit"
+          },
+          "common_prefix_n": {
+            "minimum": 0.0,
+            "title": "Common Prefix N",
+            "type": "integer"
+          },
+          "consecutive_rollbacks": {
+            "minimum": 0.0,
+            "title": "Consecutive Rollbacks",
+            "type": "integer"
+          },
+          "cooldown_remaining": {
+            "minimum": 0.0,
+            "title": "Cooldown Remaining",
+            "type": "integer"
+          },
+          "decision": {
+            "enum": [
+              "INSUFFICIENT_TRIALS",
+              "ACCEPT_MERGE",
+              "REJECT_FLAT",
+              "ROLLBACK_REGRESSION"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "delta_k": {
+            "title": "Delta K",
+            "type": "number"
+          },
+          "k_base": {
+            "title": "K Base",
+            "type": "number"
+          },
+          "k_cand": {
+            "title": "K Cand",
+            "type": "number"
+          },
+          "new_active_harness_commit": {
+            "minLength": 1,
+            "title": "New Active Harness Commit",
+            "type": "string"
+          },
+          "new_status": {
+            "enum": [
+              "IDLE",
+              "PENDING_AB_EVAL",
+              "COOLDOWN"
+            ],
+            "title": "New Status",
+            "type": "string"
+          },
+          "r_valid": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "R Valid",
+            "type": "number"
+          },
+          "revision_id": {
+            "minimum": 1.0,
+            "title": "Revision Id",
+            "type": "integer"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "revision_id",
+          "track_id",
+          "benchmark_id",
+          "decision",
+          "k_base",
+          "k_cand",
+          "delta_k",
+          "r_valid",
+          "common_prefix_n",
+          "new_status",
+          "new_active_harness_commit",
+          "consecutive_rollbacks",
+          "cooldown_remaining"
+        ],
+        "title": "MetaRevisionDecision",
+        "type": "object"
+      },
+      "MetaRevisionRecord": {
+        "additionalProperties": false,
+        "description": "Persisted row representation from M18 meta_revisions table.",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "best_frontier_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Frontier Commit"
+          },
+          "common_prefix_n": {
+            "minimum": 0.0,
+            "title": "Common Prefix N",
+            "type": "integer"
+          },
+          "consecutive_rollbacks": {
+            "minimum": 0.0,
+            "title": "Consecutive Rollbacks",
+            "type": "integer"
+          },
+          "cooldown_remaining": {
+            "minimum": 0.0,
+            "title": "Cooldown Remaining",
+            "type": "integer"
+          },
+          "created_utc": {
+            "minLength": 1,
+            "title": "Created Utc",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "INSUFFICIENT_TRIALS",
+              "ACCEPT_MERGE",
+              "REJECT_FLAT",
+              "ROLLBACK_REGRESSION"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "delta_k": {
+            "title": "Delta K",
+            "type": "number"
+          },
+          "k_base": {
+            "title": "K Base",
+            "type": "number"
+          },
+          "k_cand": {
+            "title": "K Cand",
+            "type": "number"
+          },
+          "new_active_harness_commit": {
+            "minLength": 1,
+            "title": "New Active Harness Commit",
+            "type": "string"
+          },
+          "new_status": {
+            "enum": [
+              "IDLE",
+              "PENDING_AB_EVAL",
+              "COOLDOWN"
+            ],
+            "title": "New Status",
+            "type": "string"
+          },
+          "r_valid": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "R Valid",
+            "type": "number"
+          },
+          "revision_id": {
+            "minimum": 1.0,
+            "title": "Revision Id",
+            "type": "integer"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "revision_id",
+          "track_id",
+          "benchmark_id",
+          "decision",
+          "k_base",
+          "k_cand",
+          "delta_k",
+          "r_valid",
+          "common_prefix_n",
+          "new_status",
+          "new_active_harness_commit",
+          "consecutive_rollbacks",
+          "cooldown_remaining",
+          "created_utc"
+        ],
+        "title": "MetaRevisionRecord",
+        "type": "object"
+      },
+      "MetaStateResponse": {
+        "additionalProperties": false,
+        "description": "Current M3/M18 FSM state keyed by TrackId.",
+        "properties": {
+          "states": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FsmStateRecord"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/TrackId"
+            },
+            "title": "States",
+            "type": "object"
+          }
+        },
+        "required": [
+          "states"
+        ],
+        "title": "MetaStateResponse",
+        "type": "object"
+      },
+      "ModelPricing": {
+        "additionalProperties": false,
+        "description": "Per-model token pricing (USD per 1M tokens) and billing mode.",
+        "properties": {
+          "billing_mode": {
+            "default": "metered_api",
+            "enum": [
+              "metered_api",
+              "subscription_local_cli"
+            ],
+            "title": "Billing Mode",
+            "type": "string"
+          },
+          "cache_read_usd_per_1m_tokens": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Cache Read Usd Per 1M Tokens",
+            "type": "number"
+          },
+          "cache_write_usd_per_1m_tokens": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Cache Write Usd Per 1M Tokens",
+            "type": "number"
+          },
+          "input_usd_per_1m_tokens": {
+            "minimum": 0.0,
+            "title": "Input Usd Per 1M Tokens",
+            "type": "number"
+          },
+          "output_usd_per_1m_tokens": {
+            "minimum": 0.0,
+            "title": "Output Usd Per 1M Tokens",
+            "type": "number"
+          },
+          "provider": {
+            "enum": [
+              "openai",
+              "anthropic",
+              "mock",
+              "local_cli"
+            ],
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "input_usd_per_1m_tokens",
+          "output_usd_per_1m_tokens"
+        ],
+        "title": "ModelPricing",
+        "type": "object"
+      },
+      "PaginatedResponse_BaselineRecord_": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BaselineRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "PaginatedResponse[BaselineRecord]",
+        "type": "object"
+      },
+      "PaginatedResponse_ExperimentRecord_": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExperimentRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "PaginatedResponse[ExperimentRecord]",
+        "type": "object"
+      },
+      "PaginatedResponse_JobRecord_": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/JobRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "PaginatedResponse[JobRecord]",
+        "type": "object"
+      },
+      "PaginatedResponse_MetaRevisionRecord_": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MetaRevisionRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "PaginatedResponse[MetaRevisionRecord]",
+        "type": "object"
+      },
+      "ParetoDashboardResponse": {
+        "additionalProperties": false,
+        "description": "Structured Pareto groups plus M18 SSOT Markdown dashboard text.",
+        "properties": {
+          "groups": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ParetoFrontierGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "title": "ParetoDashboardResponse",
+        "type": "object"
+      },
+      "ParetoFrontierGroup": {
+        "additionalProperties": false,
+        "description": "Pareto non-dominated experiment set for a single (track_id, benchmark_id) pair.",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "frontier_experiments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExperimentRecord"
+            },
+            "title": "Frontier Experiments",
+            "type": "array"
+          },
+          "total_experiments": {
+            "minimum": 0.0,
+            "title": "Total Experiments",
+            "type": "integer"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          },
+          "valid_experiments": {
+            "minimum": 0.0,
+            "title": "Valid Experiments",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track_id",
+          "benchmark_id",
+          "total_experiments",
+          "valid_experiments"
+        ],
+        "title": "ParetoFrontierGroup",
+        "type": "object"
+      },
+      "RuntimeEnvStatusResponse": {
+        "additionalProperties": false,
+        "description": "Boolean-only credential and runtime environment status (never exposes raw secrets).",
+        "properties": {
+          "anthropic_api_key_configured": {
+            "title": "Anthropic Api Key Configured",
+            "type": "boolean"
+          },
+          "api_base_url_configured": {
+            "title": "Api Base Url Configured",
+            "type": "boolean"
+          },
+          "api_token_configured": {
+            "title": "Api Token Configured",
+            "type": "boolean"
+          },
+          "local_cli_agent": {
+            "minLength": 1,
+            "title": "Local Cli Agent",
+            "type": "string"
+          },
+          "openai_api_key_configured": {
+            "title": "Openai Api Key Configured",
+            "type": "boolean"
+          },
+          "provider": {
+            "minLength": 1,
+            "title": "Provider",
+            "type": "string"
+          },
+          "runtime_profile": {
+            "enum": [
+              "ci_mock",
+              "live_gpu"
+            ],
+            "title": "Runtime Profile",
+            "type": "string"
+          },
+          "sandbox_mode": {
+            "enum": [
+              "subprocess_pgroup",
+              "docker"
+            ],
+            "title": "Sandbox Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "local_cli_agent",
+          "openai_api_key_configured",
+          "anthropic_api_key_configured",
+          "api_base_url_configured",
+          "api_token_configured",
+          "sandbox_mode",
+          "runtime_profile"
+        ],
+        "title": "RuntimeEnvStatusResponse",
+        "type": "object"
+      },
+      "SystemConfigSummaryResponse": {
+        "additionalProperties": false,
+        "description": "Redacted effective system, benchmark, and pricing configuration summary.",
+        "properties": {
+          "available_models": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelPricing"
+            },
+            "title": "Available Models",
+            "type": "object"
+          },
+          "benchmarks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BenchmarkSpec"
+            },
+            "title": "Benchmarks",
+            "type": "object"
+          },
+          "cooldown_cycles": {
+            "minimum": 1.0,
+            "title": "Cooldown Cycles",
+            "type": "integer"
+          },
+          "daily_budget_usd": {
+            "exclusiveMinimum": 0.0,
+            "title": "Daily Budget Usd",
+            "type": "number"
+          },
+          "eval_manifest_anchor_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eval Manifest Anchor Sha256"
+          },
+          "eval_manifest_path": {
+            "minLength": 1,
+            "title": "Eval Manifest Path",
+            "type": "string"
+          },
+          "eval_seeds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Eval Seeds",
+            "type": "array"
+          },
+          "fixed_val_subset": {
+            "title": "Fixed Val Subset",
+            "type": "boolean"
+          },
+          "knowledge_cutoff_date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Knowledge Cutoff Date",
+            "type": "string"
+          },
+          "local_cli_agents": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Local Cli Agents",
+            "type": "array"
+          },
+          "max_cli_calls_per_run": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cli Calls Per Run"
+          },
+          "max_consecutive_rollbacks": {
+            "minimum": 1.0,
+            "title": "Max Consecutive Rollbacks",
+            "type": "integer"
+          },
+          "min_trials": {
+            "minimum": 2.0,
+            "title": "Min Trials",
+            "type": "integer"
+          },
+          "min_valid_rate_floor": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Min Valid Rate Floor",
+            "type": "number"
+          },
+          "run_budget_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Budget Usd"
+          },
+          "runtime_profile": {
+            "enum": [
+              "ci_mock",
+              "live_gpu"
+            ],
+            "title": "Runtime Profile",
+            "type": "string"
+          },
+          "sandbox_mode": {
+            "enum": [
+              "subprocess_pgroup",
+              "docker"
+            ],
+            "title": "Sandbox Mode",
+            "type": "string"
+          },
+          "slope_epsilon": {
+            "exclusiveMinimum": 0.0,
+            "title": "Slope Epsilon",
+            "type": "number"
+          },
+          "tracks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TrackSpec"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/TrackId"
+            },
+            "title": "Tracks",
+            "type": "object"
+          }
+        },
+        "required": [
+          "runtime_profile",
+          "sandbox_mode",
+          "knowledge_cutoff_date",
+          "daily_budget_usd",
+          "min_trials",
+          "max_consecutive_rollbacks",
+          "cooldown_cycles",
+          "slope_epsilon",
+          "min_valid_rate_floor",
+          "eval_seeds",
+          "fixed_val_subset",
+          "eval_manifest_path",
+          "tracks",
+          "benchmarks",
+          "available_models"
+        ],
+        "title": "SystemConfigSummaryResponse",
+        "type": "object"
+      },
+      "TrackBaselineRequest": {
+        "additionalProperties": false,
+        "description": "Request to execute frozen baseline runner via M16/M17/M18.",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "confirm_live": {
+            "default": false,
+            "title": "Confirm Live",
+            "type": "boolean"
+          },
+          "mock": {
+            "default": true,
+            "title": "Mock",
+            "type": "boolean"
+          },
+          "mock_delay_ms": {
+            "default": 0,
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Mock Delay Ms",
+            "type": "integer"
+          },
+          "run_budget_usd": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Run Budget Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "benchmark_id"
+        ],
+        "title": "TrackBaselineRequest",
+        "type": "object"
+      },
+      "TrackDetailResponse": {
+        "additionalProperties": false,
+        "description": "Track registry metadata, alternating axis schedule, benchmarks, and FSM state.",
+        "properties": {
+          "benchmarks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BenchmarkSpec"
+            },
+            "title": "Benchmarks",
+            "type": "array"
+          },
+          "fsm_state": {
+            "$ref": "#/components/schemas/FsmStateRecord"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/TrackScheduleConfig"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/TrackSpec"
+          }
+        },
+        "required": [
+          "spec",
+          "schedule",
+          "fsm_state"
+        ],
+        "title": "TrackDetailResponse",
+        "type": "object"
+      },
+      "TrackId": {
+        "description": "Canonical track identifiers for the dual-track architecture.",
+        "enum": [
+          "track_a",
+          "track_b"
+        ],
+        "title": "TrackId",
+        "type": "string"
+      },
+      "TrackListResponse": {
+        "additionalProperties": false,
+        "description": "All registered tracks and their current FSM/schedule state.",
+        "properties": {
+          "tracks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TrackDetailResponse"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "title": "TrackListResponse",
+        "type": "object"
+      },
+      "TrackRunRequest": {
+        "additionalProperties": false,
+        "description": "Request to execute bounded RSI evolution rounds on a track and benchmark.",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "cli_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cli Agent"
+          },
+          "confirm_live": {
+            "default": false,
+            "title": "Confirm Live",
+            "type": "boolean"
+          },
+          "island_id": {
+            "default": "island-0",
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Island Id",
+            "type": "string"
+          },
+          "mock": {
+            "default": true,
+            "title": "Mock",
+            "type": "boolean"
+          },
+          "mock_delay_ms": {
+            "default": 0,
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Mock Delay Ms",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mock",
+                  "openai",
+                  "anthropic",
+                  "local_cli"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "rounds": {
+            "default": 1,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "run_budget_usd": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Run Budget Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "benchmark_id"
+        ],
+        "title": "TrackRunRequest",
+        "type": "object"
+      },
+      "TrackScheduleConfig": {
+        "additionalProperties": false,
+        "description": "Alternating axis-freeze schedule for one track.",
+        "properties": {
+          "axes": {
+            "items": {
+              "$ref": "#/components/schemas/AxisSpec"
+            },
+            "minItems": 1,
+            "title": "Axes",
+            "type": "array"
+          },
+          "max_cycles_per_axis": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Max Cycles Per Axis",
+            "type": "integer"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "track_id",
+          "axes"
+        ],
+        "title": "TrackScheduleConfig",
+        "type": "object"
+      },
+      "TrackSpec": {
+        "additionalProperties": false,
+        "description": "Declarative registry entry mapping track directories, modules, and schedule.",
+        "properties": {
+          "baseline_runner_module": {
+            "minLength": 1,
+            "title": "Baseline Runner Module",
+            "type": "string"
+          },
+          "harness_dir": {
+            "minLength": 1,
+            "title": "Harness Dir",
+            "type": "string"
+          },
+          "judge_module": {
+            "minLength": 1,
+            "title": "Judge Module",
+            "type": "string"
+          },
+          "runner_module": {
+            "minLength": 1,
+            "title": "Runner Module",
+            "type": "string"
+          },
+          "schedule_path": {
+            "minLength": 1,
+            "title": "Schedule Path",
+            "type": "string"
+          },
+          "track_dir": {
+            "minLength": 1,
+            "title": "Track Dir",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "track_id",
+          "track_dir",
+          "runner_module",
+          "harness_dir",
+          "judge_module",
+          "baseline_runner_module",
+          "schedule_path"
+        ],
+        "title": "TrackSpec",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "FastAPI control plane (M19-M22) for Dual-Track Asymmetric L4 RSI.",
+    "title": "Dual-Track Asymmetric RSI Control Plane",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/config": {
+      "get": {
+        "description": "Return redacted effective system, benchmark, and pricing configuration.",
+        "operationId": "get_config_summary_api_v1_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SystemConfigSummaryResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Config Summary",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/env/status": {
+      "get": {
+        "description": "Return boolean-only credential and runtime environment status without secrets.",
+        "operationId": "get_env_status_api_v1_env_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RuntimeEnvStatusResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Env Status",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "description": "Sole public liveness and non-secret runtime posture probe.",
+        "operationId": "get_health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_HealthResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Health",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "description": "List background jobs ordered by created_utc DESC.",
+        "operationId": "list_jobs_api_v1_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "knowledge_ingest",
+                    "track_baseline",
+                    "track_run"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaginatedResponse_JobRecord__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Jobs",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "get": {
+        "description": "Return persisted status and result/error payload for a single job.",
+        "operationId": "get_job_api_v1_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_JobRecord_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/cancel": {
+      "post": {
+        "description": "Cooperatively cancel a queued or running job and terminate active subprocess trees.",
+        "operationId": "cancel_job_api_v1_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_JobRecord_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/events": {
+      "get": {
+        "description": "Stream resumable SSE events for job_id honoring Last-Event-ID and ?after_seq=.",
+        "operationId": "stream_job_sse_api_v1_jobs__job_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after_seq",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After Seq"
+            }
+          },
+          {
+            "in": "query",
+            "name": "last_event_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Event Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ticket"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Job Sse",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/stream-ticket": {
+      "post": {
+        "description": "Issue a bounded single-use job-bound 30s ticket for EventSource SSE streaming.",
+        "operationId": "create_stream_ticket_api_v1_jobs__job_id__stream_ticket_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_str__object__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Stream Ticket",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/v1/knowledge/ingest": {
+      "post": {
+        "description": "Validate knowledge/ path containment synchronously and enqueue async ingest job.",
+        "operationId": "ingest_knowledge_api_v1_knowledge_ingest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeIngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_JobCreateResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ingest Knowledge",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/search": {
+      "get": {
+        "description": "Search indexed evolution-diff triplets via M7 safe token-quoted FTS5 retriever.",
+        "operationId": "search_knowledge_api_v1_knowledge_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "track_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TrackId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Track Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_KnowledgeSearchResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Knowledge",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge/stats": {
+      "get": {
+        "description": "Return read-only summary counts of indexed SQLite FTS5 knowledge triplets.",
+        "operationId": "get_knowledge_stats_api_v1_knowledge_stats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_KnowledgeStatsResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Knowledge Stats",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/v1/ledger/baselines": {
+      "get": {
+        "description": "Return paginated M18 baseline records ordered by baseline_id DESC.",
+        "operationId": "list_baselines_api_v1_ledger_baselines_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "track_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TrackId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Track Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaginatedResponse_BaselineRecord__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Baselines",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/v1/ledger/costs": {
+      "get": {
+        "description": "Return daily/total API cost summary and paginated cost ledger entries.",
+        "operationId": "get_cost_summary_api_v1_ledger_costs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "utc_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Utc Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CostSummaryResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Cost Summary",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/v1/ledger/experiments": {
+      "get": {
+        "description": "Return paginated M18 experiments ordered by experiment_id DESC.",
+        "operationId": "list_experiments_api_v1_ledger_experiments_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "track_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TrackId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Track Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "valid_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Valid Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaginatedResponse_ExperimentRecord__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Experiments",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/v1/ledger/experiments/{experiment_id}": {
+      "get": {
+        "description": "Return full persisted experiment row with veto_reasons, error_buckets, and frontier flag.",
+        "operationId": "get_experiment_detail_api_v1_ledger_experiments__experiment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExperimentDetailRecord_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Experiment Detail",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/v1/ledger/meta-revisions": {
+      "get": {
+        "description": "Return paginated M3/M18 paired A/B OLS meta-revision records.",
+        "operationId": "list_meta_revisions_api_v1_ledger_meta_revisions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "track_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TrackId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Track Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PaginatedResponse_MetaRevisionRecord__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Meta Revisions",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/v1/ledger/pareto": {
+      "get": {
+        "description": "Return structured Pareto frontier groups plus M18 SSOT Markdown dashboard.",
+        "operationId": "get_pareto_dashboard_api_v1_ledger_pareto_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "track_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TrackId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Track Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ParetoDashboardResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Pareto Dashboard",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/v1/manifest/verify": {
+      "post": {
+        "description": "Invoke M16 verify_eval_manifest SSOT against eval_readonly/integrity_manifest.sha256.",
+        "operationId": "verify_manifest_api_v1_manifest_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ManifestVerifyRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ManifestVerifyResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Manifest",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/meta/evaluate": {
+      "post": {
+        "description": "Adjudicate a pending paired A/B harness revision via M3 zero-intercept OLS.",
+        "operationId": "evaluate_meta_revision_api_v1_meta_evaluate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetaEvaluateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MetaRevisionDecision_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evaluate Meta Revision",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/v1/meta/harness/{track_id}": {
+      "get": {
+        "description": "Load read-only ref-pinned harness files from M2 HarnessRegistry.",
+        "operationId": "get_meta_harness_api_v1_meta_harness__track_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ref",
+            "required": false,
+            "schema": {
+              "default": "active",
+              "minLength": 1,
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MetaHarnessResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Meta Harness",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/v1/meta/propose": {
+      "post": {
+        "description": "Propose an outer harness revision via M3 MetaEvolver (enters PENDING_AB_EVAL).",
+        "operationId": "propose_meta_revision_api_v1_meta_propose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetaProposeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MetaProposeResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose Meta Revision",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/v1/meta/state": {
+      "get": {
+        "description": "Return current M3/M18 FSM state keyed by TrackId.",
+        "operationId": "get_meta_state_api_v1_meta_state_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MetaStateResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Meta State",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/v1/tracks": {
+      "get": {
+        "description": "Return dynamic track specifications, schedules, benchmarks, and FSM states.",
+        "operationId": "list_tracks_api_v1_tracks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TrackListResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Tracks",
+        "tags": [
+          "tracks"
+        ]
+      }
+    },
+    "/api/v1/tracks/{track_id}": {
+      "get": {
+        "description": "Return dynamic track detail for a single registered track_id.",
+        "operationId": "get_track_detail_api_v1_tracks__track_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TrackDetailResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Track Detail",
+        "tags": [
+          "tracks"
+        ]
+      }
+    },
+    "/api/v1/tracks/{track_id}/baseline": {
+      "post": {
+        "description": "Enqueue an async frozen baseline evaluation job with live confirmation gate.",
+        "operationId": "run_track_baseline_api_v1_tracks__track_id__baseline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackBaselineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_JobCreateResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Track Baseline",
+        "tags": [
+          "tracks"
+        ]
+      }
+    },
+    "/api/v1/tracks/{track_id}/run": {
+      "post": {
+        "description": "Enqueue an async bounded RSI evolution run job with live confirmation gate.",
+        "operationId": "run_track_evolution_api_v1_tracks__track_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_JobCreateResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Track Evolution",
+        "tags": [
+          "tracks"
+        ]
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ]
+}

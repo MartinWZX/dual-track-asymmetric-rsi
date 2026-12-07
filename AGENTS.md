@@ -4,20 +4,20 @@ This document is the binding engineering constitution for the **Dual-Track Asymm
 
 ## 1. Global Namespace Convention (Strict Anti-Collision)
 
-- **`MS0`–`MS11`**: Construction Milestones exclusively.
-- **`M1`–`M18`**: The 18 Core Functional Modules exclusively.
-- **`R-*`**: Single-Source-of-Truth (SSOT) technical, architectural, and security rule IDs exclusively.
+- **`MS0`–`MS16`**: Construction Milestones exclusively (`MS0`–`MS11` core RSI + readiness; `MS12`–`MS16` FastAPI control plane, React web console, E2E/security verification, container deployment & CI).
+- **`M1`–`M27`**: Functional Modules exclusively (`M1`–`M18` Core RSI Modules; `M19`–`M22` FastAPI Control Plane; `M23`–`M25` Web Console; `M26` Multi-Service Deployment; `M27` Extended CI Workflows).
+- **`R-*`**: Single-Source-of-Truth (SSOT) technical, architectural, and security rule IDs exclusively (`R-M*`, `R-AUDIT-*`, `R-PRIV-*`, `R-API-1`–`R-API-8`, `R-FE-1`–`R-FE-8`, `R-E2E-1`–`R-E2E-4`, `R-DEPLOY-1`–`R-DEPLOY-6`, `R-CI-1`–`R-CI-6`).
 
 ## 2. ADR-001: Pure Python Core & Five-Layer Zero-Cycle Architecture
 
-- **Core Stack**: Pure Python 3.11+, Pydantic v2, `httpx` native REST, and SQLite (WAL) SSOT explicit FSM. Heavy orchestration frameworks (`langchain`, `langchain-*`, `langgraph`, `crewai`, `autogen`, `llama-index`) are strictly forbidden.
-- **License Policy**: Strict **MIT / Apache-2.0 only** policy for project licensing and dependencies. GPL, AGPL, LGPL, SSPL, BUSL, and unlicensed packages (explicitly including `ultralytics`) are strictly forbidden.
+- **Core Stack**: Pure Python 3.11+, Pydantic v2, `httpx` native REST, FastAPI >= 0.115 / Uvicorn >= 0.30 (pure Python, no `[standard]`), and SQLite (WAL) SSOT explicit FSM. Heavy orchestration frameworks (`langchain`, `langchain-*`, `langgraph`, `crewai`, `autogen`, `llama-index`) are strictly forbidden.
+- **License Policy**: Strict **MIT / Apache-2.0 / BSD / ISC** policy for project licensing and direct dependencies (`THIRD_PARTY_NOTICES.md`). GPL, AGPL, LGPL, SSPL, BUSL, and unlicensed packages (explicitly including `ultralytics`) are strictly forbidden. Frontend transitive lockfile trees (`frontend/package-lock.json`) additionally permit build-time `MPL-2.0`, `0BSD`, `CC-BY-4.0`, and `Unlicense` while forbidding all copyleft.
 - **Five-Layer Unidirectional Dependency Architecture** (enforced via AST by `R-AUDIT-6`):
-  - **L0 (`src/contracts/`)** `[ABS-RO]`: Python stdlib + `pydantic`/`pyyaml` only. Zero upward imports of `src.{outer,knowledge_engine,orchestrator,runtime,cli}`, `scripts.`, `tracks.`, or `eval_readonly.`.
+  - **L0 (`src/contracts/`)** `[ABS-RO]`: Python stdlib + `pydantic`/`pyyaml` only. Zero upward imports of `src.{outer,knowledge_engine,orchestrator,runtime,cli,api}`, `scripts.`, `tracks.`, or `eval_readonly.`.
   - **L1 (`eval_readonly/judges/`, `eval_readonly/datasets/`)** `[ABS-RO]`: `eval_readonly/judges/` must be **100% pure Python stdlib** (verified against `sys.stdlib_module_names`; relative imports restricted to `level == 1`). Zero third-party packages, zero `src.`, `tracks.`, `scripts.`, or `eval_readonly.baselines`.
-  - **L2 (`src/outer/`, `src/knowledge_engine/`, `src/orchestrator/`, `src/runtime/`)** `[ABS-RO]`: May only import downward from `src/contracts/`. The four subsystems **must never directly import each other**; cross-subsystem coordination happens strictly via L0 `Protocol` injection. Zero imports of `scripts.`, `tracks.`, or `eval_readonly.`. Manifest verification SSOT lives in `src/runtime/sandbox_runner.py`; Pareto dashboard formatting SSOT lives in `src/runtime/ledger.py`.
+  - **L2 (`src/outer/`, `src/knowledge_engine/`, `src/orchestrator/`, `src/runtime/`)** `[ABS-RO]`: May only import downward from `src/contracts/`. The four subsystems **must never directly import each other**; cross-subsystem coordination happens strictly via L0 `Protocol` injection. Zero imports of `src.api`, `src.cli`, `scripts.`, `tracks.`, or `eval_readonly.`. Manifest verification SSOT lives in `src/runtime/sandbox_runner.py`; Pareto dashboard formatting SSOT lives in `src/runtime/ledger.py`.
   - **L3 (`tracks/track_a_llm/`, `tracks/track_b_vision/`, `eval_readonly/baselines/`)**: Zero imports of `src.`, `scripts.`, or `eval_readonly.judges`. Must implement the unified Two-Phase Runner CLI contract (`--phase train` / `--phase infer`). Evolvable modules strictly follow `Scaffold-Owns-IO` (`runner.py` is `[ABS-RO]`, evolvable axis files are `[EVOLVE]` pure compute/data structures).
-  - **L4 (`src/cli.py`, `scripts/`, `configs/`, `harnesses/`, `knowledge/`)**: `src/cli.py` is the sole composition root allowed to wire L2 engines together (`src.{contracts,outer,knowledge_engine,orchestrator,runtime}`), and must not import `scripts.`, `tracks.`, or `eval_readonly.`. `scripts/` must not directly import `tracks.` or `eval_readonly.`; `verify_readonly_hash.py` reuses `sandbox_runner.py` and `export_pareto_dashboard.py` reuses `ledger.py`. Both `scripts/audit_consistency.py` and `scripts/audit_privacy.py` must remain **100% pure stdlib**.
+  - **L4 (`src/cli.py`, `src/api/`, `scripts/`, `configs/`, `harnesses/`, `knowledge/`, `deploy/`, `frontend/`)**: `src/cli.py` and `src/api/` are the sole composition roots allowed to wire L2 engines together (`src.{contracts,outer,knowledge_engine,orchestrator,runtime}`); `src/api/` must not import `src.cli`, `scripts.`, `tracks.`, or `eval_readonly.`, and `src/cli.py` must not import `scripts.`, `tracks.`, or `eval_readonly.`. `scripts/` must not directly import `tracks.` or `eval_readonly.`; `verify_readonly_hash.py` reuses `sandbox_runner.py` and `export_pareto_dashboard.py` reuses `ledger.py`. `scripts/audit_consistency.py`, `scripts/audit_privacy.py`, `scripts/run_e2e_stack.py`, and `scripts/smoke_deploy_check.py` must remain **100% pure stdlib**.
 
 ## 3. Multi-Agent Collaboration Matrix (1 Orchestrator + 6 Specialists)
 
@@ -35,7 +35,7 @@ All roles maintain a single canonical prompt template under `.agents/roles/` and
 
 ## 4. Execution Discipline & Anti-Hallucination Laws
 
-1. **One Milestone Per Session**: Advance at most 1 milestone (`MS0`–`MS11`) per session, merge `--no-ff` to `main`, tag `milestone-X-verified`, sync remote, update local untracked `HANDOFF.md` with the 6-section schema, and stop.
+1. **One Milestone Per Session**: Advance at most 1 milestone (`MS0`–`MS16`) per session, merge `--no-ff` to `main`, sync remote (and tag `milestone-X-verified` only when explicitly authorized for `MS0`–`MS11`), update local untracked `HANDOFF.md` with the 6-section schema, and stop.
 2. **Physical Anti-Fitting TDD**: Always author `A3` blind tests from specs/contracts BEFORE `A2` writes implementation (or concurrently in isolated contexts). Run `mypy` pre-alignment before `pytest` adjudication. Max 3 logic rework cycles per milestone before halting for architectural escalation.
 3. **Commit & Metadata Hygiene**:
    - Repository `user.email` and all Commit/Tag/trailer emails must match the strict whitelist: `*@users.noreply.github.com`, `*@*.invalid`, or `*@example.com`.
@@ -49,7 +49,7 @@ All roles maintain a single canonical prompt template under `.agents/roles/` and
 
 ## 5. Stage-Aware Seven-Gate Closeout Checklist
 
-Every milestone `MS0`–`MS11` must exit 0 on all 7 gates before merging to `main` (use `--frozen` on `uv run` from `MS1` onward):
+Every milestone `MS0`–`MS16` must exit 0 on all 7 gates before merging to `main` (use `--frozen` on `uv run` from `MS1` onward):
 1. `uv run [--frozen] ruff check <stage_targets>`
 2. `uv run [--frozen] mypy --strict <stage_non_test_targets> && uv run [--frozen] mypy tests`
 3. `uv run [--frozen] python scripts/audit_consistency.py --stage <msX> --base-ref main --allowed-prefixes <prefixes> --deviation-log PROGRESS.md`

@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from scripts.audit_consistency import (
+    CLI_SUBCOMMAND_MILESTONE_REGISTRY,
     FILE_MILESTONE_REGISTRY,
+    FRONTEND_PREFIX_MILESTONE_REGISTRY,
     RUNTIME_AND_IGNORED_WHITELIST,
     AuditFinding,
     AuditResult,
@@ -74,7 +76,7 @@ def _minimal_content_for(rel_path: str, stage: str) -> str:
             "| :--- | :--- | :--- | :--- |\n"
         )
     if rel_path == "src/cli.py":
-        return (
+        cmds = (
             "def verify() -> int:\n"
             "    return 0\n\n"
             "def ingest() -> int:\n"
@@ -85,6 +87,20 @@ def _minimal_content_for(rel_path: str, stage: str) -> str:
             "    return 0\n\n"
             "def report() -> int:\n"
             "    return 0\n"
+        )
+        if _milestone_num(stage) >= 12:
+            cmds += (
+                "\ndef serve() -> int:\n"
+                "    return 0\n\n"
+                "def export_openapi() -> int:\n"
+                "    return 0\n"
+            )
+        return cmds
+    if rel_path in {"docs/FRONTEND_INTEGRATION.md", "docs/FRONTEND_INTEGRATION.en.md"}:
+        return (
+            "[简体中文](./FRONTEND_INTEGRATION.md) | [English](./FRONTEND_INTEGRATION.en.md)\n\n"
+            "# Frontend Integration\n\n"
+            "```bash\necho ok\n```\n"
         )
     if rel_path in {"README.md", "README.en.md"}:
         modules_line = " ".join(f"M{i}" for i in range(1, 19))
@@ -131,6 +147,18 @@ def _init_stage_repo(
             file_path.parent.mkdir(parents=True, exist_ok=True)
             file_path.write_text(_minimal_content_for(rel_path, stage), encoding="utf-8")
 
+    for fe_entry, fe_ms in FRONTEND_PREFIX_MILESTONE_REGISTRY.items():
+        if _milestone_num(fe_ms) <= target_num:
+            if fe_entry.endswith("/"):
+                (root / fe_entry).mkdir(parents=True, exist_ok=True)
+            else:
+                fe_path = root / fe_entry
+                fe_path.parent.mkdir(parents=True, exist_ok=True)
+                if fe_entry == "frontend/package-lock.json":
+                    fe_path.write_text('{"lockfileVersion": 3, "packages": {}}\n', encoding="utf-8")
+                else:
+                    fe_path.write_text("{}\n", encoding="utf-8")
+
     if init_git:
         _git(root, "init", "-b", "main")
         _git(root, "config", "user.name", "Test Bot")
@@ -172,11 +200,17 @@ def _all_prefixes() -> Sequence[str]:
         "docs/",
         "harnesses/",
         "knowledge/",
+        "frontend/",
+        "deploy/",
         ".agents/",
         ".githooks/",
         ".github/",
         "LICENSE",
         "Dockerfile.sandbox",
+        "THIRD_PARTY_NOTICES.md",
+        ".dockerignore",
+        "docker-compose.yml",
+        "docker-compose.gpu.yml",
         "README.md",
         "README.en.md",
         "pyproject.toml",
@@ -189,7 +223,7 @@ def _all_prefixes() -> Sequence[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_registry_exact_151_files_and_milestone_counts() -> None:
+def test_registry_exact_151_baseline_and_ms16_milestone_counts() -> None:
     expected_counts = {
         "ms0": 29,
         "ms1": 23,
@@ -203,12 +237,32 @@ def test_registry_exact_151_files_and_milestone_counts() -> None:
         "ms9": 2,
         "ms10": 1,
         "ms11": 15,
+        "ms12": 26,
+        "ms13": 8,
+        "ms15": 8,
+        "ms16": 1,
     }
-    assert len(FILE_MILESTONE_REGISTRY) == 151
     actual_counts: dict[str, int] = {}
     for ms in FILE_MILESTONE_REGISTRY.values():
         actual_counts[ms] = actual_counts.get(ms, 0) + 1
     assert actual_counts == expected_counts
+    baseline_ms0_ms11 = sum(v for k, v in actual_counts.items() if _milestone_num(k) <= 11)
+    assert baseline_ms0_ms11 == 151
+    assert len(FILE_MILESTONE_REGISTRY) == 194
+    assert FILE_MILESTONE_REGISTRY[".github/workflows/ci.yml"] == "ms11"
+    assert FILE_MILESTONE_REGISTRY["THIRD_PARTY_NOTICES.md"] == "ms12"
+    assert FILE_MILESTONE_REGISTRY["tests/unit/test_ci_workflows.py"] == "ms16"
+    assert CLI_SUBCOMMAND_MILESTONE_REGISTRY == {
+        "verify": "ms7",
+        "ingest": "ms7",
+        "baseline": "ms7",
+        "run": "ms7",
+        "report": "ms7",
+        "serve": "ms12",
+        "export-openapi": "ms12",
+    }
+    assert FRONTEND_PREFIX_MILESTONE_REGISTRY["frontend/src/"] == "ms13"
+    assert FRONTEND_PREFIX_MILESTONE_REGISTRY["frontend/e2e/"] == "ms14"
     assert isinstance(RUNTIME_AND_IGNORED_WHITELIST, frozenset)
     for item in ("HANDOFF.md", ".env", "workspace/", "ledger.sqlite", "predictions.jsonl"):
         assert item in RUNTIME_AND_IGNORED_WHITELIST
@@ -1278,3 +1332,232 @@ def test_privacy_cli_main_and_json_output(
     fail_payload = json.loads(capsys.readouterr().out)
     assert fail_payload["passed"] is False
     assert len(fail_payload["findings"]) >= 1
+
+
+def test_ms12_gate_upgrades_api_layer_frontend_and_package_lock(tmp_path: Path) -> None:
+    # 1) R-AUDIT-4 ignores HTTP routes starting with /, validates frontend/ prefixes,
+    #    stage-gates serve/export-openapi to ms12, and checks FRONTEND_INTEGRATION parity at ms13+
+    repo = _init_stage_repo(tmp_path / "r12", "ms12")
+    (repo / "docs" / "API_SPEC.md").write_text(
+        "# API Spec\n\n"
+        "Health route: [Health](/api/v1/health)\n"
+        "Future UI: `frontend/src/App.tsx` and `deploy/nginx.conf`\n"
+        "CLI: `rsi serve` and `rsi export-openapi`\n",
+        encoding="utf-8",
+    )
+    ok_ms12 = run_consistency_audit(
+        repo,
+        "ms12",
+        base_ref="main",
+        allowed_prefixes=_all_prefixes(),
+    )
+    assert ok_ms12.passed, f"Unexpected findings at ms12: {ok_ms12.findings}"
+
+    # Unregistered frontend/ file fails R-AUDIT-4
+    (repo / "docs" / "API_SPEC.md").write_text(
+        "# API Spec\n\nBad path `frontend/rogue.ts`\n",
+        encoding="utf-8",
+    )
+    bad_fe = run_consistency_audit(
+        repo,
+        "ms12",
+        base_ref="main",
+        allowed_prefixes=_all_prefixes(),
+    )
+    assert not bad_fe.passed
+    assert any(f.rule_id == "R-AUDIT-4" for f in bad_fe.findings)
+    (repo / "docs" / "API_SPEC.md").write_text("# API Spec\n", encoding="utf-8")
+
+    # 2) R-AUDIT-6: src/api/ is L4 composition root; L0-L3 cannot import src.api;
+    #    scripts/run_e2e_stack.py and scripts/smoke_deploy_check.py must be pure stdlib
+    (repo / "src" / "api" / "app.py").write_text(
+        "from src.contracts.schemas.common import TrackId\n"
+        "from src.runtime.ledger import SqliteLedger\n"
+        "X = (TrackId, SqliteLedger)\n",
+        encoding="utf-8",
+    )
+    ok_api = run_consistency_audit(
+        repo,
+        "ms12",
+        base_ref="main",
+        allowed_prefixes=_all_prefixes(),
+    )
+    assert ok_api.passed
+
+    for rel, code in (
+        ("src/api/bad_tracks.py", "from tracks.track_a_llm import runner\nX = runner\n"),
+        ("src/api/bad_cli.py", "from src import cli\nX = cli\n"),
+        ("src/contracts/bad_api.py", "from src.api import app\nX = app\n"),
+        ("src/outer/bad_api.py", "from src.api import app\nX = app\n"),
+    ):
+        target = repo / rel
+        target.write_text(code, encoding="utf-8")
+        res = run_consistency_audit(
+            repo,
+            "ms12",
+            base_ref="main",
+            allowed_prefixes=_all_prefixes(),
+        )
+        assert not res.passed, f"Expected R-AUDIT-6 failure for {rel}"
+        assert any(f.rule_id == "R-AUDIT-6" for f in res.findings)
+        target.unlink()
+
+    # 3) R-AUDIT-4 bilingual FRONTEND_INTEGRATION parity + R-AUDIT-5 package-lock.json
+    repo15 = _init_stage_repo(tmp_path / "r15", "ms15")
+    (repo15 / "scripts" / "run_e2e_stack.py").write_text(
+        "import yaml\nX = yaml\n", encoding="utf-8"
+    )
+    bad_e2e_stdlib = run_consistency_audit(
+        repo15,
+        "ms15",
+        base_ref="main",
+        allowed_prefixes=_all_prefixes(),
+    )
+    assert not bad_e2e_stdlib.passed
+    assert any(f.rule_id == "R-AUDIT-6" for f in bad_e2e_stdlib.findings)
+    (repo15 / "scripts" / "run_e2e_stack.py").write_text(
+        "import json\nX = json\n", encoding="utf-8"
+    )
+
+    (repo15 / "scripts" / "smoke_deploy_check.py").write_text(
+        "import httpx\nX = httpx\n", encoding="utf-8"
+    )
+    bad_smoke_stdlib = run_consistency_audit(
+        repo15,
+        "ms15",
+        base_ref="main",
+        allowed_prefixes=_all_prefixes(),
+    )
+    assert not bad_smoke_stdlib.passed
+    assert any(f.rule_id == "R-AUDIT-6" for f in bad_smoke_stdlib.findings)
+    (repo15 / "scripts" / "smoke_deploy_check.py").write_text(
+        "import urllib.request\nX = urllib.request\n", encoding="utf-8"
+    )
+
+    (repo15 / "frontend" / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "rsi-console",
+                "license": "MIT",
+                "dependencies": {"react": "^19.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (repo15 / "frontend" / "package-lock.json").write_text(
+        json.dumps(
+            {
+                "lockfileVersion": 3,
+                "packages": {
+                    "": {"license": "MIT"},
+                    "node_modules/react": {
+                        "version": "19.0.0",
+                        "resolved": "https://registry.npmjs.org/react/-/react-19.0.0.tgz",
+                        "integrity": "sha512-" + "sk" + "-proj-notasecretIntegrityHash==",
+                        "license": "MIT",
+                    },
+                    "node_modules/build-tool": {
+                        "version": "1.0.0",
+                        "resolved": "https://registry.npmjs.org/build-tool/-/build-tool-1.0.0.tgz",
+                        "integrity": "sha512-abc==",
+                        "license": "MPL-2.0",
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    ok_fe = run_consistency_audit(
+        repo15,
+        "ms15",
+        base_ref="main",
+        allowed_prefixes=_all_prefixes(),
+    )
+    assert ok_fe.passed
+
+    # Copyleft in package-lock.json fails R-AUDIT-5
+    (repo15 / "frontend" / "package-lock.json").write_text(
+        json.dumps(
+            {
+                "lockfileVersion": 3,
+                "packages": {
+                    "node_modules/badpkg": {
+                        "version": "1.0.0",
+                        "resolved": "https://registry.npmjs.org/badpkg/-/badpkg-1.0.0.tgz",
+                        "license": "GPL-3.0-only",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    bad_gpl = run_consistency_audit(
+        repo15,
+        "ms15",
+        base_ref="main",
+        allowed_prefixes=_all_prefixes(),
+    )
+    assert not bad_gpl.passed
+    assert any(f.rule_id == "R-AUDIT-5" for f in bad_gpl.findings)
+
+    # 4) Privacy audit for frontend/package-lock.json
+    priv_dir = tmp_path / "priv_pkg"
+    priv_dir.mkdir(parents=True, exist_ok=True)
+    priv_repo = _init_privacy_repo(priv_dir)
+    (priv_repo / "frontend").mkdir(parents=True)
+    lock_path = priv_repo / "frontend" / "package-lock.json"
+    # Valid lockfile: integrity SRI skipped even if high entropy, resolved on registry.npmjs.org
+    lock_path.write_text(
+        json.dumps(
+            {
+                "lockfileVersion": 3,
+                "packages": {
+                    "node_modules/react": {
+                        "version": "19.0.0",
+                        "resolved": "https://registry.npmjs.org/react/-/react-19.0.0.tgz",
+                        "integrity": "sha512-xK9$mP2qR7vZ4nW8jB5tY1cL6hF3==",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert run_privacy_audit(priv_repo, "all").passed
+
+    # Bad resolved URL
+    lock_path.write_text(
+        json.dumps(
+            {
+                "lockfileVersion": 3,
+                "packages": {
+                    "node_modules/react": {
+                        "resolved": "https://evil.example.com/react.tgz",
+                        "integrity": "sha512-abc==",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    bad_res = run_privacy_audit(priv_repo, "all")
+    assert not bad_res.passed
+    assert any(f.rule_id == "R-PRIV-2" for f in bad_res.findings)
+
+    # Host path in remaining field
+    lock_path.write_text(
+        json.dumps(
+            {
+                "lockfileVersion": 3,
+                "packages": {
+                    "node_modules/local": {
+                        "resolved": "",
+                        "note": "/home/" + "alice/secret",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    bad_host = run_privacy_audit(priv_repo, "all")
+    assert not bad_host.passed
+    assert any(f.rule_id == "R-PRIV-2" for f in bad_host.findings)
