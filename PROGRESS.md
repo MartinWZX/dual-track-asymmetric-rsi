@@ -156,3 +156,12 @@
   - Backend: pure-stdlib `scripts/run_e2e_stack.py`, `tests/security/test_api_security.py` (11 red-team tests), `tests/integration/test_api_e2e.py` (4 ASGI+SSE E2E tests), `tests/security/test_spec_code_consistency.py` (`docs/openapi.json` byte-for-byte drift lock + L4 `src/api/` isolation), `docs/FRONTEND_INTEGRATION.md` & `docs/FRONTEND_INTEGRATION.en.md`.
   - Frontend: `docs/FRONTEND_SPEC.md`, `docs/UI_DESIGN_SPEC.md`, `docs/references/frontend_reference_analysis.md`, `frontend/` (`M23`–`M26` React 19 + TS 5 + Vite 6 + Tailwind v4 + ECharts SVG Precision Lab Observatory, `package-lock.json` `205,053` bytes, `https://registry.npmjs.org/` only, zero copyleft), `THIRD_PARTY_NOTICES.md` merged.
 - **Dual-Stack Verification**: `ruff check` (exit 0), `mypy --strict` & `mypy tests` (exit 0), `audit_consistency.py --stage ms13` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, `219` scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `export_openapi.py --check docs/openapi.json` (exit 0), `pytest` (`769 passed, 4 deselected`), `frontend` `check:api`/`typecheck`/`lint`/`vitest` (`10 passed`)/`build` (all exit 0).
+
+## MS14 Empirical Verification Evidence
+
+- **Main Commit SHA**: `3f5f10a` (single `main` branch, zero tags, local `feat/milestone-14` deleted)
+- **Playwright E2E & Frontend Red-Team (`M27`)**:
+  - `frontend/tests/security/security_redteam.test.ts`: XSS escaping, zero CDNs/sinks/`localStorage`/query-token/hardcoded loopback URLs/`*_truth.jsonl`, `confirm_live` guard, 5,000-entry SSE ring-buffer cap.
+  - `frontend/tests/integration/console_e2e.test.tsx`: multi-page React Testing Library end-to-end tests.
+  - `frontend/playwright.config.ts` & `frontend/e2e/console.spec.ts`: `8 passed (12.5s)` covering all 10 real-button browser scenarios via `scripts/run_e2e_stack.py` against ephemeral FastAPI + Vite preview (`zero page.route mocks`, zero `pageerror`, zero `5xx`).
+- **Dual-Stack Verification**: `ruff check` (exit 0), `mypy --strict` & `mypy tests` (exit 0), `audit_consistency.py --stage ms14` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, `223` scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `export_openapi.py --check docs/openapi.json` (exit 0), `pytest` (`769 passed, 4 deselected`), `vitest` (`5 files, 16 passed`), `vite build` (exit 0), `run_e2e_stack.py` (`8 passed`).
