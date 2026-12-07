@@ -108,4 +108,4 @@
 | `MS13` | API security/E2E, stack launcher & React/TS console (`M23`–`M26`) | `21f1def` |
 | `MS14` | Playwright 10-scenario real-button E2E & frontend red-team (`M27`) | `3f5f10a` |
 | `MS15` | Docker Compose, Nginx same-origin proxy, GPU overlay & smoke check | `7c6f4ef` |
-| `MS16` | 5-job GitHub Actions CI, bilingual docs merge & single-`main` cleanup | Pending `main` merge (`feat/milestone-16` verified) |
+| `MS16` | 5-job GitHub Actions CI, bilingual docs merge & single-`main` cleanup | `a449121` |
