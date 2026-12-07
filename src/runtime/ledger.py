@@ -11,10 +11,18 @@ from pathlib import Path
 from typing import cast
 
 from src.contracts.exceptions import ReadOnlyViolationError
+from src.contracts.schemas.api import (
+    ApiCostLedgerEntry,
+    BaselineRecord,
+    ExperimentDetailRecord,
+    MetaRevisionRecord,
+    ParetoFrontierGroup,
+)
 from src.contracts.schemas.common import AbArm, ApiCostRecord, RunStatus, TrackId, VramScope
 from src.contracts.schemas.eval_report import EvalReport, ExperimentRecord
 from src.contracts.schemas.meta_review import (
     FsmStateRecord,
+    MetaDecisionKind,
     MetaRevisionDecision,
 )
 
@@ -681,6 +689,318 @@ class SqliteLedger:
                 entry.unlink()
             pruned.append(entry)
         return pruned
+
+    @staticmethod
+    def _validate_pagination(limit: int, offset: int) -> None:
+        if limit < 1 or limit > 200:
+            raise ValueError(f"Pagination limit must be in [1, 200], got {limit}")
+        if offset < 0:
+            raise ValueError(f"Pagination offset must be >= 0, got {offset}")
+
+    def query_experiments(
+        self,
+        *,
+        track_id: TrackId | None = None,
+        benchmark_id: str | None = None,
+        valid_only: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[ExperimentRecord], int]:
+        """Pure read-only paginated query over experiments ordered by experiment_id DESC."""
+        self._validate_pagination(limit, offset)
+        clauses: list[str] = []
+        params: list[str | int] = []
+        if track_id is not None:
+            clauses.append("track_id = ?")
+            params.append(track_id.value)
+        if benchmark_id is not None:
+            clauses.append("benchmark_id = ?")
+            params.append(benchmark_id)
+        if valid_only:
+            clauses.append("valid = 1")
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
+        with self._connect() as conn:
+            count_row = conn.execute(
+                f"SELECT COUNT(*) AS cnt FROM experiments {where_sql};",
+                tuple(params),
+            ).fetchone()
+            total = int(count_row["cnt"]) if count_row is not None else 0
+            rows = conn.execute(
+                f"SELECT * FROM experiments {where_sql} "
+                "ORDER BY experiment_id DESC LIMIT ? OFFSET ?;",
+                (*params, limit, offset),
+            ).fetchall()
+        return [_row_to_experiment(r) for r in rows], total
+
+    def get_experiment(self, experiment_id: int) -> ExperimentDetailRecord | None:
+        """Return full experiment detail with veto_reasons, error_buckets, and frontier flag."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM experiments WHERE experiment_id = ?;",
+                (experiment_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            group_rows = conn.execute(
+                "SELECT * FROM experiments WHERE track_id = ? AND benchmark_id = ? "
+                "ORDER BY experiment_id ASC;",
+                (str(row["track_id"]), str(row["benchmark_id"])),
+            ).fetchall()
+
+        group_records = [_row_to_experiment(r) for r in group_rows]
+        frontier_ids = {rec.experiment_id for rec in _pareto_non_dominated(group_records)}
+        raw_veto = json.loads(str(row["veto_reasons_json"]))
+        raw_buckets = json.loads(str(row["error_buckets_json"]))
+        return ExperimentDetailRecord(
+            experiment_id=int(row["experiment_id"]),
+            track_id=TrackId(str(row["track_id"])),
+            benchmark_id=str(row["benchmark_id"]),
+            island_id=str(row["island_id"]),
+            axis_id=str(row["axis_id"]),
+            code_commit_hash=str(row["code_commit_hash"]),
+            harness_commit_hash=str(row["harness_commit_hash"]),
+            eval_manifest_sha256=str(row["eval_manifest_sha256"]),
+            config_sha256=str(row["config_sha256"]),
+            primary_score=float(row["primary_score"]),
+            effective_fps=float(row["effective_fps"]),
+            peak_vram_mb=float(row["peak_vram_mb"]),
+            vram_scope=cast(VramScope, str(row["vram_scope"])),
+            valid=bool(int(row["valid"])),
+            veto_reasons=tuple(str(item) for item in raw_veto),
+            error_buckets={str(k): int(v) for k, v in raw_buckets.items()},
+            applied_constraints_sha256=str(row["applied_constraints_sha256"]),
+            ab_arm=cast(AbArm, str(row["ab_arm"])),
+            meta_revision_id=(
+                int(row["meta_revision_id"]) if row["meta_revision_id"] is not None else None
+            ),
+            created_utc=str(row["created_utc"]),
+            is_frontier=(int(row["experiment_id"]) in frontier_ids),
+        )
+
+    def query_baselines(
+        self,
+        *,
+        track_id: TrackId | None = None,
+        benchmark_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[BaselineRecord], int]:
+        """Pure read-only paginated query over baselines ordered by baseline_id DESC."""
+        self._validate_pagination(limit, offset)
+        clauses: list[str] = []
+        params: list[str | int] = []
+        if track_id is not None:
+            clauses.append("track_id = ?")
+            params.append(track_id.value)
+        if benchmark_id is not None:
+            clauses.append("benchmark_id = ?")
+            params.append(benchmark_id)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
+        with self._connect() as conn:
+            count_row = conn.execute(
+                f"SELECT COUNT(*) AS cnt FROM baselines {where_sql};",
+                tuple(params),
+            ).fetchone()
+            total = int(count_row["cnt"]) if count_row is not None else 0
+            rows = conn.execute(
+                f"SELECT * FROM baselines {where_sql} "
+                "ORDER BY baseline_id DESC LIMIT ? OFFSET ?;",
+                (*params, limit, offset),
+            ).fetchall()
+
+        records: list[BaselineRecord] = []
+        for row in rows:
+            raw_veto = json.loads(str(row["veto_reasons_json"]))
+            raw_buckets = json.loads(str(row["error_buckets_json"]))
+            records.append(
+                BaselineRecord(
+                    baseline_id=int(row["baseline_id"]),
+                    track_id=TrackId(str(row["track_id"])),
+                    benchmark_id=str(row["benchmark_id"]),
+                    baseline_name=str(row["baseline_name"]),
+                    code_commit_hash=str(row["code_commit_hash"]),
+                    harness_commit_hash=str(row["harness_commit_hash"]),
+                    eval_manifest_sha256=str(row["eval_manifest_sha256"]),
+                    config_sha256=str(row["config_sha256"]),
+                    primary_score=float(row["primary_score"]),
+                    effective_fps=float(row["effective_fps"]),
+                    peak_vram_mb=float(row["peak_vram_mb"]),
+                    vram_scope=cast(VramScope, str(row["vram_scope"])),
+                    valid=bool(int(row["valid"])),
+                    veto_reasons=tuple(str(item) for item in raw_veto),
+                    error_buckets={str(k): int(v) for k, v in raw_buckets.items()},
+                    applied_constraints_sha256=str(row["applied_constraints_sha256"]),
+                    created_utc=str(row["created_utc"]),
+                )
+            )
+        return records, total
+
+    def query_meta_revisions(
+        self,
+        *,
+        track_id: TrackId | None = None,
+        benchmark_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[MetaRevisionRecord], int]:
+        """Pure read-only paginated query over meta_revisions ordered by revision_id DESC."""
+        self._validate_pagination(limit, offset)
+        clauses: list[str] = []
+        params: list[str | int] = []
+        if track_id is not None:
+            clauses.append("track_id = ?")
+            params.append(track_id.value)
+        if benchmark_id is not None:
+            clauses.append("benchmark_id = ?")
+            params.append(benchmark_id)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
+        with self._connect() as conn:
+            count_row = conn.execute(
+                f"SELECT COUNT(*) AS cnt FROM meta_revisions {where_sql};",
+                tuple(params),
+            ).fetchone()
+            total = int(count_row["cnt"]) if count_row is not None else 0
+            rows = conn.execute(
+                f"SELECT * FROM meta_revisions {where_sql} "
+                "ORDER BY revision_id DESC LIMIT ? OFFSET ?;",
+                (*params, limit, offset),
+            ).fetchall()
+
+        records = [
+            MetaRevisionRecord(
+                revision_id=int(row["revision_id"]),
+                track_id=TrackId(str(row["track_id"])),
+                benchmark_id=str(row["benchmark_id"]),
+                decision=cast(MetaDecisionKind, str(row["decision"])),
+                k_base=float(row["k_base"]),
+                k_cand=float(row["k_cand"]),
+                delta_k=float(row["delta_k"]),
+                r_valid=float(row["r_valid"]),
+                common_prefix_n=int(row["common_prefix_n"]),
+                new_status=cast(RunStatus, str(row["new_status"])),
+                new_active_harness_commit=str(row["new_active_harness_commit"]),
+                best_frontier_commit=(
+                    str(row["best_frontier_commit"])
+                    if row["best_frontier_commit"] is not None
+                    else None
+                ),
+                consecutive_rollbacks=int(row["consecutive_rollbacks"]),
+                cooldown_remaining=int(row["cooldown_remaining"]),
+                created_utc=str(row["created_utc"]),
+            )
+            for row in rows
+        ]
+        return records, total
+
+    def query_costs(
+        self,
+        *,
+        utc_date: str | None = None,
+        provider: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[ApiCostLedgerEntry], int, float]:
+        """Pure read-only paginated query over api_cost_ledger with aggregate USD total."""
+        self._validate_pagination(limit, offset)
+        clauses: list[str] = []
+        params: list[str | int] = []
+        if utc_date is not None:
+            clauses.append("utc_date = ?")
+            params.append(utc_date)
+        if provider is not None:
+            clauses.append("provider = ?")
+            params.append(provider)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
+        with self._connect() as conn:
+            agg_row = conn.execute(
+                f"SELECT COUNT(*) AS cnt, COALESCE(SUM(cost_usd), 0.0) AS total_cost "
+                f"FROM api_cost_ledger {where_sql};",
+                tuple(params),
+            ).fetchone()
+            total = int(agg_row["cnt"]) if agg_row is not None else 0
+            total_cost = float(agg_row["total_cost"]) if agg_row is not None else 0.0
+            rows = conn.execute(
+                f"SELECT * FROM api_cost_ledger {where_sql} ORDER BY id DESC LIMIT ? OFFSET ?;",
+                (*params, limit, offset),
+            ).fetchall()
+
+        entries = [
+            ApiCostLedgerEntry(
+                id=int(row["id"]),
+                model=str(row["model"]),
+                provider=str(row["provider"]),
+                utc_date=str(row["utc_date"]),
+                uncached_input_tokens=int(row["uncached_input_tokens"]),
+                cache_read_tokens=int(row["cache_read_tokens"]),
+                cache_write_tokens=int(row["cache_write_tokens"]),
+                output_tokens=int(row["output_tokens"]),
+                cost_usd=float(row["cost_usd"]),
+                usage_estimated=bool(int(row["usage_estimated"])),
+                call_kind=str(row["call_kind"]),
+                created_utc=str(row["created_utc"]),
+            )
+            for row in rows
+        ]
+        return entries, total, total_cost
+
+    def get_pareto_frontier(
+        self,
+        *,
+        track_id: TrackId | None = None,
+        benchmark_id: str | None = None,
+    ) -> list[ParetoFrontierGroup]:
+        """Return Pareto non-dominated frontier groups filtered by track_id/benchmark_id."""
+        clauses: list[str] = []
+        params: list[str] = []
+        if track_id is not None:
+            clauses.append("track_id = ?")
+            params.append(track_id.value)
+        if benchmark_id is not None:
+            clauses.append("benchmark_id = ?")
+            params.append(benchmark_id)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM experiments {where_sql} ORDER BY experiment_id ASC;",
+                tuple(params),
+            ).fetchall()
+
+        by_group: dict[tuple[TrackId, str], list[ExperimentRecord]] = {}
+        for row in rows:
+            rec = _row_to_experiment(row)
+            by_group.setdefault((rec.track_id, rec.benchmark_id), []).append(rec)
+
+        groups: list[ParetoFrontierGroup] = []
+        for (tid, bid), recs in sorted(by_group.items(), key=lambda x: (x[0][0].value, x[0][1])):
+            frontier = sorted(
+                _pareto_non_dominated(recs),
+                key=lambda r: (-r.primary_score, -r.effective_fps, r.peak_vram_mb, r.experiment_id),
+            )
+            groups.append(
+                ParetoFrontierGroup(
+                    track_id=tid,
+                    benchmark_id=bid,
+                    frontier_experiments=tuple(frontier),
+                    total_experiments=len(recs),
+                    valid_experiments=sum(1 for r in recs if r.valid),
+                )
+            )
+        return groups
+
+    def list_fsm_states(self) -> dict[TrackId, FsmStateRecord]:
+        """Return all persisted track FSM states keyed by TrackId."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT track_id FROM fsm_state ORDER BY track_id ASC;").fetchall()
+        states: dict[TrackId, FsmStateRecord] = {}
+        for row in rows:
+            tid = TrackId(str(row["track_id"]))
+            states[tid] = self.get_fsm_state(tid)
+        return states
 
 
 def format_pareto_dashboard(ledger: SqliteLedger) -> str:

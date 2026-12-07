@@ -19,6 +19,7 @@ from src.contracts.interfaces import (
     JudgeAdapterProtocol,
     KnowledgeRetrieverProtocol,
     LedgerProtocol,
+    LedgerQueryProtocol,
     MetaEvolverProtocol,
     PatchEngineProtocol,
     PlannerProtocol,
@@ -34,6 +35,43 @@ from src.contracts.redactor import (
     redact_mapping,
     redact_text,
     redact_url,
+)
+from src.contracts.schemas.api import (
+    ApiCostLedgerEntry,
+    ApiErrorDetail,
+    ApiResponse,
+    BaselineRecord,
+    CostSummaryResponse,
+    ExperimentDetailRecord,
+    HealthResponse,
+    JobCreateResponse,
+    JobEventRecord,
+    JobRecord,
+    KnowledgeIngestRequest,
+    KnowledgeIngestResult,
+    KnowledgeSearchResponse,
+    KnowledgeStatsResponse,
+    ManifestVerifyRequest,
+    ManifestVerifyResponse,
+    MetaEvaluateRequest,
+    MetaHarnessResponse,
+    MetaProposeRequest,
+    MetaProposeResponse,
+    MetaRevisionRecord,
+    MetaStateResponse,
+    PaginatedResponse,
+    PaginationParams,
+    ParetoDashboardResponse,
+    ParetoFrontierGroup,
+    RuntimeEnvStatusResponse,
+    SystemConfigSummaryResponse,
+    TrackBaselineRequest,
+    TrackBaselineResult,
+    TrackDetailResponse,
+    TrackListResponse,
+    TrackRunRequest,
+    TrackRunResult,
+    TrackRunRoundSummary,
 )
 from src.contracts.schemas.common import (
     ApiCostRecord,
@@ -572,6 +610,339 @@ def test_l0_protocols_are_protocol_subclasses() -> None:
         SandboxRunnerProtocol,
         JudgeAdapterProtocol,
         LedgerProtocol,
+        LedgerQueryProtocol,
     )
     for proto in protocols:
         assert issubclass(proto, Protocol)
+
+
+def test_l0_api_contracts_envelope_domains_and_validation() -> None:
+    err_detail = ApiErrorDetail(
+        code="BAD_REQUEST",
+        message="Invalid parameter",
+        details={"field": "limit"},
+    )
+    ok_resp = ApiResponse[HealthResponse](
+        request_id="req-1",
+        ok=True,
+        data=HealthResponse(
+            status="ok",
+            version="0.1.0",
+            runtime_profile="ci_mock",
+            sandbox_mode="subprocess_pgroup",
+            auth_enabled=False,
+            docs_enabled=False,
+            timestamp_utc="2026-01-15T00:00:00Z",
+        ),
+        error=None,
+        timestamp_utc="2026-01-15T00:00:00Z",
+    )
+    assert ok_resp.ok is True
+    assert ok_resp.data is not None and ok_resp.data.status == "ok"
+    with pytest.raises(ValidationError):
+        ok_resp.ok = False
+    with pytest.raises(ValidationError):
+        ApiResponse[dict[str, object]](
+            request_id="req-2",
+            ok=True,
+            data={"x": float("nan")},
+            error=None,
+            timestamp_utc="2026-01-15T00:00:00Z",
+        )
+    with pytest.raises(ValidationError):
+        ApiResponse[HealthResponse](
+            request_id="req-3",
+            ok=False,
+            data=None,
+            error=None,
+            timestamp_utc="2026-01-15T00:00:00Z",
+        )
+    err_resp = ApiResponse[HealthResponse](
+        request_id="req-4",
+        ok=False,
+        data=None,
+        error=err_detail,
+        timestamp_utc="2026-01-15T00:00:00Z",
+    )
+    assert err_resp.error is not None and err_resp.error.code == "BAD_REQUEST"
+
+    # Pagination bounds (limit 1..200, offset >= 0)
+    pg = PaginationParams()
+    assert pg.limit == 50 and pg.offset == 0
+    with pytest.raises(ValidationError):
+        PaginationParams(limit=0)
+    with pytest.raises(ValidationError):
+        PaginationParams(limit=201)
+    with pytest.raises(ValidationError):
+        PaginationParams(offset=-1)
+
+    paged = PaginatedResponse[int](items=(1, 2), total=2, limit=50, offset=0)
+    assert paged.total == 2
+
+    # mock_delay_ms (0..2000), confirm_live, run_budget_usd
+    ingest_req = KnowledgeIngestRequest(drop_post_cutoff=True, mock_delay_ms=250)
+    assert ingest_req.mock_delay_ms == 250
+    with pytest.raises(ValidationError):
+        KnowledgeIngestRequest(mock_delay_ms=2001)
+
+    base_req = TrackBaselineRequest(
+        benchmark_id="ci_mock_a",
+        mock=False,
+        confirm_live=True,
+        run_budget_usd=1.5,
+        mock_delay_ms=100,
+    )
+    assert base_req.confirm_live is True and base_req.run_budget_usd == 1.5
+    with pytest.raises(ValidationError):
+        TrackBaselineRequest(benchmark_id="ci_mock_a", run_budget_usd=-0.1)
+    with pytest.raises(ValidationError):
+        TrackBaselineRequest(benchmark_id="ci_mock_a", mock_delay_ms=2500)
+
+    run_req = TrackRunRequest(
+        benchmark_id="ci_mock_a",
+        rounds=2,
+        mock=True,
+        confirm_live=False,
+        run_budget_usd=0.0,
+        mock_delay_ms=2000,
+    )
+    assert run_req.rounds == 2
+    with pytest.raises(ValidationError):
+        TrackRunRequest(benchmark_id="ci_mock_a", mock_delay_ms=-1)
+
+    # Smoke-construct remaining domain models
+    sys_cfg = load_system_config(_CONFIGS_DIR / "system.yaml")
+    pricing_cfg = load_pricing_config(_CONFIGS_DIR / "pricing.yaml")
+    sched_a = load_track_schedule_config(_CONFIGS_DIR / "schedule_track_a.yaml")
+    bench_cfg = load_extrapolation_bench_config(_CONFIGS_DIR / "extrapolation_bench.yaml")
+
+    cfg_summary = SystemConfigSummaryResponse(
+        runtime_profile=sys_cfg.runtime_profile,
+        sandbox_mode=sys_cfg.sandbox_mode,
+        knowledge_cutoff_date=sys_cfg.knowledge_cutoff_date,
+        daily_budget_usd=sys_cfg.daily_budget_usd,
+        run_budget_usd=sys_cfg.run_budget_usd,
+        max_cli_calls_per_run=sys_cfg.max_cli_calls_per_run,
+        min_trials=sys_cfg.min_trials,
+        max_consecutive_rollbacks=sys_cfg.max_consecutive_rollbacks,
+        cooldown_cycles=sys_cfg.cooldown_cycles,
+        slope_epsilon=sys_cfg.slope_epsilon,
+        min_valid_rate_floor=sys_cfg.min_valid_rate_floor,
+        eval_seeds=sys_cfg.eval_seeds,
+        fixed_val_subset=sys_cfg.fixed_val_subset,
+        eval_manifest_path=sys_cfg.eval_manifest_path,
+        eval_manifest_anchor_sha256=sys_cfg.eval_manifest_anchor_sha256,
+        tracks=sys_cfg.tracks,
+        benchmarks=bench_cfg.benchmarks,
+        available_models=pricing_cfg.models,
+        local_cli_agents=tuple(sys_cfg.local_cli_agents.keys()),
+    )
+    assert TrackId.TRACK_A in cfg_summary.tracks
+
+    env_status = RuntimeEnvStatusResponse(
+        provider="mock",
+        local_cli_agent="agy",
+        openai_api_key_configured=False,
+        anthropic_api_key_configured=False,
+        api_base_url_configured=False,
+        api_token_configured=False,
+        sandbox_mode="subprocess_pgroup",
+        runtime_profile="ci_mock",
+    )
+    assert env_status.provider == "mock"
+
+    m_req = ManifestVerifyRequest(check_only=True)
+    m_res = ManifestVerifyResponse(
+        verified=True,
+        manifest_path=sys_cfg.eval_manifest_path,
+        anchor_sha256=sys_cfg.eval_manifest_anchor_sha256,
+    )
+    assert m_req.check_only and m_res.verified
+
+    k_res = KnowledgeIngestResult(
+        ingested_nodes=1,
+        ingested_triplets=1,
+        quarantined_post_cutoff_count=0,
+        cutoff_date="2026-01-01",
+    )
+    k_search = KnowledgeSearchResponse(query="lora", triplets=(), total=0, limit=50, offset=0)
+    k_stats = KnowledgeStatsResponse(db_exists=True, total_triplets=1)
+    assert k_res.ingested_nodes == 1 and k_search.limit == 50 and k_stats.db_exists
+
+    fsm = FsmStateRecord(
+        track_id=TrackId.TRACK_A,
+        status="IDLE",
+        active_harness_commit="a" * 40,
+    )
+    t_detail = TrackDetailResponse(
+        spec=sys_cfg.tracks[TrackId.TRACK_A],
+        schedule=sched_a,
+        benchmarks=(bench_cfg.benchmarks["ci_mock_a"],),
+        fsm_state=fsm,
+    )
+    t_list = TrackListResponse(tracks=(t_detail,))
+    sample_rep = _make_sample_eval_report()
+    b_res = TrackBaselineResult(
+        baseline_id=1,
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        baseline_name="llm_baseline_runner",
+        report=sample_rep,
+    )
+    r_res = TrackRunResult(
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        island_id="island-0",
+        rounds=(
+            TrackRunRoundSummary(
+                round=1,
+                experiment_id=1,
+                valid=True,
+                primary_score=0.9,
+                effective_fps=20.0,
+                peak_vram_mb=512.0,
+                code_commit_hash="c" * 40,
+            ),
+        ),
+    )
+    assert len(t_list.tracks) == 1 and b_res.baseline_id == 1 and len(r_res.rounds) == 1
+
+    exp_detail = ExperimentDetailRecord(
+        experiment_id=1,
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        island_id="island-0",
+        axis_id="infra",
+        code_commit_hash="a" * 40,
+        harness_commit_hash="b" * 40,
+        eval_manifest_sha256=_HEX64_A,
+        config_sha256=_HEX64_B,
+        primary_score=0.9,
+        effective_fps=20.0,
+        peak_vram_mb=512.0,
+        vram_scope="cpu_mock_zero",
+        valid=True,
+        applied_constraints_sha256=_HEX64_A,
+        created_utc="2026-01-15T00:00:00Z",
+        is_frontier=True,
+    )
+    base_rec = BaselineRecord(
+        baseline_id=1,
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        baseline_name="llm_baseline_runner",
+        code_commit_hash="a" * 40,
+        harness_commit_hash="b" * 40,
+        eval_manifest_sha256=_HEX64_A,
+        config_sha256=_HEX64_B,
+        primary_score=0.7,
+        effective_fps=15.0,
+        peak_vram_mb=512.0,
+        vram_scope="cpu_mock_zero",
+        valid=True,
+        applied_constraints_sha256=_HEX64_A,
+        created_utc="2026-01-15T00:00:00Z",
+    )
+    meta_rec = MetaRevisionRecord(
+        revision_id=1,
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        decision="ACCEPT_MERGE",
+        k_base=0.01,
+        k_cand=0.03,
+        delta_k=0.02,
+        r_valid=1.0,
+        common_prefix_n=2,
+        new_status="IDLE",
+        new_active_harness_commit="b" * 40,
+        consecutive_rollbacks=0,
+        cooldown_remaining=0,
+        created_utc="2026-01-15T00:00:00Z",
+    )
+    cost_entry = ApiCostLedgerEntry(
+        id=1,
+        model="mock-coding",
+        provider="mock",
+        utc_date="2026-01-15",
+        uncached_input_tokens=100,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+        output_tokens=50,
+        cost_usd=0.001,
+        usage_estimated=False,
+        call_kind="planner",
+        created_utc="2026-01-15T00:00:00Z",
+    )
+    pareto_dash = ParetoDashboardResponse(
+        groups=(
+            ParetoFrontierGroup(
+                track_id=TrackId.TRACK_A,
+                benchmark_id="ci_mock_a",
+                frontier_experiments=(),
+                total_experiments=1,
+                valid_experiments=1,
+            ),
+        ),
+        markdown="# Pareto Frontier Dashboard",
+    )
+    cost_sum = CostSummaryResponse(
+        total_cost_usd=0.001,
+        today_utc="2026-01-15",
+        today_cost_usd=0.001,
+        daily_budget_usd=10.0,
+        entries=(cost_entry,),
+        total=1,
+        limit=50,
+        offset=0,
+    )
+    assert exp_detail.is_frontier and base_rec.baseline_id == 1 and meta_rec.revision_id == 1
+    assert len(pareto_dash.groups) == 1 and cost_sum.total == 1
+
+    m_state = MetaStateResponse(states={TrackId.TRACK_A: fsm})
+    m_prop = MetaProposeRequest(
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        file_updates={"harnesses/track_a_llm/system_prompt.md": "Updated"},
+        rationale="Refine prompt",
+    )
+    m_prop_res = MetaProposeResponse(
+        revision_id=1,
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        fsm_state=fsm,
+    )
+    m_eval = MetaEvaluateRequest(track_id=TrackId.TRACK_A, benchmark_id="ci_mock_a")
+    m_harn = MetaHarnessResponse(
+        track_id=TrackId.TRACK_A,
+        ref="active",
+        files={"harnesses/track_a_llm/system_prompt.md": "Prompt"},
+    )
+    assert TrackId.TRACK_A in m_state.states and m_prop.track_id == TrackId.TRACK_A
+    assert m_prop_res.revision_id == 1 and m_eval.benchmark_id == "ci_mock_a"
+    assert m_harn.ref == "active"
+
+    j_create = JobCreateResponse(
+        job_id="job-1",
+        kind="track_run",
+        status="queued",
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        created_utc="2026-01-15T00:00:00Z",
+    )
+    j_rec = JobRecord(
+        job_id="job-1",
+        kind="track_run",
+        status="succeeded",
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        progress=1.0,
+        created_utc="2026-01-15T00:00:00Z",
+    )
+    j_evt = JobEventRecord(
+        event_id=1,
+        job_id="job-1",
+        event_type="succeeded",
+        payload={"experiment_id": 1},
+        created_utc="2026-01-15T00:00:00Z",
+    )
+    assert j_create.status == "queued" and j_rec.progress == 1.0 and j_evt.event_id == 1
