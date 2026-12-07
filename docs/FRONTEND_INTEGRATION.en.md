@@ -168,3 +168,71 @@ uv run --frozen python scripts/run_e2e_stack.py --backend-only
   - Frontend `npm run preview -- --host localhost --port <web_port> --strictPort` receives `VITE_DEV_PROXY_TARGET=http://<host>:<api_port>` for same-origin `/api` proxying.
   - Playwright receives `E2E_BASE_URL` and `E2E_API_TOKEN`.
 - **Readiness Polling & Tree Teardown**: Polls `/api/v1/health` and `/` via `http.client.HTTPConnection` until both return `200`, then in `finally:` terminates both process trees (`SIGTERM` -> `SIGKILL`) cross-platform and removes the temporary directory.
+
+---
+
+## 8. Web Console Integration, Vite Proxy & Frontend Gates (`M23`–`M25`)
+
+The Web Console conforms strictly to [`docs/FRONTEND_SPEC.md`](./FRONTEND_SPEC.md) and [`docs/UI_DESIGN_SPEC.md`](./UI_DESIGN_SPEC.md), built on React 19, TypeScript 5 (`strict`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`), Vite 6, Tailwind CSS v4, TanStack Query v5, `openapi-fetch`, and Apache ECharts (enforcing `renderer: 'svg'`):
+
+- **Same-Origin Proxy & Environment Variables**:
+  - `frontend/vite.config.ts` inspects `VITE_DEV_PROXY_TARGET` for both `server.proxy` and `preview.proxy`; when non-empty, `/api` requests are proxied same-origin to the FastAPI backend (`changeOrigin: true`).
+  - `frontend/.env.example` declares optional `VITE_API_BASE_URL` (empty by default for same-origin Vite/Nginx proxying).
+- **Six Domain Pages & State Isolation**:
+  - Core shell and overlays live in `frontend/src/components/AppShell.tsx`, `AuthModal.tsx`, `LiveDangerModal.tsx`, and `SseDrawer.tsx`, serving six domain pages: `OverviewPage.tsx`, `TracksStudioPage.tsx`, `ParetoLedgerPage.tsx`, `MetaHarnessPage.tsx`, `KnowledgePage.tsx`, and `JobsStreamPage.tsx`.
+  - Bearer credentials reside solely in memory and optional `sessionStorage` (`rsi_api_token`); `SseDrawer` persists the resume cursor and bounded log history in `sessionStorage` via `frontend/src/state/sseStore.tsx` for `F5` reload recovery, capped at a `5,000`-entry in-memory ring buffer per job.
+- **Frontend Quality Gates**:
+  ```bash
+  cd frontend
+  npm run check:api
+  npm run typecheck
+  npm run lint
+  npm run test -- --run
+  npm run build
+  ```
+
+---
+
+## 9. Playwright Real-Browser Full-Button E2E & Red-Team Suite (`M27`)
+
+- **Playwright Configuration (`frontend/playwright.config.ts`)**:
+  - Reads `E2E_BASE_URL` and `E2E_API_TOKEN` exclusively from environment variables (zero hardcoded loopback URLs or tokens); supports `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` and offline cached `~/.cache/ms-playwright/chromium-*` discovery.
+  - Runs serially in a single worker (`fullyParallel: false`, `workers: 1`, `retries: 0`), retaining traces and failure screenshots under `frontend/test-results/` and `frontend/playwright-report/`.
+- **10-Scenario Real-Browser Matrix (`frontend/e2e/console.spec.ts`)**:
+  - **Zero Route Mocking**: Zero `page.route` interception; all traffic hits the real FastAPI + Vite preview stack while asserting zero uncaught `pageerror` events and zero unexpected HTTP `5xx` responses:
+    1. Auth lockscreen, `401` rejection, and zero retry storm verification;
+    2. Global theme toggle (`dark`/`light`), sidebar collapse, 6-route navigation, and manual `eval_readonly` manifest verification;
+    3. Overview four-loop matrix, KPI cards, and redacted config posture;
+    4. Knowledge `post-cutoff` quarantine counts and hyphenated FTS5 safe search;
+    5. Tracks Studio track switching, baseline execution, `409` writer lock jump, and diagnostics panel;
+    6. Live SSE streaming, `F5` reload resume, and cooperative `/cancel` lock release;
+    7. `LIVE` double-confirmation guard (`run_budget_usd > 0` + `CONFIRM LIVE`) and redacted error banner;
+    8. Pareto 3-objective SVG scatter, conditional `min_fps` threshold line, UTC cost chart, detail drawer 4-tuple copy, and pagination;
+    9. Meta & Harness outer FSM button gating, Anchored OLS SVG chart, and ref-pinned read-only harness viewer;
+    10. Jobs & Stream queue filters, terminal log filters, auto-scroll, and credential locking.
+- **Single-Command Execution**:
+  ```bash
+  uv run --frozen python scripts/run_e2e_stack.py --build-frontend
+  ```
+- **Frontend Red-Team & Integration Suites**: `frontend/tests/security/security_redteam.test.ts` and `frontend/tests/integration/console_e2e.test.tsx` run alongside unit tests under `npm run test -- --run` (covering XSS/prototype-pollution defenses, zero token leakage, SSE reconnect/resume, and UI integration flows).
+
+---
+
+## 10. Docker Compose & Nginx Same-Origin Deployment (`M26`)
+
+Containerized deployment artifacts live in `docker-compose.yml`, `docker-compose.gpu.yml`, `deploy/Dockerfile.api`, `deploy/Dockerfile.web`, and `deploy/nginx.conf`:
+
+- **Network & Port Isolation**:
+  - The `api` service attaches exclusively to the internal bridge network `rsi_internal` (zero host `ports`), running with `read_only: true`, `no-new-privileges:true`, and a non-root user, mounting `configs/`, `eval_readonly/`, `harnesses/`, and `knowledge/` read-only while persisting runtime state in the `rsi_workspace` volume.
+  - The `web` service binds solely to `${RSI_WEB_BIND_IP:-127.0.0.1}:${RSI_WEB_PORT:-8080}:8080`, defaulting to the local loopback interface.
+- **Nginx Hardening & Unbuffered SSE (`deploy/nginx.conf`)**:
+  - Enforces `server_tokens off`, `client_max_body_size 1m`, strict offline CSP (`default-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
+  - Serves `200 ok` on `/nginx-health` and returns `404` on `/docs`, `/redoc`, and `/openapi.json`.
+  - Dedicated SSE location `location ~ ^/api/v1/jobs/[^/]+/(?:events|stream)$` disables `proxy_buffering`, `proxy_cache`, `proxy_request_buffering`, and `gzip`, sets `proxy_read_timeout 3600s`, injects `X-Accel-Buffering: no` and `Cache-Control: no-store`, and forwards `Authorization` and `Last-Event-ID`.
+- **Optional GPU Overlay & Deployment Smoke Checks**:
+  ```bash
+  docker compose -f docker-compose.yml config --quiet
+  docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet
+  uv run --frozen python scripts/smoke_deploy_check.py --static-only
+  uv run --frozen python scripts/smoke_deploy_check.py --auto
+  ```

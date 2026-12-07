@@ -240,7 +240,18 @@ def _active_stage_and_prefixes() -> tuple[str, tuple[str, ...]]:
             "PROGRESS.md",
         )
     if branch == "feat/milestone-16":
-        return "ms16", (".github/", "tests/", "PROGRESS.md")
+        return "ms16", (
+            ".github/workflows/ci.yml",
+            "tests/unit/test_ci_workflows.py",
+            "tests/security/test_spec_code_consistency.py",
+            "docs/FRONTEND_INTEGRATION.md",
+            "docs/FRONTEND_INTEGRATION.en.md",
+            "README.md",
+            "README.en.md",
+            "PROJECT_READINESS_REPORT.md",
+            "PROGRESS.md",
+            "THIRD_PARTY_NOTICES.md",
+        )
     if branch == "feat/post-release-ps1":
         return "ms11", (
             "LICENSE",
