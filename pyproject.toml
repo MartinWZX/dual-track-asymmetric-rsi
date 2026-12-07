@@ -48,6 +48,7 @@ testpaths = ["tests"]
 markers = [
     "hardware: requires local GPU hardware and NVML",
     "live_api: requires live cloud API credentials and network access",
+    "live_cli: requires an authenticated local AI agent CLI on PATH",
 ]
 
 [tool.ruff]

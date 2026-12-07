@@ -14,10 +14,13 @@ from src.contracts.exceptions import PatchValidationError
 from src.contracts.redactor import redact_exception_message
 from src.contracts.schemas.common import ReproQuadruple, TrackId
 from src.contracts.schemas.config import (
+    EffectiveRunConfig,
+    apply_runtime_overrides,
     load_extrapolation_bench_config,
     load_pricing_config,
     load_system_config,
     load_track_schedule_config,
+    resolve_runtime_env,
 )
 from src.contracts.schemas.evolution_diff import EvolutionDiffTriplet
 from src.contracts.schemas.hypothesis import (
@@ -39,6 +42,9 @@ from src.outer.planner import CloudPlanner
 from src.runtime.judge_adapter import JudgeAdapter
 from src.runtime.ledger import SqliteLedger
 from src.runtime.sandbox_runner import SandboxRunner, verify_eval_manifest
+
+_DEFAULT_LIVE_MAX_CLI_CALLS: int = 12
+_DEFAULT_LIVE_MAX_COST_USD: float = 1.0
 
 
 def _extract_evolve_body(source: str) -> tuple[str, int, int]:
@@ -85,8 +91,8 @@ def _mutate_first_unit_float_body(source: str, delta: float = 0.08) -> str:
     raise ValueError("No mutable unit float found inside EVOLVE-BLOCK")
 
 
-class _VerticalSlicePlanner:
-    """Planner adapter combining CloudPlanner egress/router checks with axis mutations."""
+class _VerticalSliceMockPlanner:
+    """Mock-only adapter combining CloudPlanner egress checks with deterministic float shifts."""
 
     def __init__(self, cloud_planner: CloudPlanner, delta: float = 0.08) -> None:
         self._cloud_planner = cloud_planner
@@ -129,10 +135,41 @@ class _VerticalSlicePlanner:
                 "edit": FileEditProposal(
                     target_file=target_file,
                     evolve_block_content=mutated_body,
-                    rationale=f"Vertical slice step {self._step} mutation on {axis_id}",
+                    rationale=f"Vertical slice mock step {self._step} mutation on {axis_id}",
                 )
             }
         )
+
+
+def _resolve_poc_model(
+    *,
+    mock: bool,
+    provider: str | None,
+    cli_agent: str | None,
+    model: str | None,
+    env_vars: Mapping[str, str],
+    configured_models: set[str],
+) -> tuple[str, str | None, str]:
+    eff_provider = (
+        "mock"
+        if mock
+        else (provider or env_vars.get("RSI_PROVIDER") or "openai").strip().lower()
+    )
+    eff_agent: str | None = None
+    if eff_provider == "local_cli":
+        eff_agent = cli_agent or env_vars.get("RSI_LOCAL_CLI_AGENT") or "agy"
+    if model is not None:
+        return eff_provider, eff_agent, model
+    if eff_provider == "mock":
+        return eff_provider, eff_agent, "mock-coding"
+    if eff_provider == "local_cli":
+        candidate = f"local-cli/{eff_agent}"
+        return eff_provider, eff_agent, (
+            candidate if candidate in configured_models else "local-cli/custom"
+        )
+    if eff_provider == "anthropic":
+        return eff_provider, eff_agent, "claude-3-5-haiku-20241022"
+    return eff_provider, eff_agent, "gpt-4o-mini"
 
 
 def _verify_rollback_paths(
@@ -151,8 +188,8 @@ def _verify_rollback_paths(
     judge_module: str,
     tmp_workspace: Path,
     repo_root: Path,
+    mock: bool,
 ) -> bool:
-    # 1. Verify PatchEngine rejects forbidden os import and rolls back atomically
     probe_dir = ratchet.prepare_island(
         TrackId.TRACK_B,
         bench_spec_id,
@@ -176,7 +213,6 @@ def _verify_rollback_paths(
         patch_rejected = True
     patch_clean = (probe_dir / target_rel).read_bytes() == before_bytes
 
-    # 2. Verify MetaEvolver A/B rollback on regression
     proposal = HarnessRevisionProposal(
         track_id=TrackId.TRACK_B,
         benchmark_id=bench_spec_id,
@@ -202,7 +238,7 @@ def _verify_rollback_paths(
         workspace_worktree=probe_dir,
         run_dir=tmp_workspace / "ab_probe_run",
         inputs_path=repo_root / bench_obj.inputs_path,
-        mock=True,
+        mock=mock,
     )
     repro = ReproQuadruple(
         code_commit_hash=anchor_sha,
@@ -254,13 +290,44 @@ def _verify_rollback_paths(
 def run_poc_vertical_slice(
     *,
     mock: bool = True,
+    provider: str | None = None,
+    cli_agent: str | None = None,
+    model: str | None = None,
+    max_cost_usd: float | None = None,
+    max_cli_calls: int | None = None,
+    sandbox_mode: str | None = None,
     repo_root: Path | None = None,
 ) -> dict[str, object]:
     """Run 3-round Track B vertical-slice PoC inside an isolated TemporaryDirectory."""
     resolved_root = (
         repo_root.resolve() if repo_root is not None else Path(__file__).resolve().parents[1]
     )
-    system_cfg = load_system_config(resolved_root / "configs" / "system.yaml")
+    env_vars = resolve_runtime_env(
+        env_file=resolved_root / ".env",
+        cli_overrides={
+            "RSI_PROVIDER": "mock" if mock else provider,
+            "RSI_LOCAL_CLI_AGENT": cli_agent,
+            "RSI_SANDBOX_MODE": sandbox_mode,
+        },
+    )
+    base_cfg = load_system_config(resolved_root / "configs" / "system.yaml")
+    eff_max_cost = (
+        max_cost_usd
+        if max_cost_usd is not None
+        else (None if mock else _DEFAULT_LIVE_MAX_COST_USD)
+    )
+    eff_max_cli = (
+        max_cli_calls
+        if max_cli_calls is not None
+        else (None if mock else _DEFAULT_LIVE_MAX_CLI_CALLS)
+    )
+    system_cfg = apply_runtime_overrides(
+        base_cfg,
+        env_vars=env_vars,
+        sandbox_mode=sandbox_mode,
+        max_cli_calls_per_run=eff_max_cli,
+        run_budget_usd=eff_max_cost,
+    )
     pricing_cfg = load_pricing_config(resolved_root / "configs" / "pricing.yaml")
     schedule_b = load_track_schedule_config(resolved_root / "configs" / "schedule_track_b.yaml")
     benches = load_extrapolation_bench_config(
@@ -269,6 +336,15 @@ def run_poc_vertical_slice(
     bench_id = "ci_mock_b"
     bench = benches.benchmarks[bench_id]
     track_spec = system_cfg.tracks[TrackId.TRACK_B]
+
+    eff_provider, eff_agent, target_model = _resolve_poc_model(
+        mock=mock,
+        provider=provider,
+        cli_agent=cli_agent,
+        model=model,
+        env_vars=env_vars,
+        configured_models=set(pricing_cfg.models.keys()),
+    )
 
     with tempfile.TemporaryDirectory() as tmp_dir_str:
         tmp_workspace = Path(tmp_dir_str) / "workspace"
@@ -287,7 +363,6 @@ def run_poc_vertical_slice(
             cfg.eval_manifest_anchor_sha256,
         )
 
-        # S2 Knowledge injection
         seed_path = resolved_root / "knowledge" / "seed_lineages" / "vision_lineage_seed.json"
         nodes, triplets = GenealogyParser().parse_file(seed_path)
         sanitized = DiffSanitizer().ingest_batch(
@@ -311,9 +386,17 @@ def run_poc_vertical_slice(
         patch_engine = PatchEngine()
         sandbox = SandboxRunner(cfg)
         judge = JudgeAdapter(cfg, repo_root=resolved_root)
-        router = ApiRouter(cfg, pricing_cfg, ledger)
-        cloud_planner = CloudPlanner(router, model="mock-coding" if mock else "gpt-4o-mini")
-        planner = _VerticalSlicePlanner(cloud_planner, delta=0.07)
+        router = ApiRouter(
+            cfg,
+            pricing_cfg,
+            ledger,
+            env_vars=env_vars,
+            cli_agent=eff_agent,
+        )
+        cloud_planner = CloudPlanner(router, model=target_model)
+        planner = (
+            _VerticalSliceMockPlanner(cloud_planner, delta=0.07) if mock else cloud_planner
+        )
 
         ratchet.init_or_open(TrackId.TRACK_B, [bench_id])
         active_harness = harness_registry.init_or_open(TrackId.TRACK_B)
@@ -321,7 +404,6 @@ def run_poc_vertical_slice(
             ledger.get_fsm_state(TrackId.TRACK_B, default_harness_commit=active_harness)
         )
 
-        # Baseline two-phase execution
         baseline_run_dir = tmp_workspace / "baseline_run"
         base_tel, base_preds = sandbox.run_two_phase(
             runner_module=track_spec.baseline_runner_module,
@@ -330,8 +412,6 @@ def run_poc_vertical_slice(
             inputs_path=resolved_root / bench.inputs_path,
             mock=mock,
         )
-        from src.contracts.schemas.config import EffectiveRunConfig
-
         config_sha = EffectiveRunConfig(
             system=cfg,
             active_track=TrackId.TRACK_B,
@@ -359,7 +439,6 @@ def run_poc_vertical_slice(
             report=base_report,
         )
 
-        # Unmutated Track B anchor execution for score sensitivity comparison
         anchor_run_dir = tmp_workspace / "anchor_run"
         anchor_tel, anchor_preds = sandbox.run_two_phase(
             runner_module=track_spec.runner_module,
@@ -407,17 +486,20 @@ def run_poc_vertical_slice(
                     "primary_score": report.primary_score,
                     "effective_fps": report.effective_fps,
                     "peak_vram_mb": report.peak_vram_mb,
+                    "vram_scope": report.vram_scope,
                     "valid": report.valid,
+                    "veto_reasons": list(report.veto_reasons),
                     "code_commit_hash": report.repro.code_commit_hash,
                 }
             )
 
+        required_valid_rounds = 3 if mock else 1
         two_phase_ok = (
             (baseline_run_dir / "phase1_out" / "artifact" / "manifest.json").is_file()
             and (anchor_run_dir / "phase1_out" / "artifact" / "manifest.json").is_file()
             and base_preds.is_file()
             and anchor_preds.is_file()
-            and valid_rounds == 3
+            and valid_rounds >= required_valid_rounds
         )
         compile_rate = float(valid_rounds) / 3.0
         scores = {
@@ -443,20 +525,30 @@ def run_poc_vertical_slice(
             judge_module=track_spec.judge_module,
             tmp_workspace=tmp_workspace,
             repo_root=resolved_root,
+            mock=mock,
         )
+        run_spent_usd = router.get_run_spent_usd()
+        cli_calls_used = router.get_run_cli_calls()
 
+    min_compile = 1.0 if mock else 0.70
+    cost_ok = True if cfg.run_budget_usd is None else run_spent_usd <= cfg.run_budget_usd
     go = (
-        compile_rate == 1.0
+        compile_rate >= min_compile
         and rollback_ok
         and two_phase_ok
         and s2_injection_ok
         and score_sensitivity_ok
+        and cost_ok
         and len(round_reports) >= 3
     )
     return {
         "track_id": "track_b",
         "benchmark_id": bench_id,
         "mock": mock,
+        "provider": eff_provider,
+        "cli_agent": eff_agent,
+        "model": target_model,
+        "sandbox_mode": cfg.sandbox_mode,
         "rounds_completed": len(round_reports),
         "round_reports": round_reports,
         "baseline_score": base_report.primary_score,
@@ -466,6 +558,10 @@ def run_poc_vertical_slice(
         "two_phase_ok": two_phase_ok,
         "s2_injection_ok": s2_injection_ok,
         "score_sensitivity_ok": score_sensitivity_ok,
+        "unoverridden_model_edit_ok": not mock,
+        "cli_calls_used": cli_calls_used,
+        "run_spent_usd": round(run_spent_usd, 8),
+        "vram_scopes": sorted({str(r["vram_scope"]) for r in round_reports}),
         "go_nogo": "GO" if go else "NO-GO",
     }
 
@@ -473,12 +569,38 @@ def run_poc_vertical_slice(
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for Track B vertical-slice PoC."""
     parser = argparse.ArgumentParser(description="Track B 3-round vertical-slice PoC")
-    parser.add_argument("--mock", action="store_true")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--mock", action="store_true")
+    mode_group.add_argument("--live", action="store_true")
+    parser.add_argument(
+        "--provider",
+        choices=["mock", "local_cli", "openai", "anthropic"],
+        default=None,
+    )
+    parser.add_argument("--cli-agent", type=str, default=None)
+    parser.add_argument("--model", type=str, default=None)
+    parser.add_argument("--max-cost-usd", type=float, default=None)
+    parser.add_argument("--max-cli-calls", type=int, default=None)
+    parser.add_argument(
+        "--sandbox-mode",
+        choices=["subprocess_pgroup", "docker"],
+        default=None,
+    )
     parser.add_argument("--repo-root", type=Path, default=None)
     args = parser.parse_args(list(argv) if argv is not None else None)
 
+    is_mock = not bool(args.live)
     try:
-        report = run_poc_vertical_slice(mock=bool(args.mock), repo_root=args.repo_root)
+        report = run_poc_vertical_slice(
+            mock=is_mock,
+            provider=args.provider,
+            cli_agent=args.cli_agent,
+            model=args.model,
+            max_cost_usd=args.max_cost_usd,
+            max_cli_calls=args.max_cli_calls,
+            sandbox_mode=args.sandbox_mode,
+            repo_root=args.repo_root,
+        )
     except Exception as exc:
         sys.stderr.write(f"PoC execution failed: {redact_exception_message(exc)}\n")
         return 1

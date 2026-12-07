@@ -12,6 +12,78 @@ max_schema_retries: 2
 default_max_output_tokens: 4096
 daily_budget_usd: 10.0
 run_budget_usd: 2.0
+max_cli_calls_per_run: 60
+
+local_cli_agents:
+  # Probed on host via `command -v agy` & `agy --help` (v1.5.25)
+  agy:
+    name: agy
+    executable: agy
+    args:
+      - "--print"
+      - "--output-format"
+      - "json"
+      - "--input-format"
+      - "text"
+      - "--mode"
+      - "plan"
+      - "--sandbox"
+    prompt_mode: stdin
+    output_format: json
+    json_content_field: response
+    disable_tools_args:
+      - "--disable-slash-commands"
+    timeout_sec: 60.0
+  # Configurable template (not installed on current host during PS2a probe)
+  claude:
+    name: claude
+    executable: claude
+    args:
+      - "-p"
+      - "--output-format"
+      - "json"
+    prompt_mode: stdin
+    output_format: json
+    json_content_field: result
+    disable_tools_args:
+      - "--tools"
+      - ""
+    timeout_sec: 60.0
+  # Configurable template (not installed on current host during PS2a probe)
+  pi:
+    name: pi
+    executable: pi
+    args:
+      - "--print"
+      - "--mode"
+      - "json"
+    prompt_mode: stdin
+    output_format: json
+    json_content_field: text
+    disable_tools_args:
+      - "--no-tools"
+    timeout_sec: 60.0
+  # Configurable template (not installed on current host during PS2a probe)
+  gemini:
+    name: gemini
+    executable: gemini
+    args:
+      - "-p"
+    prompt_mode: stdin
+    output_format: text
+    json_content_field: null
+    disable_tools_args: []
+    timeout_sec: 60.0
+  # Generic configurable template for custom local CLI agents
+  custom:
+    name: custom
+    executable: custom-agent
+    args: []
+    prompt_mode: stdin
+    output_format: text
+    json_content_field: null
+    disable_tools_args: []
+    timeout_sec: 60.0
 
 judge_timeout_sec: 30.0
 sandbox_train_timeout_sec: 120.0

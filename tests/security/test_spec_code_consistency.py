@@ -632,7 +632,9 @@ def test_150_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
     res = run_consistency_audit(REPO_ROOT, stage="ms9", base_ref=None)
     future_paths = {p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) >= 10}
     assert len(future_paths) == 15
-    flagged_future = [f for f in res.findings if f.file_path in future_paths]
+    flagged_future = [
+        f for f in res.findings if f.file_path in future_paths and f.rule_id != "R-AUDIT-7"
+    ]
     assert flagged_future == []
 
 

@@ -18,10 +18,12 @@ from src.contracts.schemas.config import (
     ExtrapolationBenchConfig,
     SystemConfig,
     TrackScheduleConfig,
+    apply_runtime_overrides,
     load_extrapolation_bench_config,
     load_pricing_config,
     load_system_config,
     load_track_schedule_config,
+    resolve_runtime_env,
 )
 from src.contracts.schemas.evolution_diff import (
     EvolutionDiffTriplet,
@@ -323,7 +325,9 @@ def baseline(
     root = _resolve_repo_root(repo_root)
     try:
         track_id = _normalize_track(track)
-        system_cfg, benches, schedule = _load_track_bundle(root, track_id)
+        env_vars = resolve_runtime_env(env_file=root / ".env")
+        raw_cfg, benches, schedule = _load_track_bundle(root, track_id)
+        system_cfg = apply_runtime_overrides(raw_cfg, env_vars=env_vars)
         if benchmark not in benches.benchmarks:
             raise ValueError(f"Unknown benchmark {benchmark!r}")
         bench = benches.benchmarks[benchmark]
@@ -425,6 +429,8 @@ def run(
     rounds: Annotated[int, typer.Option("--rounds", min=1)] = 1,
     island_id: Annotated[str, typer.Option("--island-id")] = "island-0",
     mock: Annotated[bool, typer.Option("--mock")] = False,
+    provider: Annotated[str | None, typer.Option("--provider")] = None,
+    cli_agent: Annotated[str | None, typer.Option("--cli-agent")] = None,
     model: Annotated[str | None, typer.Option("--model")] = None,
     knowledge_db: Annotated[Path | None, typer.Option("--knowledge-db")] = None,
     repo_root: Annotated[Path | None, typer.Option("--repo-root")] = None,
@@ -433,7 +439,15 @@ def run(
     root = _resolve_repo_root(repo_root)
     try:
         track_id = _normalize_track(track)
-        system_cfg, benches, schedule = _load_track_bundle(root, track_id)
+        env_vars = resolve_runtime_env(
+            env_file=root / ".env",
+            cli_overrides={
+                "RSI_PROVIDER": "mock" if mock else provider,
+                "RSI_LOCAL_CLI_AGENT": cli_agent,
+            },
+        )
+        raw_cfg, benches, schedule = _load_track_bundle(root, track_id)
+        system_cfg = apply_runtime_overrides(raw_cfg, env_vars=env_vars)
         pricing_cfg = load_pricing_config(root / "configs" / "pricing.yaml")
         if benchmark not in benches.benchmarks:
             raise ValueError(f"Unknown benchmark {benchmark!r}")
@@ -481,8 +495,38 @@ def run(
         patch_engine = PatchEngine()
         sandbox = SandboxRunner(resolved_cfg)
         judge = JudgeAdapter(resolved_cfg, repo_root=root)
-        router = ApiRouter(resolved_cfg, pricing_cfg, ledger)
-        active_model = model if model is not None else ("mock-coding" if mock else "gpt-4o-mini")
+        eff_provider = (
+            "mock"
+            if mock
+            else (provider or env_vars.get("RSI_PROVIDER") or "openai").strip().lower()
+        )
+        eff_agent = (
+            (cli_agent or env_vars.get("RSI_LOCAL_CLI_AGENT") or "agy")
+            if eff_provider == "local_cli"
+            else None
+        )
+        router = ApiRouter(
+            resolved_cfg,
+            pricing_cfg,
+            ledger,
+            env_vars=env_vars,
+            cli_agent=eff_agent,
+        )
+        if model is not None:
+            active_model = model
+        elif eff_provider == "mock":
+            active_model = "mock-coding"
+        elif eff_provider == "local_cli":
+            candidate_model = f"local-cli/{eff_agent}"
+            active_model = (
+                candidate_model
+                if candidate_model in pricing_cfg.models
+                else "local-cli/custom"
+            )
+        elif eff_provider == "anthropic":
+            active_model = "claude-3-5-haiku-20241022"
+        else:
+            active_model = "gpt-4o-mini"
         cloud_planner = CloudPlanner(router, model=active_model)
         planner = _MockPlannerAdapter(cloud_planner) if mock else cloud_planner
 

@@ -7,6 +7,7 @@ from src.contracts.interfaces.s1_outer import (
     HarnessRegistryProtocol,
     MetaEvolverProtocol,
     PlannerProtocol,
+    ProviderProtocol,
 )
 from src.contracts.interfaces.s2_knowledge import (
     DiffSanitizerProtocol,
@@ -42,6 +43,7 @@ __all__ = [
     "MetaEvolverProtocol",
     "PatchEngineProtocol",
     "PlannerProtocol",
+    "ProviderProtocol",
     "SandboxRunnerProtocol",
     "SchedulerProtocol",
     "TrackARunnerProtocol",

@@ -5,8 +5,10 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import yaml
 from pydantic import Field, field_validator, model_validator
@@ -20,6 +22,19 @@ from src.contracts.schemas.common import (
     StrictContractModel,
     TrackId,
 )
+
+
+class LocalCliAgentSpec(StrictContractModel):
+    """Declarative specification for an authenticated local AI agent CLI."""
+
+    name: str = Field(min_length=1)
+    executable: str = Field(min_length=1)
+    args: tuple[str, ...] = ()
+    prompt_mode: Literal["stdin", "arg"] = "stdin"
+    output_format: Literal["json", "text"] = "json"
+    json_content_field: str | None = None
+    disable_tools_args: tuple[str, ...] = ()
+    timeout_sec: float = Field(default=60.0, gt=0.0)
 
 
 class TrackSpec(StrictContractModel):
@@ -53,6 +68,8 @@ class SystemConfig(StrictContractModel):
     default_max_output_tokens: int = Field(default=4096, gt=0)
     daily_budget_usd: float = Field(default=10.0, gt=0.0)
     run_budget_usd: float | None = Field(default=2.0, gt=0.0)
+    max_cli_calls_per_run: int | None = Field(default=60, ge=1)
+    local_cli_agents: dict[str, LocalCliAgentSpec] = Field(default_factory=dict)
 
     judge_timeout_sec: float = Field(default=30.0, gt=0.0)
     sandbox_train_timeout_sec: float = Field(default=120.0, gt=0.0)
@@ -98,13 +115,32 @@ class SystemConfig(StrictContractModel):
 
 
 class ModelPricing(StrictContractModel):
-    """Per-model token pricing (USD per 1M tokens)."""
+    """Per-model token pricing (USD per 1M tokens) and billing mode."""
 
-    provider: Literal["openai", "anthropic", "mock"]
-    input_usd_per_1m_tokens: float = Field(gt=0.0)
-    cache_read_usd_per_1m_tokens: float = Field(ge=0.0)
-    cache_write_usd_per_1m_tokens: float = Field(ge=0.0)
-    output_usd_per_1m_tokens: float = Field(gt=0.0)
+    provider: Literal["openai", "anthropic", "mock", "local_cli"]
+    billing_mode: Literal["metered_api", "subscription_local_cli"] = "metered_api"
+    input_usd_per_1m_tokens: float = Field(ge=0.0)
+    cache_read_usd_per_1m_tokens: float = Field(default=0.0, ge=0.0)
+    cache_write_usd_per_1m_tokens: float = Field(default=0.0, ge=0.0)
+    output_usd_per_1m_tokens: float = Field(ge=0.0)
+
+    @model_validator(mode="after")
+    def _validate_billing_rates(self) -> ModelPricing:
+        if self.provider == "local_cli":
+            if self.billing_mode != "subscription_local_cli":
+                raise ValueError(
+                    "local_cli provider requires billing_mode='subscription_local_cli'"
+                )
+        else:
+            if self.billing_mode != "metered_api":
+                raise ValueError(
+                    f"provider {self.provider!r} requires billing_mode='metered_api'"
+                )
+            if self.input_usd_per_1m_tokens <= 0.0 or self.output_usd_per_1m_tokens <= 0.0:
+                raise ValueError(
+                    "metered_api pricing requires strictly positive input and output token rates"
+                )
+        return self
 
 
 class PricingConfig(StrictContractModel):
@@ -243,19 +279,107 @@ def load_effective_run_config(configs_dir: Path, active_track: TrackId) -> Effec
     )
 
 
+def parse_dotenv_file(env_path: Path) -> dict[str, str]:
+    """Parse KEY=VALUE pairs from an untracked .env file without mutating os.environ."""
+    if not env_path.is_file():
+        return {}
+    parsed: dict[str, str] = {}
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("export "):
+            stripped = stripped[len("export ") :].strip()
+        if "=" not in stripped:
+            continue
+        key, raw_val = stripped.split("=", 1)
+        clean_key = key.strip()
+        if not clean_key:
+            continue
+        val = raw_val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in {'"', "'"}:
+            val = val[1:-1]
+        elif " #" in val:
+            val = val.split(" #", 1)[0].rstrip()
+        parsed[clean_key] = val
+    return parsed
+
+
+def resolve_runtime_env(
+    *,
+    env_file: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    cli_overrides: Mapping[str, str | None] | None = None,
+) -> dict[str, str]:
+    """Resolve runtime environment: explicit CLI args > process env > .env > YAML defaults."""
+    resolved: dict[str, str] = {}
+    if env_file is not None:
+        for k, v in parse_dotenv_file(env_file).items():
+            if v != "":
+                resolved[k] = v
+
+    source_env = os.environ if environ is None else environ
+    for k, v in source_env.items():
+        if v != "":
+            resolved[str(k)] = str(v)
+
+    if cli_overrides is not None:
+        for k, opt_v in cli_overrides.items():
+            if opt_v is not None and opt_v != "":
+                resolved[str(k)] = opt_v
+    return resolved
+
+
+def apply_runtime_overrides(
+    system_config: SystemConfig,
+    *,
+    env_vars: Mapping[str, str],
+    sandbox_mode: str | None = None,
+    runtime_profile: str | None = None,
+    max_cli_calls_per_run: int | None = None,
+    run_budget_usd: float | None = None,
+) -> SystemConfig:
+    """Apply explicit CLI and resolved env overrides to SystemConfig and re-validate."""
+    updates: dict[str, object] = {}
+
+    eff_sandbox = sandbox_mode or env_vars.get("RSI_SANDBOX_MODE")
+    if eff_sandbox:
+        updates["sandbox_mode"] = cast(SandboxMode, eff_sandbox)
+
+    eff_profile = runtime_profile or env_vars.get("RSI_RUNTIME_PROFILE")
+    if eff_profile:
+        updates["runtime_profile"] = cast(RuntimeProfile, eff_profile)
+
+    if max_cli_calls_per_run is not None:
+        updates["max_cli_calls_per_run"] = max_cli_calls_per_run
+
+    if run_budget_usd is not None:
+        updates["run_budget_usd"] = run_budget_usd
+
+    if not updates:
+        return system_config
+    merged = system_config.model_dump(mode="python")
+    merged.update(updates)
+    return SystemConfig.model_validate(merged)
+
+
 __all__ = [
     "AxisSpec",
     "BenchmarkSpec",
     "EffectiveRunConfig",
     "ExtrapolationBenchConfig",
+    "LocalCliAgentSpec",
     "ModelPricing",
     "PricingConfig",
     "SystemConfig",
     "TrackScheduleConfig",
     "TrackSpec",
+    "apply_runtime_overrides",
     "load_effective_run_config",
     "load_extrapolation_bench_config",
     "load_pricing_config",
     "load_system_config",
     "load_track_schedule_config",
+    "parse_dotenv_file",
+    "resolve_runtime_env",
 ]

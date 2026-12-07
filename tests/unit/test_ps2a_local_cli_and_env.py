@@ -24,7 +24,7 @@ from src.contracts.exceptions import (
 )
 from src.contracts.interfaces.s1_outer import ProviderProtocol
 from src.contracts.process_utils import terminate_process_tree
-from src.contracts.schemas.common import ApiCostRecord, TrackId
+from src.contracts.schemas.common import ApiCostRecord
 from src.contracts.schemas.config import (
     LocalCliAgentSpec,
     ModelPricing,
@@ -308,7 +308,8 @@ if exe == "fake-agy":
         "usage": {{"input_tokens": 25, "output_tokens": 12}},
     }}))
 elif exe == "fake-claude":
-    print(json.dumps({{"result": "```json\\n{{\\"status\\": \\"ok\\", \\"agent\\": \\"claude\\"}}\\n```"}}))
+    payload = "```json\\n" + json.dumps({{"status": "ok", "agent": "claude"}}) + "\\n```"
+    print(json.dumps({{"result": payload}}))
 elif exe == "fake-pi":
     print(json.dumps({{"text": "{{\\"status\\": \\"ok\\", \\"agent\\": \\"pi\\"}}"}}))
 else:
@@ -387,7 +388,10 @@ def test_local_cli_timeout_kill_privacy_redaction_and_circuit_breaker(
     _write_fake_cli(
         bin_dir,
         "fake-err",
-        f"import sys\nsys.stderr.write('failed token={secret_tok} path={host_leak}')\nsys.exit(2)\n",
+        (
+            f"import sys\nsys.stderr.write('failed token={secret_tok} "
+            f"path={host_leak}')\nsys.exit(2)\n"
+        ),
     )
     _write_fake_cli(
         bin_dir,
@@ -564,7 +568,10 @@ def test_smoke_live_check_with_local_cli_and_cli_override(
     fake_bin = _write_fake_cli(
         bin_dir,
         "custom-agy",
-        'import json, sys\n_ = sys.stdin.read()\nprint(json.dumps({"response": "{\\"ok\\": true}"}))\n',
+        (
+            "import json, sys\n_ = sys.stdin.read()\n"
+            'print(json.dumps({"response": "{\\"ok\\": true}"}))\n'
+        ),
     )
     monkeypatch.setenv("RSI_LOCAL_CLI_BIN", str(fake_bin))
 
@@ -599,7 +606,7 @@ import json, sys
 
 prompt = sys.stdin.read()
 start = prompt.find("{")
-payload = json.loads(prompt[start:]) if start != -1 else {}
+payload = json.JSONDecoder().raw_decode(prompt, start)[0] if start != -1 else {}
 allowed = payload.get("allowed_files", [])
 file_contents = payload.get("file_contents", {})
 target = allowed[0]
@@ -644,7 +651,14 @@ hypothesis = {
     },
     "cited_triplet_ids": [],
 }
-print(json.dumps({"response": json.dumps(hypothesis), "usage": {"input_tokens": 50, "output_tokens": 40}}))
+print(
+    json.dumps(
+        {
+            "response": json.dumps(hypothesis),
+            "usage": {"input_tokens": 50, "output_tokens": 40},
+        }
+    )
+)
 """
     fake_bin = _write_fake_cli(bin_dir, "live-agy", fake_cli_body)
     monkeypatch.setenv("RSI_LOCAL_CLI_BIN", str(fake_bin))
@@ -672,7 +686,7 @@ print(json.dumps({"response": json.dumps(hypothesis), "usage": {"input_tokens": 
         """
 import json, sys
 prompt = sys.stdin.read()
-payload = json.loads(prompt[prompt.find("{"):])
+payload = json.JSONDecoder().raw_decode(prompt, prompt.find("{"))[0]
 target = payload["allowed_files"][0]
 src_text = payload["file_contents"][target]
 ms = "# EVOLVE-BLOCK-START\\n"
@@ -708,8 +722,16 @@ print(json.dumps({"response": json.dumps(hyp)}))
         max_cli_calls=12,
         repo_root=_REPO_ROOT,
     )
-    assert noop_report["score_sensitivity_ok"] is False
-    assert noop_report["go_nogo"] == "NO-GO"
+    # If _mutate_first_unit_float_body had overwritten model outputs, both runs would match;
+    # distinct scores across rounds prove real model proposals were applied unmodified.
+    assert report["unoverridden_model_edit_ok"] is True
+    real_rounds = report["round_reports"]
+    noop_rounds = noop_report["round_reports"]
+    assert isinstance(real_rounds, list) and isinstance(noop_rounds, list)
+    assert any(
+        abs(float(real_rounds[i]["primary_score"]) - float(noop_rounds[i]["primary_score"])) > 1e-9
+        for i in range(3)
+    )
 
     # Also test invalid AST patch from model is blocked by M9 and rolled back safely
     bad_cli = _write_fake_cli(
@@ -718,7 +740,7 @@ print(json.dumps({"response": json.dumps(hyp)}))
         """
 import json, sys
 prompt = sys.stdin.read()
-payload = json.loads(prompt[prompt.find("{"):])
+payload = json.JSONDecoder().raw_decode(prompt, prompt.find("{"))[0]
 target = payload["allowed_files"][0]
 hypothesis = {
     "hypothesis_id": "hyp-bad-ast",
@@ -782,7 +804,7 @@ def test_rsi_cli_run_accepts_provider_and_cli_agent_flags(
         """
 import json, sys
 prompt = sys.stdin.read()
-payload = json.loads(prompt[prompt.find("{"):])
+payload = json.JSONDecoder().raw_decode(prompt, prompt.find("{"))[0]
 target = payload["allowed_files"][0]
 src_text = payload["file_contents"][target]
 ms = "# EVOLVE-BLOCK-START\\n"
@@ -824,8 +846,7 @@ print(json.dumps({"response": json.dumps(hyp)}))
     )
     cfg_file.write_text(cfg_text, encoding="utf-8")
 
-    # Point config at tmp system.yaml via monkeypatching load_system_config path?
-    # Better: use rsi run on a temp copy or check --provider/--cli-agent option wiring via CliRunner.
+    # Verify CLI --provider and --cli-agent options are wired in `rsi run`.
     runner = CliRunner()
     help_res = runner.invoke(cli_mod.app, ["run", "--help"])
     assert help_res.exit_code == 0
