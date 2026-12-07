@@ -214,6 +214,19 @@ def _active_stage_and_prefixes() -> tuple[str, tuple[str, ...]]:
             "src/",
             "tests/",
         )
+    if branch == "feat/post-release-ps2b-live-verified":
+        return "ms11", (
+            "configs/",
+            "docs/",
+            "PROGRESS.md",
+            "PROJECT_READINESS_REPORT.md",
+            "README.md",
+            "README.en.md",
+            "scripts/",
+            "src/",
+            "tests/",
+            "tracks/",
+        )
     return "ms9", ("tests/security/", "PROGRESS.md")
 
 
