@@ -148,3 +148,11 @@
 - **Main Commit SHA**: `1a1e0d2` (single `main` branch, zero tags, local `feat/milestone-12` deleted)
 - **Tracked File Count**: `177` (`151` + `26`: `M19`–`M22` FastAPI control plane, `docs/API_DISCOVERY_REPORT.md`, `docs/API_SPEC.md`, `docs/openapi.json`, `scripts/export_openapi.py`, `src/contracts/schemas/api.py`, `THIRD_PARTY_NOTICES.md`, unit tests, and one-time `audit_consistency.py`/`audit_privacy.py` upgrades)
 - **Seven-Gate Offline Verification**: `ruff check` (exit 0), `mypy --strict` (`91` source files + `26` test files, exit 0), `audit_consistency.py --stage ms12` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, `177` scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `export_openapi.py --check --output docs/openapi.json` (exit 0), `pytest -m "not hardware and not live_api and not live_cli"` (`753 passed, 4 deselected`).
+
+## MS13 Empirical Verification Evidence
+
+- **Main Commit SHA**: `21f1def` (single `main` branch, zero tags, local `feat/milestone-13` deleted)
+- **Parallel Deliverables**:
+  - Backend: pure-stdlib `scripts/run_e2e_stack.py`, `tests/security/test_api_security.py` (11 red-team tests), `tests/integration/test_api_e2e.py` (4 ASGI+SSE E2E tests), `tests/security/test_spec_code_consistency.py` (`docs/openapi.json` byte-for-byte drift lock + L4 `src/api/` isolation), `docs/FRONTEND_INTEGRATION.md` & `docs/FRONTEND_INTEGRATION.en.md`.
+  - Frontend: `docs/FRONTEND_SPEC.md`, `docs/UI_DESIGN_SPEC.md`, `docs/references/frontend_reference_analysis.md`, `frontend/` (`M23`–`M26` React 19 + TS 5 + Vite 6 + Tailwind v4 + ECharts SVG Precision Lab Observatory, `package-lock.json` `205,053` bytes, `https://registry.npmjs.org/` only, zero copyleft), `THIRD_PARTY_NOTICES.md` merged.
+- **Dual-Stack Verification**: `ruff check` (exit 0), `mypy --strict` & `mypy tests` (exit 0), `audit_consistency.py --stage ms13` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, `219` scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `export_openapi.py --check docs/openapi.json` (exit 0), `pytest` (`769 passed, 4 deselected`), `frontend` `check:api`/`typecheck`/`lint`/`vitest` (`10 passed`)/`build` (all exit 0).
