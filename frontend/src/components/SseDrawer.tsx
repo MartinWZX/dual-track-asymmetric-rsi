@@ -1,6 +1,15 @@
-import React from "react";
+import React, { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, ExternalLink, RefreshCw, Square, Terminal } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  RefreshCw,
+  Square,
+  Terminal,
+} from "lucide-react";
 import { useAuth } from "../state/auth";
 import { useSse } from "../state/sseStore";
 import { StatusBadge } from "./UiPrimitives";
@@ -21,6 +30,7 @@ export function SseDrawer({
     lastSeqByJob,
     reconnectActiveStream,
   } = useSse();
+  const [copiedJobRef, setCopiedJobRef] = useState(false);
 
   const jobQuery = useQuery({
     queryKey: ["jobs", "detail", activeJobId],
@@ -137,6 +147,38 @@ export function SseDrawer({
           {streamError ? (
             <div className="mb-2 rounded border border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 px-2 py-1 text-[var(--accent-danger)]">
               Stream notice: {streamError}
+            </div>
+          ) : null}
+
+          {activeJob?.error ? (
+            <div
+              data-testid="sse-drawer-job-error"
+              role="alert"
+              className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/10 px-2.5 py-1.5 text-[var(--accent-danger)]"
+            >
+              <div>
+                <span className="font-semibold">{activeJob.error.code}</span>
+                <span className="ml-2 text-[var(--text-primary)]">{activeJob.error.message}</span>
+                <span className="ml-2 text-[var(--text-muted)]">request_id: {activeJob.job_id}</span>
+              </div>
+              <button
+                type="button"
+                data-testid="btn-copy-request-id"
+                aria-label="Copy Request ID"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(activeJob.job_id);
+                  setCopiedJobRef(true);
+                  window.setTimeout(() => setCopiedJobRef(false), 1500);
+                }}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+              >
+                {copiedJobRef ? (
+                  <Check className="h-2.5 w-2.5 text-[var(--accent-valid)]" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-2.5 w-2.5" aria-hidden="true" />
+                )}
+                <span>{copiedJobRef ? "Copied" : "Copy"}</span>
+              </button>
             </div>
           ) : null}
 

@@ -1,7 +1,7 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
 import type { EChartsCoreOption } from "echarts";
-import { AlertTriangle, Inbox, Loader2 } from "lucide-react";
+import { AlertTriangle, Check, Copy, Inbox, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
 import { RsiApiClientError } from "../api/client";
 
@@ -18,6 +18,7 @@ export function ErrorBanner({
 }): React.JSX.Element {
   const isRsi = error instanceof RsiApiClientError;
   const message = error instanceof Error ? error.message : String(error ?? "Unknown error");
+  const [copiedReqId, setCopiedReqId] = useState(false);
 
   return (
     <div
@@ -39,9 +40,27 @@ export function ErrorBanner({
             </div>
             <p className="text-xs text-[var(--text-secondary)]">{message}</p>
             {isRsi && error.requestId ? (
-              <p className="font-mono-tech text-[11px] text-[var(--text-muted)]">
-                request_id: {error.requestId}
-              </p>
+              <div className="flex items-center gap-2 font-mono-tech text-[11px] text-[var(--text-muted)]">
+                <span>request_id: {error.requestId}</span>
+                <button
+                  type="button"
+                  data-testid="btn-copy-request-id"
+                  aria-label="Copy Request ID"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(error.requestId);
+                    setCopiedReqId(true);
+                    window.setTimeout(() => setCopiedReqId(false), 1500);
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                >
+                  {copiedReqId ? (
+                    <Check className="h-2.5 w-2.5 text-[var(--accent-valid)]" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-2.5 w-2.5" aria-hidden="true" />
+                  )}
+                  <span>{copiedReqId ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
             ) : null}
           </div>
         </div>
