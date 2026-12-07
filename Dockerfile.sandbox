@@ -1,0 +1,22 @@
+# Minimal read-only runtime sandbox image for L3 track and baseline execution.
+# Intentionally excludes src/, configs/, harnesses/, eval_readonly/judges/, and *_truth.jsonl;
+# only read-only workspace/artifact/inputs and writable /outputs are mounted at runtime.
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUTF8=1 \
+    PYTHONIOENCODING=utf-8 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp/sandbox \
+    TMPDIR=/tmp/sandbox
+
+RUN groupadd --gid 10001 sandbox \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /bin/sh sandbox \
+    && mkdir -p /workspace /outputs /inputs /artifact /train_data /slices /tmp/sandbox \
+    && chown -R sandbox:sandbox /outputs /tmp/sandbox \
+    && chmod 0755 /workspace /inputs /artifact /train_data /slices
+
+WORKDIR /workspace
+USER sandbox
+
+ENTRYPOINT ["python", "-B"]

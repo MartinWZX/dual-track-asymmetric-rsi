@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  offline-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Set up Python and locked CPU dependencies
+        run: |
+          uv python install 3.11
+          uv sync --frozen --no-extra gpu
+
+      - name: Gate 1 - Ruff lint check
+        run: uv run --frozen ruff check src tracks eval_readonly scripts tests
+
+      - name: Gate 2 - Mypy strict type check
+        run: |
+          uv run --frozen mypy --strict src tracks eval_readonly scripts
+          uv run --frozen mypy tests
+
+      - name: Gate 3 - Consistency and five-layer dependency audit
+        run: uv run --frozen python scripts/audit_consistency.py --stage ms11 --base-ref ""
+
+      - name: Gate 4 - Static privacy and Git metadata audit
+        run: uv run --frozen python scripts/audit_privacy.py --all
+
+      - name: Gate 5 - Read-only manifest integrity check
+        run: uv run --frozen python scripts/verify_readonly_hash.py --verify
+
+      - name: Gate 6 - Offline unit, security, and integration tests
+        run: uv run --frozen pytest -v -m "not hardware and not live_api"

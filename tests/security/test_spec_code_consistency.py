@@ -83,7 +83,7 @@ _EXPECTED_MILESTONE_COUNTS: dict[str, int] = {
     "ms8": 1,
     "ms9": 2,
     "ms10": 1,
-    "ms11": 7,
+    "ms11": 11,
 }
 _BANNED_FRAMEWORKS: frozenset[str] = frozenset(
     {
@@ -187,6 +187,21 @@ def _active_stage_and_prefixes() -> tuple[str, tuple[str, ...]]:
             "docs/assets/",
             "scripts/generate_readme_diagrams.py",
             "PROGRESS.md",
+        )
+    if branch == "feat/post-release-ps1":
+        return "ms11", (
+            "LICENSE",
+            ".github/",
+            "Dockerfile.sandbox",
+            "scripts/audit_consistency.py",
+            "src/",
+            "tracks/",
+            "tests/",
+            "README.md",
+            "README.en.md",
+            "PROGRESS.md",
+            "PROJECT_READINESS_REPORT.md",
+            "docs/",
         )
     return "ms9", ("tests/security/", "PROGRESS.md")
 
@@ -551,14 +566,14 @@ def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
     assert "from src.runtime.ledger import SqliteLedger, format_pareto_dashboard" in export_src
 
 
-def test_143_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
-    """Verify exact 143-file FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and disk state."""
-    assert len(FILE_MILESTONE_REGISTRY) == 143
+def test_147_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
+    """Verify exact 147-file FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and disk state."""
+    assert len(FILE_MILESTONE_REGISTRY) == 147
     actual_counts: dict[str, int] = {f"ms{i}": 0 for i in range(12)}
     for ms in FILE_MILESTONE_REGISTRY.values():
         actual_counts[ms] += 1
     assert actual_counts == _EXPECTED_MILESTONE_COUNTS
-    assert sum(actual_counts.values()) == 143
+    assert sum(actual_counts.values()) == 147
 
     spec_text = (REPO_ROOT / "docs" / "SPEC_MODULES.md").read_text(encoding="utf-8")
     in_sec6 = False
@@ -605,7 +620,7 @@ def test_143_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
     # Verify future milestones (ms10, ms11) are never falsely flagged as missing at stage ms9.
     res = run_consistency_audit(REPO_ROOT, stage="ms9", base_ref=None)
     future_paths = {p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) >= 10}
-    assert len(future_paths) == 8
+    assert len(future_paths) == 12
     flagged_future = [f for f in res.findings if f.file_path in future_paths]
     assert flagged_future == []
 

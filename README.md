@@ -135,17 +135,20 @@ r_valid = n_valid_in_prefix / n
 
 ---
 
-## 7. 仓库结构（143 个受控文件）与命名规范
+## 7. 仓库结构（147 个受控文件）与命名规范
 
-仓库通过 `FILE_MILESTONE_REGISTRY` 在 `scripts/audit_consistency.py` 中对 `MS0`–`MS11` 共 **143 个** 跟踪文件实施逐阶段清点：
+仓库通过 `FILE_MILESTONE_REGISTRY` 在 `scripts/audit_consistency.py` 中对 `MS0`–`MS11`（含 `PS1` 加固交付）共 **147 个** 跟踪文件实施逐阶段清点：
 
 ```text
 <REPO_ROOT>/
 ├── AGENTS.md                        # 全局工程宪章与防幻觉/防碰撞法则
-├── PROGRESS.md                      # MS0-MS11 实证账本与范围偏离日志
-├── PROJECT_READINESS_REPORT.md      # MS11 最终交付就绪报告
+├── LICENSE                          # MIT 开源许可证
+├── Dockerfile.sandbox               # 最小只读 L3 沙箱运行时镜像
+├── PROGRESS.md                      # MS0-MS11 及 PS 实证账本与范围偏离日志
+├── PROJECT_READINESS_REPORT.md      # 交付就绪与覆盖率验收报告
 ├── README.md / README.en.md         # 1:1 双语文档
 ├── pyproject.toml / uv.lock         # 纯 Python 3.11+ 依赖锁定（可选 [gpu] 组）
+├── .github/workflows/ci.yml         # GitHub Actions 离线门禁流水线
 ├── .githooks/                       # pre-commit 与 pre-push 本地审计钩子
 ├── .agents/roles/                   # A0-A6 无状态多智能体角色模板
 ├── configs/                         # system / pricing / schedule_track_{a,b} / extrapolation_bench
@@ -169,7 +172,7 @@ r_valid = n_valid_in_prefix / n
 
 ### 全局命名规范
 
-- **`MS0`–`MS11`**：仅用于构造里程碑阶段编号（总计 12 个里程碑，覆盖 143 个跟踪文件）。
+- **`MS0`–`MS11`**：仅用于构造里程碑阶段编号（总计 12 个里程碑与发版后 `PS` 加固，当前覆盖 147 个跟踪文件）。
 - **`M1`–`M18`**：仅用于 18 个核心功能模块编号，不得与里程碑编号混用。
 - **`R-*`**：仅用于架构、安全、隐私与审计单一事实来源规则编号（如 `R-M1-COST`、`R-M9-AST`、`R-AUDIT-1..7`、`R-PRIV-1..5`）。
 
@@ -250,9 +253,9 @@ uv run --frozen python scripts/audit_privacy.py --all
 
 本项目采用 `MIT` 开源许可，依赖策略严格限定 `MIT` / `Apache-2.0` 许可组件，并由 `R-AUDIT-5` 显式禁止 `ultralytics` 及任何 GPL / AGPL / LGPL / SSPL / BUSL 依赖与重型外部编排框架。
 
-### 工程验证状态（`MS0`–`MS11`）
+### 工程验证状态（`MS0`–`MS11` & `PS1`）
 
-截至 `MS11` 收口，全仓门禁验证结果已完整记录于 `PROGRESS.md`：
+截至 `PS1` 收口，全仓门禁验证结果已完整记录于 `PROGRESS.md`：
 
-- **自动化测试覆盖**：`uv run --frozen pytest -m "not hardware and not live_api"` 共 **719** 项测试全部通过（覆盖 `tests/unit/`、`tests/security/` 与 `tests/integration/` 跨模块边界矩阵、五类红队逃逸攻击与双层四闭环端到端测试）。
-- **静态分析与架构/隐私审计**：`ruff check`、`mypy --strict`、`scripts/audit_consistency.py` 与 `scripts/audit_privacy.py --all` 均以退出码 `0` 通过，`A4` 与 `A5` 审签结论为 `APPROVE`。
+- **自动化测试与覆盖率**：`uv run --frozen pytest -m "not hardware and not live_api" --cov=src --cov=tracks` 共 **730** 项测试全部通过（`src` + `tracks` 离线覆盖率达 **93%**，覆盖 Docker 命令行/挂接/故障隔离、`HardwareMonitor` 进程树强杀与 NVML 回退、`M1`–`M18` 边界矩阵、五类红队逃逸攻击与双层四闭环端到端测试）。
+- **静态分析、CI 与架构/隐私审计**：`ruff check`、`mypy --strict`、`scripts/audit_consistency.py`、`scripts/audit_privacy.py --all` 与 `.github/workflows/ci.yml` 均配置完备；本地容器镜像 `Dockerfile.sandbox` 与根许可 `LICENSE` 已就绪（因离线环境无 Docker Daemon，实盘容器运行标注 `DOCKER_LIVE_RUN_DEFERRED`）。

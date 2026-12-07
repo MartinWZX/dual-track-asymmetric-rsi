@@ -77,7 +77,7 @@ Both `README.md` and `README.en.md` start with `[简体中文](./README.md) | [E
 4. Four Closed Loops (`docs/assets/four_loops_workflow.svg`) & Zero-Intercept OLS L4 Meta-Evolution
 5. Security, Privacy & Isolation Boundaries (`docs/assets/permission_boundaries.svg`)
 6. Dual-Layer Anti-Contamination Scientific Benchmark (Layer A vs. Layer B)
-7. Repository Layout (143 files) & Naming Conventions
+7. Repository Layout (147 files) & Naming Conventions
 8. 5-Minute CPU Quickstart (`--mock`, sanitized `<REPO_ROOT>` outputs)
 9. Single-GPU & Live API Production Guide
 10. Open-Source Compliance (`MIT` / `Apache-2.0`) & Verification Status

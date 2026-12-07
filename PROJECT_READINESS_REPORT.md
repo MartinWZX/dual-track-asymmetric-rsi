@@ -1,14 +1,14 @@
 # Project Readiness Report (`PROJECT_READINESS_REPORT.md`)
 
-> Final Release Acceptance & Readiness Assessment (`A0` Lead Orchestrator — Milestone `MS11`, tag `v1.0.0-l4-rsi-ready`).
+> Final Release Acceptance & Readiness Assessment (`A0` Lead Orchestrator — Milestone `MS11` / `PS1`, tags `v1.0.0-l4-rsi-ready`, `v1.0.1`).
 
 ---
 
 ## 1. Executive Release Verdict
 
 - **Overall Readiness Status**: **PRODUCTION-READY FOR CPU/CI & CONTROLLED GPU DEPLOYMENT** (`LIVE_POC_DEFERRED_AWAITING_GPU_API` for live cloud API & live GPU vertical slice until `[gpu]` optional extras and live API keys are provisioned).
-- **Repository Scope**: `143` / `143` tracked files matching `docs/SPEC_MODULES.md` (`FILE_MILESTONE_REGISTRY`, `ms0`–`ms11`).
-- **Global Gate Summary**: `719` / `719` offline automated tests passing (`pytest -m "not hardware and not live_api"`), `0` `ruff` errors, `0` `mypy --strict` errors, `0` `audit_consistency.py --stage ms11` errors/warnings, `0` `audit_privacy.py --all` findings, `verify_readonly_hash.py --verify` passing (`85dc937d33dfe4b731910184a86d2580b42a01a203447a6b5b18a9bb2f0f64d9`).
+- **Repository Scope**: `147` / `147` tracked files matching `docs/SPEC_MODULES.md` (`FILE_MILESTONE_REGISTRY`, `ms0`–`ms11` + `PS1` release hardening).
+- **Global Gate Summary**: `730` / `730` offline automated tests passing (`pytest -m "not hardware and not live_api"`, `93%` `src`+`tracks` coverage), `0` `ruff` errors, `0` `mypy --strict` errors, `0` `audit_consistency.py --stage ms11` errors/warnings, `0` `audit_privacy.py --all` findings, `verify_readonly_hash.py --verify` passing (`85dc937d33dfe4b731910184a86d2580b42a01a203447a6b5b18a9bb2f0f64d9`).
 
 ---
 
@@ -79,9 +79,10 @@ All milestones stayed well within the 3-cycle logic rework circuit breaker (max 
   - `tests/security/test_spec_code_consistency.py`: `13` / `13` passed automating `.agents/handoff/CONSISTENCY_AUDIT_CHECKLIST.md`.
 - **`MS10` Dual-Layer E2E Four Loops (`tests/integration/test_e2e_four_loops.py`)**:
   - `5` / `5` integration tests passed across Layer A (`lineage_bench_*`) + Layer B (`ood_bench_*`) and both tracks (`track_a`, `track_b`), verifying L1 (`--drop-post-cutoff` + baselines), L2 (6+ ratchet rounds + 2-phase prediction separation + dual-repo crash recovery), L3 (hyphenated slice FTS5 -> `M12`/`M14` zero-leak feedback), L4 (consecutive paired A/B `ACCEPT_MERGE` -> `ROLLBACK_REGRESSION` + `COOLDOWN`), and `ReproQuadruple` consistency.
-- **Anti-Hallucination & Bilingual Parity (`MS11`)**:
-  - `scripts/audit_consistency.py --stage ms11` exited `0` with `0` errors and `0` Advisory Warnings (`README.md` and `README.en.md` matched on matched headings, fenced code blocks, 3 XML/geometry-validated SVGs, and `M1`–`M18` coverage).
-  - `scripts/audit_privacy.py --all` exited `0` (`143` tracked files, `0` findings).
+- **Anti-Hallucination & Bilingual Parity (`MS11` / `PS1`)**:
+  - `scripts/audit_consistency.py --stage ms11` exited `0` with `0` errors and `0` Advisory Warnings (`README.md` and `README.en.md` matched on headings, fenced code blocks, 3 XML/geometry-validated SVGs, and `M1`–`M18` coverage).
+  - `scripts/audit_privacy.py --all` exited `0` (`147` tracked files, `0` findings).
+  - **`PS1` Release Hardening**: Added `LICENSE` (`MIT`), `.github/workflows/ci.yml`, `Dockerfile.sandbox`, and `tests/unit/test_ps1_docker_and_coverage.py` (`730` passing tests, `93%` coverage); live Docker daemon unavailable (`DOCKER_LIVE_RUN_DEFERRED`).
 
 ---
 

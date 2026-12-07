@@ -135,17 +135,20 @@ r_valid = n_valid_in_prefix / n
 
 ---
 
-## 7. Repository Layout (143 Files) & Naming Conventions
+## 7. Repository Layout (147 Files) & Naming Conventions
 
-`FILE_MILESTONE_REGISTRY` in `scripts/audit_consistency.py` inventories all **143** tracked files across `MS0`–`MS11`:
+`FILE_MILESTONE_REGISTRY` in `scripts/audit_consistency.py` inventories all **147** tracked files across `MS0`–`MS11` and `PS1` release hardening:
 
 ```text
 <REPO_ROOT>/
 ├── AGENTS.md                        # Global engineering constitution & anti-hallucination laws
-├── PROGRESS.md                      # MS0-MS11 empirical ledger & scope deviation log
-├── PROJECT_READINESS_REPORT.md      # MS11 final release readiness report
+├── LICENSE                          # MIT open-source license
+├── Dockerfile.sandbox               # Minimal read-only L3 sandbox runtime image
+├── PROGRESS.md                      # MS0-MS11 & PS empirical ledger and scope deviation log
+├── PROJECT_READINESS_REPORT.md      # Release readiness & coverage verification report
 ├── README.md / README.en.md         # 1:1 bilingual documentation
 ├── pyproject.toml / uv.lock         # Pure Python 3.11+ dependency lock (optional [gpu] extra)
+├── .github/workflows/ci.yml         # GitHub Actions offline CI gate workflow
 ├── .githooks/                       # Local pre-commit & pre-push audit hooks
 ├── .agents/roles/                   # A0-A6 stateless multi-agent role templates
 ├── configs/                         # system / pricing / schedule_track_{a,b} / extrapolation_bench
@@ -169,7 +172,7 @@ r_valid = n_valid_in_prefix / n
 
 ### Global Namespace Conventions
 
-- **`MS0`–`MS11`**: Construction milestones exclusively (12 stages covering 143 tracked files).
+- **`MS0`–`MS11`**: Construction milestones exclusively (12 stages plus `PS` post-release hardening covering 147 tracked files).
 - **`M1`–`M18`**: The 18 core functional modules exclusively, never collided with milestone IDs.
 - **`R-*`**: Single-source-of-truth architectural, security, privacy, and audit rule IDs (e.g., `R-M1-COST`, `R-M9-AST`, `R-AUDIT-1..7`, `R-PRIV-1..5`).
 
@@ -250,9 +253,9 @@ uv run --frozen python scripts/audit_privacy.py --all
 
 This repository is licensed under `MIT`, restricts dependencies strictly to `MIT` / `Apache-2.0` packages, and relies on `R-AUDIT-5` to explicitly forbid `ultralytics`, copyleft (GPL / AGPL / LGPL / SSPL / BUSL) packages, and heavy external orchestration frameworks.
 
-### Verification Status (`MS0`–`MS11`)
+### Verification Status (`MS0`–`MS11` & `PS1`)
 
-Gate verification evidence across `MS0`–`MS11` is recorded in `PROGRESS.md`:
+Gate verification evidence across `MS0`–`MS11` and `PS1` is recorded in `PROGRESS.md`:
 
-- **Automated Test Suite**: `uv run --frozen pytest -m "not hardware and not live_api"` passes **719** tests across `tests/unit/`, `tests/security/`, and `tests/integration/`, covering the `M1`–`M18` edge matrix, five red-team attack classes, and dual-layer four-loop E2E workflows.
-- **Static Analysis & Architecture/Privacy Audits**: `ruff check`, `mypy --strict`, `scripts/audit_consistency.py`, and `scripts/audit_privacy.py --all` all exit `0`, with `APPROVE` verdicts from `A4` and `A5`.
+- **Automated Test Suite & Coverage**: `uv run --frozen pytest -m "not hardware and not live_api" --cov=src --cov=tracks` passes **730** tests (**93%** offline coverage across `src` + `tracks`), covering Docker command/mount/isolation, `HardwareMonitor` tree kill and NVML fallback, the `M1`–`M18` edge matrix, five red-team attack classes, and dual-layer four-loop E2E workflows.
+- **Static Analysis, CI & Audits**: `ruff check`, `mypy --strict`, `scripts/audit_consistency.py`, `scripts/audit_privacy.py --all`, and `.github/workflows/ci.yml` all pass cleanly; `LICENSE` and `Dockerfile.sandbox` are in place (live daemon execution recorded as `DOCKER_LIVE_RUN_DEFERRED` where no Docker daemon is running).

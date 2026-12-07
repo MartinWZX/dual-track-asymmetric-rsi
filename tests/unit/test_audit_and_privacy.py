@@ -174,6 +174,9 @@ def _all_prefixes() -> Sequence[str]:
         "knowledge/",
         ".agents/",
         ".githooks/",
+        ".github/",
+        "LICENSE",
+        "Dockerfile.sandbox",
         "README.md",
         "README.en.md",
         "pyproject.toml",
@@ -186,7 +189,7 @@ def _all_prefixes() -> Sequence[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_registry_exact_143_files_and_milestone_counts() -> None:
+def test_registry_exact_147_files_and_milestone_counts() -> None:
     expected_counts = {
         "ms0": 29,
         "ms1": 23,
@@ -199,9 +202,9 @@ def test_registry_exact_143_files_and_milestone_counts() -> None:
         "ms8": 1,
         "ms9": 2,
         "ms10": 1,
-        "ms11": 7,
+        "ms11": 11,
     }
-    assert len(FILE_MILESTONE_REGISTRY) == 143
+    assert len(FILE_MILESTONE_REGISTRY) == 147
     actual_counts: dict[str, int] = {}
     for ms in FILE_MILESTONE_REGISTRY.values():
         actual_counts[ms] = actual_counts.get(ms, 0) + 1

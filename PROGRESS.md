@@ -18,6 +18,7 @@
 | `MS9` | `VERIFIED` | `feat/milestone-9` | `milestone-9-verified` | `bfc2e73` | 135 tracked files (+2); A5 5-class red-team suite (104 tests) + A4/A3 spec-code consistency suite (13 tests) + `DEF-MS9-001..003` remediations, 714/714 tests passed |
 | `MS10` | `VERIFIED` | `feat/milestone-10` | `milestone-10-verified` | `5c8f39a` | 136 tracked files (+1); Layer A+B dual-track E2E 4-loop integration & L4 scientific verification (5 E2E tests), 719/719 tests passed |
 | `MS11` | `VERIFIED` | `feat/milestone-11` | `milestone-11-verified` | `37ecf70` | 143 tracked files (+7); 3 validated SVGs, bilingual `README.md`/`README.en.md` (0 warnings), `PROJECT_READINESS_REPORT.md`, 719/719 tests passed |
+| `PS1` | `VERIFIED` | `feat/post-release-ps1` | `v1.0.1` | *(pending merge)* | 147 tracked files (+4); `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, Docker/coverage suite (`730` passed, `93%` cov, `DOCKER_LIVE_RUN_DEFERRED`) |
 
 ## Scope Deviation Log
 
@@ -115,4 +116,10 @@
 - **Tracked File Count**: `143` (`git ls-files | wc -l`, `MS10=136` + `MS11=7`, matching `docs/SPEC_MODULES.md:312-327` and `FILE_MILESTONE_REGISTRY`).
 - **Bilingual Documentation & SVGs**: `scripts/generate_readme_diagrams.py` generated 3 XML/geometry-validated SVGs (`docs/assets/*.svg`); `README.md` & `README.en.md` verified with 1:1 10-section parity (0 Advisory Warnings); `PROJECT_READINESS_REPORT.md` finalized.
 - **Release Checks**: `ruff check src tracks eval_readonly scripts tests` (exit 0), `mypy --strict src tracks eval_readonly scripts && mypy tests` (exit 0), `audit_consistency.py --stage ms11` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, 143 scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `smoke_live_check.py --dry-run` (exit 0), `poc_vertical_slice.py --mock` (exit 0), `pytest -m "not hardware and not live_api" --cov=src --cov=tracks` (719 passed).
+
+## PS1 Empirical Verification Evidence
+
+- **Tracked File Count**: `147` (`143` + `4`: `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, `tests/unit/test_ps1_docker_and_coverage.py`).
+- **Docker Probe**: `/usr/bin/docker` installed, daemon socket unavailable (`DOCKER_LIVE_RUN_DEFERRED`); deterministic Docker command construction, split-mount baseline RO isolation, `run_two_phase(sandbox_mode="docker")`, `HardwareMonitor` tree kill/NVML fallback, and in-process Track A/B runner contracts covered in `tests/unit/test_ps1_docker_and_coverage.py`.
+- **Coverage & Gates**: `pytest -m "not hardware and not live_api" --cov=src --cov=tracks --cov-report=term-missing` (`730 passed`, `93%` total coverage across `3908` statements), `ruff` (exit 0), `mypy --strict` (exit 0), `audit_consistency.py --stage ms11` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, 147 scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `smoke_live_check.py --dry-run` (exit 0), `poc_vertical_slice.py --mock` (exit 0).
 
