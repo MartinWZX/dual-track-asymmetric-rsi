@@ -183,7 +183,10 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "tests/security/test_spec_code_consistency.py": "ms9",
     # ms10 (1)
     "tests/integration/test_e2e_four_loops.py": "ms10",
-    # ms11 (7)
+    # ms11 (11)
+    "LICENSE": "ms11",
+    ".github/workflows/ci.yml": "ms11",
+    "Dockerfile.sandbox": "ms11",
     "README.md": "ms11",
     "README.en.md": "ms11",
     "PROJECT_READINESS_REPORT.md": "ms11",
@@ -191,6 +194,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "docs/assets/four_loops_workflow.svg": "ms11",
     "docs/assets/permission_boundaries.svg": "ms11",
     "scripts/generate_readme_diagrams.py": "ms11",
+    "tests/unit/test_ps1_docker_and_coverage.py": "ms11",
 }
 
 RUNTIME_AND_IGNORED_WHITELIST: frozenset[str] = frozenset(
@@ -219,11 +223,14 @@ _KNOWN_TOP_DIRS: tuple[str, ...] = (
     "tests/",
     ".agents/",
     ".githooks/",
+    ".github/",
 )
 
 _EXACT_ROOT_FILES: frozenset[str] = frozenset(
     {
         "AGENTS.md",
+        "LICENSE",
+        "Dockerfile.sandbox",
         "pyproject.toml",
         "uv.lock",
         "PROGRESS.md",

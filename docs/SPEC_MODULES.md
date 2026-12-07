@@ -1,6 +1,6 @@
 # Technical Specification & Module Contracts (`docs/SPEC_MODULES.md`)
 
-> Single Source of Truth (SSOT) for all 18 modules (`M1`–`M18`), all `R-*` rules, frozen signatures, centralized exceptions, mathematical formulas, and the 143-file repository registry.
+> Single Source of Truth (SSOT) for all 18 modules (`M1`–`M18`), all `R-*` rules, frozen signatures, centralized exceptions, mathematical formulas, and the 147-file repository registry.
 > Status: Captured losslessly in `MS0`; signature alignment frozen in `MS1`; read-only from `MS2` onward unless amended jointly by `A0` + `A4` with matching test updates.
 
 ---
@@ -139,7 +139,7 @@ class AuditResult:
     error_count: int
     warning_count: int
 
-FILE_MILESTONE_REGISTRY: dict[str, str]  # Exact 143 tracked files -> "ms0".."ms11"
+FILE_MILESTONE_REGISTRY: dict[str, str]  # Exact 147 tracked files -> "ms0".."ms11"
 RUNTIME_AND_IGNORED_WHITELIST: frozenset[str]  # Runtime/untracked paths
 
 def run_consistency_audit(
@@ -169,7 +169,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 - `R-AUDIT-2` [Hard Blocker]: Reject unread function parameters and dummy consumptions (`_ = arg` standalone assign or bare expression `arg`). Exempt: `self`, `cls`, `_`-prefixed parameters, standard protocol callbacks (`__exit__`, signal handlers), and parameters annotated with `# audit: ignore[unused-arg] reason=<reason>` on the parameter/signature line.
 - `R-AUDIT-3` [Hard Blocker]: Reject test functions (`test_*`) in `tests/` lacking `assert` or `pytest.raises`, and reject tautological assertions (`assert True`, `assert 1 == 1`, `assert False` only when not testing failure? Specifically `assert True` and `assert 1 == 1` literal constant tautologies).
 - `R-AUDIT-4` [Hard Blocker + Advisory Warning]:
-  - Lexical path extraction from Markdown docs and `configs/*.yaml`: extract only paths starting with known repo top-level dirs (`src/`, `tracks/`, `eval_readonly/`, `scripts/`, `configs/`, `docs/`, `harnesses/`, `knowledge/`, `tests/`, `.agents/`, `.githooks/`), Markdown relative links `[text](path)` (excluding `http://`, `https://`, `mailto:`, `#`), or exact root filenames (`AGENTS.md`, `pyproject.toml`, `uv.lock`, `PROGRESS.md`, `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `HANDOFF.md`, `.gitignore`, `.gitattributes`, `.env.example`).
+  - Lexical path extraction from Markdown docs and `configs/*.yaml`: extract only paths starting with known repo top-level dirs (`src/`, `tracks/`, `eval_readonly/`, `scripts/`, `configs/`, `docs/`, `harnesses/`, `knowledge/`, `tests/`, `.agents/`, `.githooks/`, `.github/`), Markdown relative links `[text](path)` (excluding `http://`, `https://`, `mailto:`, `#`), or exact root filenames (`AGENTS.md`, `LICENSE`, `Dockerfile.sandbox`, `pyproject.toml`, `uv.lock`, `PROGRESS.md`, `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `HANDOFF.md`, `.gitignore`, `.gitattributes`, `.env.example`).
   - Strictly terminate tokens at whitespace, backticks, quotes, ASCII delimiters, and full-width Chinese punctuation (`、，。；：（）【】《》“”‘’`).
   - Strip leading `./`, trailing `:line` / `:start-end` / `#anchor`, and Docker volume mount suffixes `:/...` (e.g., `:/workspace/...:ro`).
   - Recursively expand `{a,b}` brace shorthands into concrete subpaths and validate EVERY expanded subpath against `FILE_MILESTONE_REGISTRY` and derived directory prefix set (stripping trailing `/` during directory prefix comparison).
@@ -309,7 +309,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 
 ---
 
-## 6. Exact 143-File Milestone Registry (`FILE_MILESTONE_REGISTRY`)
+## 6. Exact 147-File Milestone Registry (`FILE_MILESTONE_REGISTRY`)
 
 | Path | Milestone |
 | :--- | :--- |
@@ -324,4 +324,4 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 | `tests/unit/test_m1_m18_edge_matrix.py` | `ms8` (1) |
 | `tests/security/test_redteam_guardrails.py`, `tests/security/test_spec_code_consistency.py` | `ms9` (2) |
 | `tests/integration/test_e2e_four_loops.py` | `ms10` (1) |
-| `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `docs/assets/architecture_overview.svg`, `docs/assets/four_loops_workflow.svg`, `docs/assets/permission_boundaries.svg`, `scripts/generate_readme_diagrams.py` | `ms11` (7) |
+| `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, `README.md`, `README.en.md`, `PROJECT_READINESS_REPORT.md`, `docs/assets/architecture_overview.svg`, `docs/assets/four_loops_workflow.svg`, `docs/assets/permission_boundaries.svg`, `scripts/generate_readme_diagrams.py`, `tests/unit/test_ps1_docker_and_coverage.py` | `ms11` (11) |
