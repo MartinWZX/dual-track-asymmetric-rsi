@@ -1,0 +1,2588 @@
+/**
+ * This file is auto-generated from docs/openapi.json via scripts/sync_api_types.mjs.
+ * Do NOT edit manually; run `npm run gen:api` after OpenAPI changes.
+ */
+export interface paths {
+    "/api/v1/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Config Summary
+         * @description Return redacted effective system, benchmark, and pricing configuration.
+         */
+        get: operations["get_config_summary_api_v1_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/env/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Env Status
+         * @description Return boolean-only credential and runtime environment status without secrets.
+         */
+        get: operations["get_env_status_api_v1_env_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Health
+         * @description Sole public liveness and non-secret runtime posture probe.
+         */
+        get: operations["get_health_api_v1_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Jobs
+         * @description List background jobs ordered by created_utc DESC.
+         */
+        get: operations["list_jobs_api_v1_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job
+         * @description Return persisted status and result/error payload for a single job.
+         */
+        get: operations["get_job_api_v1_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Job
+         * @description Cooperatively cancel a queued or running job and terminate active subprocess trees.
+         */
+        post: operations["cancel_job_api_v1_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Job Sse
+         * @description Stream resumable SSE events for job_id honoring Last-Event-ID and ?after_seq=.
+         */
+        get: operations["stream_job_sse_api_v1_jobs__job_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/stream-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Stream Ticket
+         * @description Issue a bounded single-use job-bound 30s ticket for EventSource SSE streaming.
+         */
+        post: operations["create_stream_ticket_api_v1_jobs__job_id__stream_ticket_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/ingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ingest Knowledge
+         * @description Validate knowledge/ path containment synchronously and enqueue async ingest job.
+         */
+        post: operations["ingest_knowledge_api_v1_knowledge_ingest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Knowledge
+         * @description Search indexed evolution-diff triplets via M7 safe token-quoted FTS5 retriever.
+         */
+        get: operations["search_knowledge_api_v1_knowledge_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Knowledge Stats
+         * @description Return read-only summary counts of indexed SQLite FTS5 knowledge triplets.
+         */
+        get: operations["get_knowledge_stats_api_v1_knowledge_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ledger/baselines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Baselines
+         * @description Return paginated M18 baseline records ordered by baseline_id DESC.
+         */
+        get: operations["list_baselines_api_v1_ledger_baselines_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ledger/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cost Summary
+         * @description Return daily/total API cost summary and paginated cost ledger entries.
+         */
+        get: operations["get_cost_summary_api_v1_ledger_costs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ledger/experiments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Experiments
+         * @description Return paginated M18 experiments ordered by experiment_id DESC.
+         */
+        get: operations["list_experiments_api_v1_ledger_experiments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ledger/experiments/{experiment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Experiment Detail
+         * @description Return full persisted experiment row with veto_reasons, error_buckets, and frontier flag.
+         */
+        get: operations["get_experiment_detail_api_v1_ledger_experiments__experiment_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ledger/meta-revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Meta Revisions
+         * @description Return paginated M3/M18 paired A/B OLS meta-revision records.
+         */
+        get: operations["list_meta_revisions_api_v1_ledger_meta_revisions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ledger/pareto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Pareto Dashboard
+         * @description Return structured Pareto frontier groups plus M18 SSOT Markdown dashboard.
+         */
+        get: operations["get_pareto_dashboard_api_v1_ledger_pareto_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/manifest/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify Manifest
+         * @description Invoke M16 verify_eval_manifest SSOT against eval_readonly/integrity_manifest.sha256.
+         */
+        post: operations["verify_manifest_api_v1_manifest_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meta/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate Meta Revision
+         * @description Adjudicate a pending paired A/B harness revision via M3 zero-intercept OLS.
+         */
+        post: operations["evaluate_meta_revision_api_v1_meta_evaluate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meta/harness/{track_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Meta Harness
+         * @description Load read-only ref-pinned harness files from M2 HarnessRegistry.
+         */
+        get: operations["get_meta_harness_api_v1_meta_harness__track_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meta/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Meta Revision
+         * @description Propose an outer harness revision via M3 MetaEvolver (enters PENDING_AB_EVAL).
+         */
+        post: operations["propose_meta_revision_api_v1_meta_propose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meta/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Meta State
+         * @description Return current M3/M18 FSM state keyed by TrackId.
+         */
+        get: operations["get_meta_state_api_v1_meta_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tracks
+         * @description Return dynamic track specifications, schedules, benchmarks, and FSM states.
+         */
+        get: operations["list_tracks_api_v1_tracks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tracks/{track_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Track Detail
+         * @description Return dynamic track detail for a single registered track_id.
+         */
+        get: operations["get_track_detail_api_v1_tracks__track_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tracks/{track_id}/baseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Track Baseline
+         * @description Enqueue an async frozen baseline evaluation job with live confirmation gate.
+         */
+        post: operations["run_track_baseline_api_v1_tracks__track_id__baseline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tracks/{track_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Track Evolution
+         * @description Enqueue an async bounded RSI evolution run job with live confirmation gate.
+         */
+        post: operations["run_track_evolution_api_v1_tracks__track_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export type webhooks = Record<string, never>;
+export interface components {
+    schemas: {
+        /**
+         * ApiCostLedgerEntry
+         * @description Persisted row representation from M18 api_cost_ledger table.
+         */
+        ApiCostLedgerEntry: {
+            /** Cache Read Tokens */
+            cache_read_tokens: number;
+            /** Cache Write Tokens */
+            cache_write_tokens: number;
+            /** Call Kind */
+            call_kind: string;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Created Utc */
+            created_utc: string;
+            /** Id */
+            id: number;
+            /** Model */
+            model: string;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Provider */
+            provider: string;
+            /** Uncached Input Tokens */
+            uncached_input_tokens: number;
+            /** Usage Estimated */
+            usage_estimated: boolean;
+            /** Utc Date */
+            utc_date: string;
+        };
+        /**
+         * ApiErrorDetail
+         * @description Structured machine-readable API error payload.
+         */
+        ApiErrorDetail: {
+            /** Code */
+            code: string;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            };
+            /** Message */
+            message: string;
+        };
+        /** ApiResponse[CostSummaryResponse] */
+        ApiResponse_CostSummaryResponse_: {
+            data?: components["schemas"]["CostSummaryResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[ExperimentDetailRecord] */
+        ApiResponse_ExperimentDetailRecord_: {
+            data?: components["schemas"]["ExperimentDetailRecord"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[HealthResponse] */
+        ApiResponse_HealthResponse_: {
+            data?: components["schemas"]["HealthResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[JobCreateResponse] */
+        ApiResponse_JobCreateResponse_: {
+            data?: components["schemas"]["JobCreateResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[JobRecord] */
+        ApiResponse_JobRecord_: {
+            data?: components["schemas"]["JobRecord"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[KnowledgeSearchResponse] */
+        ApiResponse_KnowledgeSearchResponse_: {
+            data?: components["schemas"]["KnowledgeSearchResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[KnowledgeStatsResponse] */
+        ApiResponse_KnowledgeStatsResponse_: {
+            data?: components["schemas"]["KnowledgeStatsResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[ManifestVerifyResponse] */
+        ApiResponse_ManifestVerifyResponse_: {
+            data?: components["schemas"]["ManifestVerifyResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[MetaHarnessResponse] */
+        ApiResponse_MetaHarnessResponse_: {
+            data?: components["schemas"]["MetaHarnessResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[MetaProposeResponse] */
+        ApiResponse_MetaProposeResponse_: {
+            data?: components["schemas"]["MetaProposeResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[MetaRevisionDecision] */
+        ApiResponse_MetaRevisionDecision_: {
+            data?: components["schemas"]["MetaRevisionDecision"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[MetaStateResponse] */
+        ApiResponse_MetaStateResponse_: {
+            data?: components["schemas"]["MetaStateResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[PaginatedResponse[BaselineRecord]] */
+        ApiResponse_PaginatedResponse_BaselineRecord__: {
+            data?: components["schemas"]["PaginatedResponse_BaselineRecord_"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[PaginatedResponse[ExperimentRecord]] */
+        ApiResponse_PaginatedResponse_ExperimentRecord__: {
+            data?: components["schemas"]["PaginatedResponse_ExperimentRecord_"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[PaginatedResponse[JobRecord]] */
+        ApiResponse_PaginatedResponse_JobRecord__: {
+            data?: components["schemas"]["PaginatedResponse_JobRecord_"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[PaginatedResponse[MetaRevisionRecord]] */
+        ApiResponse_PaginatedResponse_MetaRevisionRecord__: {
+            data?: components["schemas"]["PaginatedResponse_MetaRevisionRecord_"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[ParetoDashboardResponse] */
+        ApiResponse_ParetoDashboardResponse_: {
+            data?: components["schemas"]["ParetoDashboardResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[RuntimeEnvStatusResponse] */
+        ApiResponse_RuntimeEnvStatusResponse_: {
+            data?: components["schemas"]["RuntimeEnvStatusResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[SystemConfigSummaryResponse] */
+        ApiResponse_SystemConfigSummaryResponse_: {
+            data?: components["schemas"]["SystemConfigSummaryResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[TrackDetailResponse] */
+        ApiResponse_TrackDetailResponse_: {
+            data?: components["schemas"]["TrackDetailResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[TrackListResponse] */
+        ApiResponse_TrackListResponse_: {
+            data?: components["schemas"]["TrackListResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[dict[str, object]] */
+        ApiResponse_dict_str__object__: {
+            /** Data */
+            data?: {
+                [key: string]: unknown;
+            } | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /**
+         * AxisSpec
+         * @description Single optimization axis with its exclusive mutable file whitelist.
+         */
+        AxisSpec: {
+            /** Axis Id */
+            axis_id: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Mutable Files */
+            mutable_files: string[];
+        };
+        /**
+         * BaselineRecord
+         * @description Persisted row representation from M18 baselines table.
+         */
+        BaselineRecord: {
+            /** Applied Constraints Sha256 */
+            applied_constraints_sha256: string;
+            /** Baseline Id */
+            baseline_id: number;
+            /** Baseline Name */
+            baseline_name: string;
+            /** Benchmark Id */
+            benchmark_id: string;
+            /** Code Commit Hash */
+            code_commit_hash: string;
+            /** Config Sha256 */
+            config_sha256: string;
+            /** Created Utc */
+            created_utc: string;
+            /** Effective Fps */
+            effective_fps: number;
+            /** Error Buckets */
+            error_buckets?: {
+                [key: string]: number;
+            };
+            /** Eval Manifest Sha256 */
+            eval_manifest_sha256: string;
+            /** Harness Commit Hash */
+            harness_commit_hash: string;
+            /** Peak Vram Mb */
+            peak_vram_mb: number;
+            /** Primary Score */
+            primary_score: number;
+            track_id: components["schemas"]["TrackId"];
+            /** Valid */
+            valid: boolean;
+            /**
+             * Veto Reasons
+             * @default []
+             */
+            veto_reasons: string[];
+            /**
+             * Vram Scope
+             * @enum {string}
+             */
+            vram_scope: "process_nvml" | "device_fallback" | "cpu_mock_zero";
+        };
+        /**
+         * BenchmarkSpec
+         * @description Extrapolation benchmark specification and hard Pareto veto thresholds.
+         */
+        BenchmarkSpec: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Inputs Path */
+            inputs_path: string;
+            /** Max Vram Mb */
+            max_vram_mb: number;
+            /** Min Fps */
+            min_fps: number;
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "ci_mock" | "layer_a_lineage" | "layer_b_ood";
+            track_id: components["schemas"]["TrackId"];
+            /** Truth Path */
+            truth_path: string;
+        };
+        /**
+         * CostSummaryResponse
+         * @description Aggregated API cost summary plus paginated cost ledger entries.
+         */
+        CostSummaryResponse: {
+            /** Daily Budget Usd */
+            daily_budget_usd: number;
+            /**
+             * Entries
+             * @default []
+             */
+            entries: components["schemas"]["ApiCostLedgerEntry"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Today Cost Usd */
+            today_cost_usd: number;
+            /** Today Utc */
+            today_utc: string;
+            /** Total */
+            total: number;
+            /** Total Cost Usd */
+            total_cost_usd: number;
+        };
+        /**
+         * EvolutionDiffTriplet
+         * @description Sanitized evolution-diff triplet indexed in SQLite FTS5.
+         */
+        EvolutionDiffTriplet: {
+            /** Axis Hint */
+            axis_hint: string;
+            /** Child Node Id */
+            child_node_id: string;
+            /** Expected Tradeoff */
+            expected_tradeoff: string;
+            /** Mechanism Delta */
+            mechanism_delta: string;
+            /** Parent Node Id */
+            parent_node_id: string;
+            /** Problem Slice */
+            problem_slice: string;
+            /** Published Date */
+            published_date: string;
+            track_id: components["schemas"]["TrackId"];
+            /** Triplet Id */
+            triplet_id: string;
+        };
+        /**
+         * ExperimentDetailRecord
+         * @description Full persisted M18 experiment row with veto reasons, error buckets, and frontier flag.
+         */
+        ExperimentDetailRecord: {
+            /**
+             * Ab Arm
+             * @default none
+             * @enum {string}
+             */
+            ab_arm: "none" | "base" | "cand";
+            /** Applied Constraints Sha256 */
+            applied_constraints_sha256: string;
+            /** Axis Id */
+            axis_id: string;
+            /** Benchmark Id */
+            benchmark_id: string;
+            /** Code Commit Hash */
+            code_commit_hash: string;
+            /** Config Sha256 */
+            config_sha256: string;
+            /** Created Utc */
+            created_utc: string;
+            /** Effective Fps */
+            effective_fps: number;
+            /** Error Buckets */
+            error_buckets?: {
+                [key: string]: number;
+            };
+            /** Eval Manifest Sha256 */
+            eval_manifest_sha256: string;
+            /** Experiment Id */
+            experiment_id: number;
+            /** Harness Commit Hash */
+            harness_commit_hash: string;
+            /**
+             * Is Frontier
+             * @default false
+             */
+            is_frontier: boolean;
+            /** Island Id */
+            island_id: string;
+            /** Meta Revision Id */
+            meta_revision_id?: number | null;
+            /** Peak Vram Mb */
+            peak_vram_mb: number;
+            /** Primary Score */
+            primary_score: number;
+            track_id: components["schemas"]["TrackId"];
+            /** Valid */
+            valid: boolean;
+            /**
+             * Veto Reasons
+             * @default []
+             */
+            veto_reasons: string[];
+            /**
+             * Vram Scope
+             * @enum {string}
+             */
+            vram_scope: "process_nvml" | "device_fallback" | "cpu_mock_zero";
+        };
+        /**
+         * ExperimentRecord
+         * @description Persisted row representation from M18 experiments table.
+         */
+        ExperimentRecord: {
+            /**
+             * Ab Arm
+             * @default none
+             * @enum {string}
+             */
+            ab_arm: "none" | "base" | "cand";
+            /** Axis Id */
+            axis_id: string;
+            /** Benchmark Id */
+            benchmark_id: string;
+            /** Code Commit Hash */
+            code_commit_hash: string;
+            /** Config Sha256 */
+            config_sha256: string;
+            /** Created Utc */
+            created_utc: string;
+            /** Effective Fps */
+            effective_fps: number;
+            /** Eval Manifest Sha256 */
+            eval_manifest_sha256: string;
+            /** Experiment Id */
+            experiment_id: number;
+            /** Harness Commit Hash */
+            harness_commit_hash: string;
+            /** Island Id */
+            island_id: string;
+            /** Meta Revision Id */
+            meta_revision_id?: number | null;
+            /** Peak Vram Mb */
+            peak_vram_mb: number;
+            /** Primary Score */
+            primary_score: number;
+            track_id: components["schemas"]["TrackId"];
+            /** Valid */
+            valid: boolean;
+            /**
+             * Vram Scope
+             * @enum {string}
+             */
+            vram_scope: "process_nvml" | "device_fallback" | "cpu_mock_zero";
+        };
+        /**
+         * FsmStateRecord
+         * @description Persisted M18 fsm_state table representation for one track.
+         */
+        FsmStateRecord: {
+            /** Ab Benchmark Id */
+            ab_benchmark_id?: string | null;
+            /** Active Harness Commit */
+            active_harness_commit: string;
+            /** Anchor Code Commit */
+            anchor_code_commit?: string | null;
+            /**
+             * Anchor Frontier
+             * @default 0
+             */
+            anchor_frontier: number;
+            /** Base Harness Commit */
+            base_harness_commit?: string | null;
+            /** Benchmark Axis Cursors */
+            benchmark_axis_cursors?: {
+                [key: string]: number;
+            };
+            /** Cand Harness Commit */
+            cand_harness_commit?: string | null;
+            /**
+             * Consecutive Rollbacks
+             * @default 0
+             */
+            consecutive_rollbacks: number;
+            /**
+             * Cooldown Remaining
+             * @default 0
+             */
+            cooldown_remaining: number;
+            /** Pending Revision Id */
+            pending_revision_id?: number | null;
+            /**
+             * Status
+             * @default IDLE
+             * @enum {string}
+             */
+            status: "IDLE" | "PENDING_AB_EVAL" | "COOLDOWN";
+            track_id: components["schemas"]["TrackId"];
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HealthResponse
+         * @description Public gateway liveness and non-secret runtime posture summary.
+         */
+        HealthResponse: {
+            /** Auth Enabled */
+            auth_enabled: boolean;
+            /** Docs Enabled */
+            docs_enabled: boolean;
+            /**
+             * Runtime Profile
+             * @enum {string}
+             */
+            runtime_profile: "ci_mock" | "live_gpu";
+            /**
+             * Sandbox Mode
+             * @enum {string}
+             */
+            sandbox_mode: "subprocess_pgroup" | "docker";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded";
+            /** Timestamp Utc */
+            timestamp_utc: string;
+            /** Version */
+            version: string;
+        };
+        /**
+         * JobCreateResponse
+         * @description HTTP 202 acknowledgement returned when an async background job is enqueued.
+         */
+        JobCreateResponse: {
+            /** Benchmark Id */
+            benchmark_id?: string | null;
+            /** Created Utc */
+            created_utc: string;
+            /** Job Id */
+            job_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "knowledge_ingest" | "track_baseline" | "track_run";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            track_id?: components["schemas"]["TrackId"] | null;
+        };
+        /**
+         * JobRecord
+         * @description Persisted background job state stored in SQLite WAL.
+         */
+        JobRecord: {
+            /** Benchmark Id */
+            benchmark_id?: string | null;
+            /**
+             * Cancel Requested
+             * @default false
+             */
+            cancel_requested: boolean;
+            /** Created Utc */
+            created_utc: string;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Finished Utc */
+            finished_utc?: string | null;
+            /** Job Id */
+            job_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "knowledge_ingest" | "track_baseline" | "track_run";
+            /**
+             * Progress
+             * @default 0
+             */
+            progress: number;
+            /**
+             * Progress Message
+             * @default
+             */
+            progress_message: string;
+            /** Request Payload */
+            request_payload?: {
+                [key: string]: unknown;
+            };
+            /** Result Payload */
+            result_payload?: {
+                [key: string]: unknown;
+            } | null;
+            /** Started Utc */
+            started_utc?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            track_id?: components["schemas"]["TrackId"] | null;
+        };
+        /**
+         * KnowledgeIngestRequest
+         * @description Request to parse, temporally sanitize (M6), and FTS5-index (M7) seed lineages.
+         */
+        KnowledgeIngestRequest: {
+            /** Cutoff Date */
+            cutoff_date?: string | null;
+            /**
+             * Drop Post Cutoff
+             * @default false
+             */
+            drop_post_cutoff: boolean;
+            /**
+             * Mock Delay Ms
+             * @default 0
+             */
+            mock_delay_ms: number;
+            /** Seed Dir */
+            seed_dir?: string | null;
+            /**
+             * Seed Files
+             * @default []
+             */
+            seed_files: string[];
+        };
+        /**
+         * KnowledgeSearchResponse
+         * @description FTS5 strategy search results from M7 KnowledgeRetriever.
+         */
+        KnowledgeSearchResponse: {
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Query */
+            query: string;
+            /** Total */
+            total: number;
+            track_id?: components["schemas"]["TrackId"] | null;
+            /**
+             * Triplets
+             * @default []
+             */
+            triplets: components["schemas"]["EvolutionDiffTriplet"][];
+        };
+        /**
+         * KnowledgeStatsResponse
+         * @description Read-only summary of indexed SQLite FTS5 knowledge base.
+         */
+        KnowledgeStatsResponse: {
+            /** Db Exists */
+            db_exists: boolean;
+            /** Latest Published Date */
+            latest_published_date?: string | null;
+            /** Total Triplets */
+            total_triplets: number;
+            /** Triplets By Track */
+            triplets_by_track?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * ManifestVerifyRequest
+         * @description Request to verify eval_readonly/integrity_manifest.sha256.
+         */
+        ManifestVerifyRequest: {
+            /**
+             * Check Only
+             * @default true
+             */
+            check_only: boolean;
+        };
+        /**
+         * ManifestVerifyResponse
+         * @description Result of M16 verify_eval_manifest integrity verification.
+         */
+        ManifestVerifyResponse: {
+            /** Anchor Sha256 */
+            anchor_sha256?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+            /** Manifest Path */
+            manifest_path: string;
+            /** Verified */
+            verified: boolean;
+        };
+        /**
+         * MetaEvaluateRequest
+         * @description Request to adjudicate a pending paired A/B harness revision via OLS.
+         */
+        MetaEvaluateRequest: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            track_id: components["schemas"]["TrackId"];
+        };
+        /**
+         * MetaHarnessResponse
+         * @description Pinned read-only harness files loaded from M2 HarnessRegistry.
+         */
+        MetaHarnessResponse: {
+            /** Files */
+            files: {
+                [key: string]: string;
+            };
+            /** Ref */
+            ref: string;
+            track_id: components["schemas"]["TrackId"];
+        };
+        /**
+         * MetaProposeRequest
+         * @description Request to propose an outer harness revision (enters PENDING_AB_EVAL).
+         */
+        MetaProposeRequest: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            /** File Updates */
+            file_updates: {
+                [key: string]: string;
+            };
+            /** Rationale */
+            rationale: string;
+            track_id: components["schemas"]["TrackId"];
+        };
+        /**
+         * MetaProposeResponse
+         * @description Created candidate harness revision metadata and updated FSM state.
+         */
+        MetaProposeResponse: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            fsm_state: components["schemas"]["FsmStateRecord"];
+            /** Revision Id */
+            revision_id: number;
+            track_id: components["schemas"]["TrackId"];
+        };
+        /**
+         * MetaRevisionDecision
+         * @description Zero-intercept OLS A/B adjudication outcome produced by M3 MetaEvolver.
+         */
+        MetaRevisionDecision: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            /** Best Frontier Commit */
+            best_frontier_commit?: string | null;
+            /** Common Prefix N */
+            common_prefix_n: number;
+            /** Consecutive Rollbacks */
+            consecutive_rollbacks: number;
+            /** Cooldown Remaining */
+            cooldown_remaining: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "INSUFFICIENT_TRIALS" | "ACCEPT_MERGE" | "REJECT_FLAT" | "ROLLBACK_REGRESSION";
+            /** Delta K */
+            delta_k: number;
+            /** K Base */
+            k_base: number;
+            /** K Cand */
+            k_cand: number;
+            /** New Active Harness Commit */
+            new_active_harness_commit: string;
+            /**
+             * New Status
+             * @enum {string}
+             */
+            new_status: "IDLE" | "PENDING_AB_EVAL" | "COOLDOWN";
+            /** R Valid */
+            r_valid: number;
+            /** Revision Id */
+            revision_id: number;
+            track_id: components["schemas"]["TrackId"];
+        };
+        /**
+         * MetaRevisionRecord
+         * @description Persisted row representation from M18 meta_revisions table.
+         */
+        MetaRevisionRecord: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            /** Best Frontier Commit */
+            best_frontier_commit?: string | null;
+            /** Common Prefix N */
+            common_prefix_n: number;
+            /** Consecutive Rollbacks */
+            consecutive_rollbacks: number;
+            /** Cooldown Remaining */
+            cooldown_remaining: number;
+            /** Created Utc */
+            created_utc: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "INSUFFICIENT_TRIALS" | "ACCEPT_MERGE" | "REJECT_FLAT" | "ROLLBACK_REGRESSION";
+            /** Delta K */
+            delta_k: number;
+            /** K Base */
+            k_base: number;
+            /** K Cand */
+            k_cand: number;
+            /** New Active Harness Commit */
+            new_active_harness_commit: string;
+            /**
+             * New Status
+             * @enum {string}
+             */
+            new_status: "IDLE" | "PENDING_AB_EVAL" | "COOLDOWN";
+            /** R Valid */
+            r_valid: number;
+            /** Revision Id */
+            revision_id: number;
+            track_id: components["schemas"]["TrackId"];
+        };
+        /**
+         * MetaStateResponse
+         * @description Current M3/M18 FSM state keyed by TrackId.
+         */
+        MetaStateResponse: {
+            /** States */
+            states: {
+                [key: string]: components["schemas"]["FsmStateRecord"];
+            };
+        };
+        /**
+         * ModelPricing
+         * @description Per-model token pricing (USD per 1M tokens) and billing mode.
+         */
+        ModelPricing: {
+            /**
+             * Billing Mode
+             * @default metered_api
+             * @enum {string}
+             */
+            billing_mode: "metered_api" | "subscription_local_cli";
+            /**
+             * Cache Read Usd Per 1M Tokens
+             * @default 0
+             */
+            cache_read_usd_per_1m_tokens: number;
+            /**
+             * Cache Write Usd Per 1M Tokens
+             * @default 0
+             */
+            cache_write_usd_per_1m_tokens: number;
+            /** Input Usd Per 1M Tokens */
+            input_usd_per_1m_tokens: number;
+            /** Output Usd Per 1M Tokens */
+            output_usd_per_1m_tokens: number;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "openai" | "anthropic" | "mock" | "local_cli";
+        };
+        /** PaginatedResponse[BaselineRecord] */
+        PaginatedResponse_BaselineRecord_: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["BaselineRecord"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** PaginatedResponse[ExperimentRecord] */
+        PaginatedResponse_ExperimentRecord_: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["ExperimentRecord"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** PaginatedResponse[JobRecord] */
+        PaginatedResponse_JobRecord_: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["JobRecord"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** PaginatedResponse[MetaRevisionRecord] */
+        PaginatedResponse_MetaRevisionRecord_: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["MetaRevisionRecord"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * ParetoDashboardResponse
+         * @description Structured Pareto groups plus M18 SSOT Markdown dashboard text.
+         */
+        ParetoDashboardResponse: {
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["ParetoFrontierGroup"][];
+            /** Markdown */
+            markdown: string;
+        };
+        /**
+         * ParetoFrontierGroup
+         * @description Pareto non-dominated experiment set for a single (track_id, benchmark_id) pair.
+         */
+        ParetoFrontierGroup: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            /**
+             * Frontier Experiments
+             * @default []
+             */
+            frontier_experiments: components["schemas"]["ExperimentRecord"][];
+            /** Total Experiments */
+            total_experiments: number;
+            track_id: components["schemas"]["TrackId"];
+            /** Valid Experiments */
+            valid_experiments: number;
+        };
+        /**
+         * RuntimeEnvStatusResponse
+         * @description Boolean-only credential and runtime environment status (never exposes raw secrets).
+         */
+        RuntimeEnvStatusResponse: {
+            /** Anthropic Api Key Configured */
+            anthropic_api_key_configured: boolean;
+            /** Api Base Url Configured */
+            api_base_url_configured: boolean;
+            /** Api Token Configured */
+            api_token_configured: boolean;
+            /** Local Cli Agent */
+            local_cli_agent: string;
+            /** Openai Api Key Configured */
+            openai_api_key_configured: boolean;
+            /** Provider */
+            provider: string;
+            /**
+             * Runtime Profile
+             * @enum {string}
+             */
+            runtime_profile: "ci_mock" | "live_gpu";
+            /**
+             * Sandbox Mode
+             * @enum {string}
+             */
+            sandbox_mode: "subprocess_pgroup" | "docker";
+        };
+        /**
+         * SystemConfigSummaryResponse
+         * @description Redacted effective system, benchmark, and pricing configuration summary.
+         */
+        SystemConfigSummaryResponse: {
+            /** Available Models */
+            available_models: {
+                [key: string]: components["schemas"]["ModelPricing"];
+            };
+            /** Benchmarks */
+            benchmarks: {
+                [key: string]: components["schemas"]["BenchmarkSpec"];
+            };
+            /** Cooldown Cycles */
+            cooldown_cycles: number;
+            /** Daily Budget Usd */
+            daily_budget_usd: number;
+            /** Eval Manifest Anchor Sha256 */
+            eval_manifest_anchor_sha256?: string | null;
+            /** Eval Manifest Path */
+            eval_manifest_path: string;
+            /** Eval Seeds */
+            eval_seeds: number[];
+            /** Fixed Val Subset */
+            fixed_val_subset: boolean;
+            /** Knowledge Cutoff Date */
+            knowledge_cutoff_date: string;
+            /**
+             * Local Cli Agents
+             * @default []
+             */
+            local_cli_agents: string[];
+            /** Max Cli Calls Per Run */
+            max_cli_calls_per_run?: number | null;
+            /** Max Consecutive Rollbacks */
+            max_consecutive_rollbacks: number;
+            /** Min Trials */
+            min_trials: number;
+            /** Min Valid Rate Floor */
+            min_valid_rate_floor: number;
+            /** Run Budget Usd */
+            run_budget_usd?: number | null;
+            /**
+             * Runtime Profile
+             * @enum {string}
+             */
+            runtime_profile: "ci_mock" | "live_gpu";
+            /**
+             * Sandbox Mode
+             * @enum {string}
+             */
+            sandbox_mode: "subprocess_pgroup" | "docker";
+            /** Slope Epsilon */
+            slope_epsilon: number;
+            /** Tracks */
+            tracks: {
+                [key: string]: components["schemas"]["TrackSpec"];
+            };
+        };
+        /**
+         * TrackBaselineRequest
+         * @description Request to execute frozen baseline runner via M16/M17/M18.
+         */
+        TrackBaselineRequest: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            /**
+             * Confirm Live
+             * @default false
+             */
+            confirm_live: boolean;
+            /**
+             * Mock
+             * @default true
+             */
+            mock: boolean;
+            /**
+             * Mock Delay Ms
+             * @default 0
+             */
+            mock_delay_ms: number;
+            /**
+             * Run Budget Usd
+             * @default 0
+             */
+            run_budget_usd: number;
+        };
+        /**
+         * TrackDetailResponse
+         * @description Track registry metadata, alternating axis schedule, benchmarks, and FSM state.
+         */
+        TrackDetailResponse: {
+            /**
+             * Benchmarks
+             * @default []
+             */
+            benchmarks: components["schemas"]["BenchmarkSpec"][];
+            fsm_state: components["schemas"]["FsmStateRecord"];
+            schedule: components["schemas"]["TrackScheduleConfig"];
+            spec: components["schemas"]["TrackSpec"];
+        };
+        /**
+         * TrackId
+         * @description Canonical track identifiers for the dual-track architecture.
+         * @enum {string}
+         */
+        TrackId: "track_a" | "track_b";
+        /**
+         * TrackListResponse
+         * @description All registered tracks and their current FSM/schedule state.
+         */
+        TrackListResponse: {
+            /**
+             * Tracks
+             * @default []
+             */
+            tracks: components["schemas"]["TrackDetailResponse"][];
+        };
+        /**
+         * TrackRunRequest
+         * @description Request to execute bounded RSI evolution rounds on a track and benchmark.
+         */
+        TrackRunRequest: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            /** Cli Agent */
+            cli_agent?: string | null;
+            /**
+             * Confirm Live
+             * @default false
+             */
+            confirm_live: boolean;
+            /**
+             * Island Id
+             * @default island-0
+             */
+            island_id: string;
+            /**
+             * Mock
+             * @default true
+             */
+            mock: boolean;
+            /**
+             * Mock Delay Ms
+             * @default 0
+             */
+            mock_delay_ms: number;
+            /** Model */
+            model?: string | null;
+            /** Provider */
+            provider?: ("mock" | "openai" | "anthropic" | "local_cli") | null;
+            /**
+             * Rounds
+             * @default 1
+             */
+            rounds: number;
+            /**
+             * Run Budget Usd
+             * @default 0
+             */
+            run_budget_usd: number;
+        };
+        /**
+         * TrackScheduleConfig
+         * @description Alternating axis-freeze schedule for one track.
+         */
+        TrackScheduleConfig: {
+            /** Axes */
+            axes: components["schemas"]["AxisSpec"][];
+            /**
+             * Max Cycles Per Axis
+             * @default 1
+             */
+            max_cycles_per_axis: number;
+            track_id: components["schemas"]["TrackId"];
+        };
+        /**
+         * TrackSpec
+         * @description Declarative registry entry mapping track directories, modules, and schedule.
+         */
+        TrackSpec: {
+            /** Baseline Runner Module */
+            baseline_runner_module: string;
+            /** Harness Dir */
+            harness_dir: string;
+            /** Judge Module */
+            judge_module: string;
+            /** Runner Module */
+            runner_module: string;
+            /** Schedule Path */
+            schedule_path: string;
+            /** Track Dir */
+            track_dir: string;
+            track_id: components["schemas"]["TrackId"];
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+        };
+    };
+    responses: never;
+    parameters: never;
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+    get_config_summary_api_v1_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SystemConfigSummaryResponse_"];
+                };
+            };
+        };
+    };
+    get_env_status_api_v1_env_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RuntimeEnvStatusResponse_"];
+                };
+            };
+        };
+    };
+    get_health_api_v1_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_HealthResponse_"];
+                };
+            };
+        };
+    };
+    list_jobs_api_v1_jobs_get: {
+        parameters: {
+            query?: {
+                status?: ("queued" | "running" | "succeeded" | "failed" | "cancelled") | null;
+                kind?: ("knowledge_ingest" | "track_baseline" | "track_run") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaginatedResponse_JobRecord__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_api_v1_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_JobRecord_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_job_api_v1_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_JobRecord_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_job_sse_api_v1_jobs__job_id__events_get: {
+        parameters: {
+            query?: {
+                after_seq?: number | null;
+                last_event_id?: number | null;
+                ticket?: string | null;
+            };
+            header?: {
+                "Last-Event-ID"?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_stream_ticket_api_v1_jobs__job_id__stream_ticket_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_dict_str__object__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ingest_knowledge_api_v1_knowledge_ingest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KnowledgeIngestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_JobCreateResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_knowledge_api_v1_knowledge_search_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                track_id?: components["schemas"]["TrackId"] | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_KnowledgeSearchResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_knowledge_stats_api_v1_knowledge_stats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_KnowledgeStatsResponse_"];
+                };
+            };
+        };
+    };
+    list_baselines_api_v1_ledger_baselines_get: {
+        parameters: {
+            query?: {
+                track_id?: components["schemas"]["TrackId"] | null;
+                benchmark_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaginatedResponse_BaselineRecord__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cost_summary_api_v1_ledger_costs_get: {
+        parameters: {
+            query?: {
+                utc_date?: string | null;
+                provider?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CostSummaryResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_experiments_api_v1_ledger_experiments_get: {
+        parameters: {
+            query?: {
+                track_id?: components["schemas"]["TrackId"] | null;
+                benchmark_id?: string | null;
+                valid_only?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaginatedResponse_ExperimentRecord__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_experiment_detail_api_v1_ledger_experiments__experiment_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExperimentDetailRecord_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_meta_revisions_api_v1_ledger_meta_revisions_get: {
+        parameters: {
+            query?: {
+                track_id?: components["schemas"]["TrackId"] | null;
+                benchmark_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PaginatedResponse_MetaRevisionRecord__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_pareto_dashboard_api_v1_ledger_pareto_get: {
+        parameters: {
+            query?: {
+                track_id?: components["schemas"]["TrackId"] | null;
+                benchmark_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ParetoDashboardResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_manifest_api_v1_manifest_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ManifestVerifyRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ManifestVerifyResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluate_meta_revision_api_v1_meta_evaluate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetaEvaluateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MetaRevisionDecision_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_meta_harness_api_v1_meta_harness__track_id__get: {
+        parameters: {
+            query?: {
+                ref?: string;
+            };
+            header?: never;
+            path: {
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MetaHarnessResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_meta_revision_api_v1_meta_propose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetaProposeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MetaProposeResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_meta_state_api_v1_meta_state_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MetaStateResponse_"];
+                };
+            };
+        };
+    };
+    list_tracks_api_v1_tracks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TrackListResponse_"];
+                };
+            };
+        };
+    };
+    get_track_detail_api_v1_tracks__track_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TrackDetailResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_track_baseline_api_v1_tracks__track_id__baseline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackBaselineRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_JobCreateResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_track_evolution_api_v1_tracks__track_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_JobCreateResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+}
