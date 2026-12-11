@@ -262,6 +262,19 @@ export function JobsStreamPage({
           </div>
         </div>
 
+        {cancelMutation.isError ? (
+          <div
+            data-testid="job-cancel-error"
+            role="alert"
+            className="mb-2 rounded border border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/10 px-2.5 py-1.5 text-xs text-[var(--accent-danger)]"
+          >
+            Cancel failed:{" "}
+            {cancelMutation.error instanceof Error
+              ? cancelMutation.error.message
+              : String(cancelMutation.error)}
+          </div>
+        ) : null}
+
         {activeTab === "terminal" ? (
           <div className="flex flex-1 flex-col space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs">

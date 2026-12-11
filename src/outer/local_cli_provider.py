@@ -198,7 +198,7 @@ class LocalCliProvider:
 
     def _build_child_env(self) -> dict[str, str]:
         env = dict(os.environ)
-        for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "RSI_API_TOKEN"):
             env.pop(key, None)
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"

@@ -88,8 +88,6 @@ class ApiConfig(BaseModel):
 
     @model_validator(mode="after")
     def _finalize_paths_and_cors(self) -> ApiConfig:
-        if self.cors_allow_credentials and "*" in self.cors_origins:
-            raise ValueError("Wildcard CORS '*' cannot be combined with allow_credentials=True")
         resolved_repo = self.repo_root.resolve()
         object.__setattr__(self, "repo_root", resolved_repo)
 

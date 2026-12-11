@@ -7,6 +7,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Mapping
+from contextlib import closing
 from pathlib import Path
 from typing import cast
 
@@ -137,10 +138,9 @@ class ApiJobStore:
         return conn
 
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             for ddl in _SCHEMA_SQL:
                 conn.execute(ddl)
-            conn.commit()
 
     def _insert_event_with_conn(
         self,
@@ -610,7 +610,7 @@ class ApiJobStore:
 
     def get_job(self, job_id: str) -> JobRecord | None:
         """Return JobRecord by job_id or None if missing."""
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             row = conn.execute("SELECT * FROM api_jobs WHERE job_id = ?;", (job_id,)).fetchone()
         return _row_to_job(row) if row is not None else None
 
@@ -638,7 +638,7 @@ class ApiJobStore:
             params.append(kind)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             count_row = conn.execute(
                 f"SELECT COUNT(*) AS cnt FROM api_jobs {where_sql};",
                 tuple(params),
@@ -659,7 +659,7 @@ class ApiJobStore:
         limit: int = 500,
     ) -> list[JobEventRecord]:
         """Return persisted job events with event_id > after_seq ordered ascending."""
-        with self._connect() as conn:
+        with closing(self._connect()) as conn:
             rows = conn.execute(
                 """
                 SELECT * FROM api_job_events

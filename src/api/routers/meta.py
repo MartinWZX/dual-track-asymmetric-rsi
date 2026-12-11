@@ -120,6 +120,12 @@ def propose_meta_revision(
             },
         )
 
+    if "\x00" in body.rationale:
+        raise ValueError("NUL byte is forbidden in rationale")
+    for rel_path, content in body.file_updates.items():
+        if "\x00" in rel_path or "\x00" in content:
+            raise ValueError("NUL byte is forbidden in file_updates")
+
     ws_root = services.get_workspace_root(sys_cfg)
     ledger = services.get_ledger(sys_cfg)
     ratchet = IslandRatchet(ws_root, services.config.repo_root)
@@ -165,6 +171,12 @@ def evaluate_meta_revision(
     services.resolve_track_id(body.track_id.value, sys_cfg)
     if body.benchmark_id not in benches.benchmarks:
         raise KeyError(f"Unknown benchmark {body.benchmark_id!r}")
+    bench = benches.benchmarks[body.benchmark_id]
+    if bench.track_id != body.track_id:
+        raise ValueError(
+            f"Benchmark {body.benchmark_id!r} belongs to {bench.track_id.value}, "
+            f"not {body.track_id.value}"
+        )
     ledger = services.get_ledger(sys_cfg)
     evolver, _ = services.build_meta_evolver(sys_cfg, ledger)
     decision = evolver.evaluate_pending_revision(body.track_id, body.benchmark_id)

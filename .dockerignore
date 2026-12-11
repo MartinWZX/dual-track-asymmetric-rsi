@@ -9,6 +9,7 @@ frontend/coverage/
 frontend/playwright-report/
 frontend/test-results/
 frontend/.playwright/
+*.tsbuildinfo
 frontend/.env
 frontend/.env.*
 !frontend/.env.example

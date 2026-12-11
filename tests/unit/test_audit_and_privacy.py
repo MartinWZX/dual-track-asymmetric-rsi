@@ -240,7 +240,7 @@ def test_registry_exact_151_baseline_and_ms16_milestone_counts() -> None:
         "ms12": 26,
         "ms13": 8,
         "ms15": 8,
-        "ms16": 1,
+        "ms16": 2,
     }
     actual_counts: dict[str, int] = {}
     for ms in FILE_MILESTONE_REGISTRY.values():
@@ -248,10 +248,11 @@ def test_registry_exact_151_baseline_and_ms16_milestone_counts() -> None:
     assert actual_counts == expected_counts
     baseline_ms0_ms11 = sum(v for k, v in actual_counts.items() if _milestone_num(k) <= 11)
     assert baseline_ms0_ms11 == 151
-    assert len(FILE_MILESTONE_REGISTRY) == 194
+    assert len(FILE_MILESTONE_REGISTRY) == 195
     assert FILE_MILESTONE_REGISTRY[".github/workflows/ci.yml"] == "ms11"
     assert FILE_MILESTONE_REGISTRY["THIRD_PARTY_NOTICES.md"] == "ms12"
     assert FILE_MILESTONE_REGISTRY["tests/unit/test_ci_workflows.py"] == "ms16"
+    assert FILE_MILESTONE_REGISTRY["start.sh"] == "ms16"
     assert CLI_SUBCOMMAND_MILESTONE_REGISTRY == {
         "verify": "ms7",
         "ingest": "ms7",

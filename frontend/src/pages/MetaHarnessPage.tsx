@@ -169,7 +169,7 @@ export function MetaHarnessPage(): React.JSX.Element {
         text: chartTitle,
         subtext: `s0=${anchorS0.toFixed(4)} · k_base=${kBase.toFixed(5)} · k_cand=${kCand.toFixed(5)} · ±eps=${slopeEpsilon}`,
         left: 8,
-        textStyle: { color: "#F1F5F9", fontSize: 12 },
+        textStyle: { color: "#64748B", fontSize: 12 },
         subtextStyle: { color: "#94A3B8", fontSize: 10 },
       },
       tooltip: { trigger: "axis" },
@@ -187,7 +187,7 @@ export function MetaHarnessPage(): React.JSX.Element {
         type: "value",
         name: "Fitted Frontier",
         axisLabel: { color: "#94A3B8" },
-        splitLine: { lineStyle: { color: "#242C3D" } },
+        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       series: [
         {

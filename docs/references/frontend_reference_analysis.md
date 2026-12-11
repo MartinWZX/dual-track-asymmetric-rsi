@@ -43,4 +43,4 @@
 - **Renderer Choice**: All ECharts instances initialize with `{ renderer: "svg" }`, eliminating canvas blurriness on high-DPI displays and keeping chart text/geometry inspectable in Playwright & Vitest DOM tests.
 - **Zero Fabricated Data**:
   - Pareto scatter threshold lines (`min_fps`) render exclusively when a concrete benchmark with `min_fps` is selected from `/api/v1/config`.
-  - Meta-evolution OLS slope chart renders the exact anchored linear fit `(0, 0)` -> `(common_prefix_n, k * common_prefix_n)` with `±slope_epsilon` tolerance band directly from `MetaRevisionRecord` without inventing synthetic per-trial scatter points.
+  - Meta-evolution OLS slope chart renders the exact anchored linear fit `(0, anchorS0)` -> `(stepsCount, anchorS0 + k * stepsCount)` (where `stepsCount = max(minTrials, common_prefix_n)`) with `±slope_epsilon` tolerance band directly from `MetaRevisionRecord` without inventing synthetic per-trial scatter points.

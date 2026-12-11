@@ -399,7 +399,9 @@ def test_smoke_deploy_check_live_runs_checks_and_always_cleans_up(
                     200,
                     json.dumps({"ok": True, "data": {"verified": True}}).encode("utf-8"),
                 )
-            if url == "/api/v1/tracks/track_b_vision/baseline" and method == "POST":
+            if url == "/api/v1/tracks/track_b/baseline" and method == "POST":
+                payload = json.loads(raw.decode("utf-8"))
+                assert payload["benchmark_id"] == "ood_bench_vision"
                 return FakeResponse(
                     202,
                     json.dumps({"ok": True, "data": {"job_id": "job_smoke_1"}}).encode("utf-8"),

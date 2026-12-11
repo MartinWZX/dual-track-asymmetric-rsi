@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, Search, ShieldCheck, Upload } from "lucide-react";
 import type { TrackId } from "../api/types";
@@ -26,6 +26,7 @@ export function KnowledgePage(): React.JSX.Element {
 
   const [seedDir, setSeedDir] = useState<string>("seed_lineages");
   const [cutoffDate, setCutoffDate] = useState<string>("");
+  const cutoffInitializedRef = useRef<boolean>(false);
   const [dropPostCutoff, setDropPostCutoff] = useState<boolean>(true);
   const [mockDelayMs, setMockDelayMs] = useState<number>(0);
   const [lastIngestJobId, setLastIngestJobId] = useState<string | null>(null);
@@ -38,10 +39,11 @@ export function KnowledgePage(): React.JSX.Element {
   });
 
   useEffect(() => {
-    if (configQuery.data?.knowledge_cutoff_date && !cutoffDate) {
+    if (configQuery.data?.knowledge_cutoff_date && !cutoffInitializedRef.current) {
+      cutoffInitializedRef.current = true;
       setCutoffDate(configQuery.data.knowledge_cutoff_date);
     }
-  }, [configQuery.data, cutoffDate]);
+  }, [configQuery.data]);
 
   const statsQuery = useQuery({
     queryKey: ["knowledge", "stats"],
@@ -99,6 +101,23 @@ export function KnowledgePage(): React.JSX.Element {
   const triplets = searchQuery.data?.triplets ?? [];
   const ingestResult = ingestJobQuery.data?.result_payload;
 
+  const trimmedSeedDir = seedDir.trim();
+  const trimmedCutoff = cutoffDate.trim();
+  const ingestValidationError: string | null = (() => {
+    if (
+      trimmedSeedDir.includes("..") ||
+      trimmedSeedDir.startsWith("/") ||
+      trimmedSeedDir.startsWith("\\") ||
+      trimmedSeedDir.includes("\0")
+    ) {
+      return "Seed directory must be a safe relative path under knowledge/ (no '..' or leading slash).";
+    }
+    if (trimmedCutoff.length > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(trimmedCutoff)) {
+      return "Cutoff date must follow YYYY-MM-DD format (or remain empty to use system default).";
+    }
+    return null;
+  })();
+
   return (
     <div data-testid="page-knowledge" className="space-y-5">
       {/* Stats Summary + Ingest Seed Lineages */}
@@ -149,6 +168,15 @@ export function KnowledgePage(): React.JSX.Element {
           </div>
 
           {ingestError ? <ErrorBanner error={ingestError} title="Ingest Request Rejected" /> : null}
+          {ingestValidationError ? (
+            <div
+              data-testid="ingest-validation-error"
+              role="alert"
+              className="rounded border border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/10 px-2.5 py-1.5 text-xs text-[var(--accent-danger)]"
+            >
+              {ingestValidationError}
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
             <div>
@@ -208,7 +236,7 @@ export function KnowledgePage(): React.JSX.Element {
               type="button"
               data-testid="btn-knowledge-ingest"
               aria-label="Ingest Seed Lineages"
-              disabled={ingestMutation.isPending}
+              disabled={ingestMutation.isPending || Boolean(ingestValidationError)}
               onClick={() => ingestMutation.mutate()}
               className="inline-flex items-center gap-1.5 rounded bg-[#38BDF8] px-3 py-1.5 text-xs font-semibold text-[#090B10] hover:opacity-90 disabled:opacity-50"
             >

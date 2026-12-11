@@ -212,6 +212,7 @@ def test_ps2b_sandbox_runner_non_mock_two_phase_live_gpu(tmp_path: Path) -> None
     assert preds_path.is_file()
 
 
+@pytest.mark.hardware
 @pytest.mark.live_cli
 def test_ps2b_live_cli_agy_smoke_check() -> None:
     """Verify live authenticated agy CLI + NVML smoke check under $0.10 / 2-call caps."""

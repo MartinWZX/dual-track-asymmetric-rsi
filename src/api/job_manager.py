@@ -375,8 +375,14 @@ class ApiJobManager:
             raise ValueError(f"Script {module} returned non-object JSON")
         return {str(k): v for k, v in parsed.items()}
 
+    def _ensure_accepting_jobs(self) -> None:
+        with self._lock:
+            if self._shutting_down:
+                raise RuntimeError("Job manager is shutting down and not accepting new jobs")
+
     def submit_knowledge_ingest(self, req: KnowledgeIngestRequest) -> JobRecord:
         """Enqueue an async knowledge_ingest job."""
+        self._ensure_accepting_jobs()
         job = self._store.create_job(
             kind="knowledge_ingest",
             track_id=None,
@@ -390,6 +396,7 @@ class ApiJobManager:
 
     def submit_track_baseline(self, track_id: TrackId, req: TrackBaselineRequest) -> JobRecord:
         """Enqueue an async track_baseline job guarded by single-writer lock_key."""
+        self._ensure_accepting_jobs()
         lock_key = f"track:{track_id.value}:{req.benchmark_id}"
         job = self._store.create_job(
             kind="track_baseline",
@@ -404,6 +411,7 @@ class ApiJobManager:
 
     def submit_track_run(self, track_id: TrackId, req: TrackRunRequest) -> JobRecord:
         """Enqueue an async track_run job guarded by single-writer lock_key."""
+        self._ensure_accepting_jobs()
         lock_key = f"track:{track_id.value}:{req.benchmark_id}"
         job = self._store.create_job(
             kind="track_run",

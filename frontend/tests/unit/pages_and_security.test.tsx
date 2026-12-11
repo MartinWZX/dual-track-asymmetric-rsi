@@ -432,4 +432,93 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
       }
     }
   });
+
+  it("enforces client-side I/O validation on Tracks, Knowledge, Pareto filters, and Jobs cancel error (DEF-PS3-002..005)", async () => {
+    const user = userEvent.setup();
+    const client = buildPopulatedClient();
+    const runningJob = {
+      job_id: "job-active-1",
+      kind: "track_run" as const,
+      status: "running" as const,
+      track_id: "track_a" as const,
+      benchmark_id: "ci_mock_a",
+      request_payload: {},
+      result_payload: null,
+      error: null,
+      progress: 0.4,
+      progress_message: "running",
+      cancel_requested: false,
+      created_utc: "2026-03-01T00:00:00Z",
+      started_utc: "2026-03-01T00:00:01Z",
+      finished_utc: null,
+    };
+    client.listJobs = vi.fn().mockResolvedValue({
+      items: [runningJob],
+      total: 1,
+      limit: 100,
+      offset: 0,
+    });
+    client.getJob = vi.fn().mockResolvedValue(runningJob);
+    client.cancelJob = vi.fn(async () => {
+      throw new Error("Simulated cancel rejection");
+    });
+
+    render(<App initialClientFactory={() => client} />);
+    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+
+    // DEF-PS3-002: TracksStudioPage invalid island_id blocks submission with inline error
+    await user.click(screen.getByTestId("nav-tracks"));
+    expect(await screen.findByTestId("page-tracks")).toBeInTheDocument();
+    const islandInput = screen.getByTestId("track-island-input");
+    await user.clear(islandInput);
+    await user.type(islandInput, "../bad island");
+    expect(await screen.findByTestId("track-island-error")).toBeInTheDocument();
+    expect(screen.getByTestId("btn-run-evolution")).toBeDisabled();
+    await user.clear(islandInput);
+    await user.type(islandInput, "island_ok_1");
+    expect(screen.queryByTestId("track-island-error")).not.toBeInTheDocument();
+    expect(screen.getByTestId("btn-run-evolution")).toBeEnabled();
+
+    // DEF-PS3-003: KnowledgePage invalid cutoff date and traversal seed_dir block ingest
+    await user.click(screen.getByTestId("nav-knowledge"));
+    expect(await screen.findByTestId("page-knowledge")).toBeInTheDocument();
+    const cutoffInput = screen.getByTestId("ingest-cutoff-input");
+    await user.clear(cutoffInput);
+    await user.type(cutoffInput, "2025/99/99");
+    expect(await screen.findByTestId("ingest-validation-error")).toBeInTheDocument();
+    expect(screen.getByTestId("btn-knowledge-ingest")).toBeDisabled();
+    await user.clear(cutoffInput);
+    await user.type(cutoffInput, "2025-12-31");
+    expect(screen.queryByTestId("ingest-validation-error")).not.toBeInTheDocument();
+
+    const seedDirInput = screen.getByTestId("ingest-seed-dir-input");
+    await user.clear(seedDirInput);
+    await user.type(seedDirInput, "../etc");
+    expect(await screen.findByTestId("ingest-validation-error")).toBeInTheDocument();
+    expect(screen.getByTestId("btn-knowledge-ingest")).toBeDisabled();
+    await user.clear(seedDirInput);
+    await user.type(seedDirInput, "seed_lineages");
+    expect(screen.getByTestId("btn-knowledge-ingest")).toBeEnabled();
+
+    // DEF-PS3-004: ParetoLedgerPage track filter scopes benchmark dropdown & clears mismatch
+    await user.click(screen.getByTestId("nav-pareto"));
+    expect(await screen.findByTestId("page-pareto")).toBeInTheDocument();
+    await user.selectOptions(screen.getByTestId("filter-track"), "track_a");
+    await user.selectOptions(screen.getByTestId("filter-benchmark"), "ci_mock_a");
+    expect((screen.getByTestId("filter-benchmark") as HTMLSelectElement).value).toBe("ci_mock_a");
+    await user.selectOptions(screen.getByTestId("filter-track"), "track_b");
+    expect((screen.getByTestId("filter-benchmark") as HTMLSelectElement).value).toBe("");
+
+    // DEF-PS3-005: JobsStreamPage surfaces cancelMutation error in alert banner
+    await user.click(screen.getByTestId("nav-jobs"));
+    expect(await screen.findByTestId("page-jobs")).toBeInTheDocument();
+    const runningItem = await screen.findByTestId("job-queue-item-job-active-1");
+    await user.click(runningItem);
+    const cancelBtn = screen.getByTestId("btn-job-cancel");
+    await waitFor(() => expect(cancelBtn).toBeEnabled());
+    await user.click(cancelBtn);
+    expect(await screen.findByTestId("job-cancel-error")).toHaveTextContent(
+      "Simulated cancel rejection"
+    );
+  });
 });

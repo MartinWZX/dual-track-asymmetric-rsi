@@ -21,6 +21,25 @@ const apiProxy = buildApiProxyConfig();
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id: string): string | undefined {
+          if (id.includes("node_modules/echarts") || id.includes("node_modules/zrender")) {
+            return "vendor-charts";
+          }
+          if (
+            id.includes("node_modules/react") ||
+            id.includes("node_modules/@tanstack") ||
+            id.includes("node_modules/lucide-react")
+          ) {
+            return "vendor-ui";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     host: "localhost",
     port: 5173,

@@ -172,13 +172,13 @@ export function ParetoLedgerPage(): React.JSX.Element {
         nameGap: 24,
         type: "value",
         axisLabel: { color: "#94A3B8" },
-        splitLine: { lineStyle: { color: "#242C3D" } },
+        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       yAxis: {
         name: "Primary Score",
         type: "value",
         axisLabel: { color: "#94A3B8" },
-        splitLine: { lineStyle: { color: "#242C3D" } },
+        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       series: [
         {
@@ -228,7 +228,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
         type: "value",
         name: "USD",
         axisLabel: { color: "#94A3B8", fontSize: 10 },
-        splitLine: { lineStyle: { color: "#242C3D" } },
+        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       series: [
         {
@@ -241,7 +241,13 @@ export function ParetoLedgerPage(): React.JSX.Element {
     };
   }, [costsQuery.data]);
 
-  const allBenchmarks = Object.keys(configQuery.data?.benchmarks ?? {}).sort();
+  const allBenchmarks = useMemo(() => {
+    const benches = configQuery.data?.benchmarks ?? {};
+    return Object.values(benches)
+      .filter((spec) => !trackFilter || spec.track_id === trackFilter)
+      .map((spec) => spec.benchmark_id)
+      .sort();
+  }, [configQuery.data?.benchmarks, trackFilter]);
 
   if (experimentsQuery.isLoading) {
     return <LoadingState label="Loading Pareto frontier and experiment ledger..." />;
@@ -260,7 +266,14 @@ export function ParetoLedgerPage(): React.JSX.Element {
           aria-label="Filter by Track"
           value={trackFilter}
           onChange={(e) => {
-            setTrackFilter(e.target.value as "" | TrackId);
+            const nextTrack = e.target.value as "" | TrackId;
+            setTrackFilter(nextTrack);
+            if (nextTrack && benchmarkFilter) {
+              const currentBench = configQuery.data?.benchmarks[benchmarkFilter];
+              if (currentBench && currentBench.track_id !== nextTrack) {
+                setBenchmarkFilter("");
+              }
+            }
             setOffset(0);
           }}
           className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
@@ -409,7 +422,8 @@ export function ParetoLedgerPage(): React.JSX.Element {
                 Prev
               </button>
               <span className="text-[var(--text-secondary)]">
-                {offset + 1}–{Math.min(offset + limit, experimentsQuery.data.total)} /{" "}
+                {experimentsQuery.data.total === 0 ? 0 : offset + 1}–
+                {Math.min(offset + limit, experimentsQuery.data.total)} /{" "}
                 {experimentsQuery.data.total}
               </span>
               <button
@@ -484,67 +498,89 @@ export function ParetoLedgerPage(): React.JSX.Element {
         ) : null}
 
         {activeTab === "baselines" ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                <tr>
-                  <th className="py-2 pr-3">ID</th>
-                  <th className="py-2 pr-3">Baseline</th>
-                  <th className="py-2 pr-3">Track / Bench</th>
-                  <th className="py-2 pr-3 text-right">Score</th>
-                  <th className="py-2 pr-3 text-right">FPS</th>
-                  <th className="py-2">Valid</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)] font-mono-tech">
-                {(baselinesQuery.data?.items ?? []).map((b) => (
-                  <tr key={b.baseline_id}>
-                    <td className="py-2 pr-3">#{b.baseline_id}</td>
-                    <td className="py-2 pr-3">{b.baseline_name}</td>
-                    <td className="py-2 pr-3">
-                      {b.track_id} / {b.benchmark_id}
-                    </td>
-                    <td className="py-2 pr-3 text-right">{b.primary_score.toFixed(4)}</td>
-                    <td className="py-2 pr-3 text-right">{b.effective_fps.toFixed(2)}</td>
-                    <td className="py-2">
-                      <StatusBadge value={b.valid ? "VALID" : "VETOED"} />
-                    </td>
+          baselinesQuery.isLoading ? (
+            <LoadingState label="Loading frozen baselines..." />
+          ) : baselinesQuery.isError ? (
+            <ErrorBanner error={baselinesQuery.error} />
+          ) : (baselinesQuery.data?.items ?? []).length === 0 ? (
+            <EmptyState
+              title="No baselines recorded"
+              description="Run a baseline evaluation in Tracks Studio to populate frozen reference scores."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="py-2 pr-3">ID</th>
+                    <th className="py-2 pr-3">Baseline</th>
+                    <th className="py-2 pr-3">Track / Bench</th>
+                    <th className="py-2 pr-3 text-right">Score</th>
+                    <th className="py-2 pr-3 text-right">FPS</th>
+                    <th className="py-2">Valid</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)] font-mono-tech">
+                  {(baselinesQuery.data?.items ?? []).map((b) => (
+                    <tr key={b.baseline_id}>
+                      <td className="py-2 pr-3">#{b.baseline_id}</td>
+                      <td className="py-2 pr-3">{b.baseline_name}</td>
+                      <td className="py-2 pr-3">
+                        {b.track_id} / {b.benchmark_id}
+                      </td>
+                      <td className="py-2 pr-3 text-right">{b.primary_score.toFixed(4)}</td>
+                      <td className="py-2 pr-3 text-right">{b.effective_fps.toFixed(2)}</td>
+                      <td className="py-2">
+                        <StatusBadge value={b.valid ? "VALID" : "VETOED"} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         ) : null}
 
         {activeTab === "costs" ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                <tr>
-                  <th className="py-2 pr-3">UTC Date</th>
-                  <th className="py-2 pr-3">Provider / Model</th>
-                  <th className="py-2 pr-3">Kind</th>
-                  <th className="py-2 pr-3 text-right">In / Out Tokens</th>
-                  <th className="py-2 text-right">Cost USD</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)] font-mono-tech">
-                {(costsQuery.data?.entries ?? []).map((entry) => (
-                  <tr key={entry.id}>
-                    <td className="py-2 pr-3">{entry.utc_date}</td>
-                    <td className="py-2 pr-3">
-                      {entry.provider} / {entry.model}
-                    </td>
-                    <td className="py-2 pr-3 text-[var(--text-secondary)]">{entry.call_kind}</td>
-                    <td className="py-2 pr-3 text-right">
-                      {entry.uncached_input_tokens} / {entry.output_tokens}
-                    </td>
-                    <td className="py-2 text-right">${entry.cost_usd.toFixed(6)}</td>
+          costsQuery.isLoading ? (
+            <LoadingState label="Loading API cost ledger..." />
+          ) : costsQuery.isError ? (
+            <ErrorBanner error={costsQuery.error} />
+          ) : (costsQuery.data?.entries ?? []).length === 0 ? (
+            <EmptyState
+              title="No API cost entries"
+              description="Outer cognitive router calls will appear here with UTC date and token cost accounting."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="py-2 pr-3">UTC Date</th>
+                    <th className="py-2 pr-3">Provider / Model</th>
+                    <th className="py-2 pr-3">Kind</th>
+                    <th className="py-2 pr-3 text-right">In / Out Tokens</th>
+                    <th className="py-2 text-right">Cost USD</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)] font-mono-tech">
+                  {(costsQuery.data?.entries ?? []).map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="py-2 pr-3">{entry.utc_date}</td>
+                      <td className="py-2 pr-3">
+                        {entry.provider} / {entry.model}
+                      </td>
+                      <td className="py-2 pr-3 text-[var(--text-secondary)]">{entry.call_kind}</td>
+                      <td className="py-2 pr-3 text-right">
+                        {entry.uncached_input_tokens} / {entry.output_tokens}
+                      </td>
+                      <td className="py-2 text-right">${entry.cost_usd.toFixed(6)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         ) : null}
 
         {activeTab === "markdown" ? (
@@ -670,7 +706,9 @@ export function ParetoLedgerPage(): React.JSX.Element {
                           null,
                           2
                         );
-                        void navigator.clipboard?.writeText(payload);
+                        void navigator.clipboard?.writeText(payload).catch(() => {
+                          // Clipboard write may be denied in restricted browser contexts
+                        });
                         setCopiedRepro(true);
                         window.setTimeout(() => setCopiedRepro(false), 1800);
                       }}

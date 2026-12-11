@@ -244,8 +244,9 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "deploy/nginx.conf": "ms15",
     "scripts/smoke_deploy_check.py": "ms15",
     "tests/unit/test_deploy_configs.py": "ms15",
-    # ms16 (1; .github/workflows/ci.yml is already registered in ms11)
+    # ms16 (2; .github/workflows/ci.yml is already registered in ms11; start.sh added in PS3)
     "tests/unit/test_ci_workflows.py": "ms16",
+    "start.sh": "ms16",
 }
 
 FRONTEND_PREFIX_MILESTONE_REGISTRY: dict[str, str] = {

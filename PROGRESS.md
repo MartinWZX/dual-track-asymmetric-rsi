@@ -21,6 +21,7 @@
 | `PS1` | `VERIFIED` | `feat/post-release-ps1` | `v1.0.1` | `121656c` | 147 tracked files (+4); `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, Docker/coverage suite (`730` passed, `93%` cov, `DOCKER_LIVE_RUN_DEFERRED`) |
 | `PS2a` | `VERIFIED` | `feat/post-release-ps2a-local-cli` | `v1.0.2-local-cli-ready` | `2318f24` | 150 tracked files (+3); `LocalCliProvider` (`agy 1.5.25` probed), `.env` precedence wiring, `--live` PoC un-overridden path, `738` passed (`93%` cov) |
 | `PS2b` | `VERIFIED` | `feat/post-release-ps2b-live-verified` | `v1.1.0-live-verified` | `a13791f` | 151 tracked files (+1); RTX 5070 Ti `[gpu]` (`torch 2.15.0+cu132`, `onnx 1.23.2`, `pynvml 13.0.1`), live `agy` arg-mode & ONNX `dynamo=False` fix, live PoC `GO` (`compile_rate=1.0`, `round_3=0.620993`), `739` offline + `4` live/GPU tests passed (`93%` cov) |
+| `PS3` | `VERIFIED` | `feat/post-release-ps3` | `(none)` | `pending-merge` | 195 registry entries (+1 `start.sh`); 26-endpoint + CLI live audit, full Web UI I/O matrix, `DEF-PS3-001..009` fixes, tree-shaken `echarts/core` bundle (`1451 kB -> 949 kB`, main `131 kB`), `18` Vitest + `10` Playwright blocks (`12` scenarios), live `agy` smoke & non-mock API baseline verified |
 
 ## Scope Deviation Log
 
@@ -34,6 +35,15 @@
 | `ms9` | `src/outer/api_router.py` | `DEF-MS9-002` | Validate `base_url` in `ApiRouter._build_request` via `urlsplit()` to fail closed with `CloudEgressPrivacyError` on query, fragment, or userinfo credentials (`FINDING-MS9-API-URL-QUERY-1`). |
 | `ms9` | `src/contracts/redactor.py` | `DEF-MS9-003` | Detect `_URL_QUERY_SECRET_RE` in `contains_sensitive_data()` so URL query secrets fail closed in planner/patch egress checks (`FINDING-MS9-REDACTOR-QUERY-1`). |
 | `ms11` | `tests/security/test_spec_code_consistency.py` | `DEF-MS11-001` | Replace hardcoded `len(code_files) == 69` in `test_r_audit_1_independent_ast_no_stubs_or_banned_markers` with stage-aware count derived from `FILE_MILESTONE_REGISTRY` (`69` for `ms7`–`ms10`, `70` for `ms11` after adding `scripts/generate_readme_diagrams.py`). |
+| `ms16` | `src/api/routers/meta.py` | `DEF-PS3-001` | Reject NUL bytes (`\x00`) in `POST /api/v1/meta/propose` `rationale` and `file_updates` keys/values with `ValueError` (HTTP `400 BAD_REQUEST`). |
+| `ms16` | `frontend/src/pages/TracksStudioPage.tsx` | `DEF-PS3-002` | Add inline `^[a-zA-Z0-9_-]+$` validation (`track-island-error`) and disable `btn-run-evolution` on malformed `island_id`. |
+| `ms16` | `frontend/src/pages/KnowledgePage.tsx` | `DEF-PS3-003` | Add inline `YYYY-MM-DD` cutoff-date and path-traversal `seed_dir` validation (`ingest-validation-error`) disabling `btn-knowledge-ingest` on invalid inputs. |
+| `ms16` | `frontend/src/pages/ParetoLedgerPage.tsx` | `DEF-PS3-004` | Scope `filter-benchmark` options to the active `filter-track` and clear incompatible `benchmarkFilter` on track switch. |
+| `ms16` | `frontend/src/pages/JobsStreamPage.tsx` | `DEF-PS3-005` | Render `cancelMutation.error` in an accessible alert banner (`job-cancel-error`) on job cancellation failure. |
+| `ms16` | `frontend/vite.config.ts` | `DEF-PS3-006` | Split `vendor-charts` and `vendor-ui` via `manualChunks` and switch `UiPrimitives.tsx` to tree-shaken `echarts/core` (`1451 kB -> 949 kB` total, main entry `131 kB`). |
+| `ms16` | `frontend/src/pages/KnowledgePage.tsx` | `DEF-PS3-007` | Guard initial `cutoffDate` hydration with a one-shot `cutoffInitializedRef` so clearing or editing the field is never overwritten. |
+| `ms16` | `frontend/src/pages/ParetoLedgerPage.tsx` | `DEF-PS3-008` | Chain `.catch(() => {})` on `navigator.clipboard?.writeText(...)` in `ParetoLedgerPage.tsx`, `SseDrawer.tsx`, and `UiPrimitives.tsx` to prevent uncaught `pageerror` when clipboard permission is denied. |
+| `ms16` | `frontend/src/components/LiveDangerModal.tsx` | `DEF-PS3-009` | Stabilize `LiveDangerModal` `Escape` listener via `onCancelRef` (`[isOpen]` dep only) and make `SseDrawer` ignore `Escape` while any `[aria-modal="true"]` dialog is open. |
 
 ## MS0 Empirical Verification Evidence
 
@@ -180,3 +190,19 @@
   - `.github/workflows/ci.yml` (5-job DAG: `backend-gates`, `frontend-gates`, `playwright-e2e`, `deploy-smoke`, `ci-gate-summary`; pinned official `actions/*` and `astral-sh/*`; `permissions: { contents: read }`; concurrency cancellation) & `tests/unit/test_ci_workflows.py` (7 tests).
   - 1:1 bilingual updates across `docs/FRONTEND_INTEGRATION.md`, `docs/FRONTEND_INTEGRATION.en.md`, `README.md`, `README.en.md`, and `PROJECT_READINESS_REPORT.md`.
 - **Final 10-Step Full-Stack Verification**: `ruff check` (exit 0), `mypy --strict` & `mypy tests` (exit 0), `audit_consistency.py --stage ms16` (exit 0, 0 errors, 0 warnings), `audit_privacy.py --all` (exit 0, `232` scanned, 0 findings), `verify_readonly_hash.py --verify` (exit 0), `export_openapi.py --check docs/openapi.json` (exit 0), `smoke_deploy_check.py --auto` (exit 0, `CONTAINER_SMOKE_DEFERRED_NO_DOCKER_DAEMON`), `pytest -v -m "not hardware and not live_api and not live_cli" --cov=src --cov=tracks` (`787 passed, 4 deselected`, `92%` coverage across `6371` statements), `frontend` `check:api`/`typecheck`/`lint`/`vitest` (`5` files, `16` passed)/`build` (exit 0), `scripts/run_e2e_stack.py` (`8 passed (13.2s)` covering all 10 real-button Playwright scenarios).
+
+## PS3 Empirical Verification Evidence
+
+- **Branch & Commit Sequence (`feat/post-release-ps3`, no tag, no push)**:
+  - `9f2f324`: Triaged 32 pending console/ledger/SSE refinements (deterministic SQLite `closing()`/`_session()`, job shutdown guard, cross-track meta validation, `RSI_API_TOKEN` child-env stripping, DB-floor revision allocation, `SseDrawer` Escape/cancel handling, docs and SVG parity), registered `start.sh` in `FILE_MILESTONE_REGISTRY` (`195` total) and `docs/SPEC_MODULES.md`, and fixed environment-dependent `_api_state` snapshot check in `tests/integration/test_api_e2e.py`.
+  - `eac4f91`: Blind-TDD tests for `DEF-PS3-001` (`tests/security/test_api_security.py`), `DEF-PS3-002`–`DEF-PS3-005` (`frontend/tests/unit/pages_and_security.test.tsx`), and full Web UI I/O matrix Scenarios 11 & 12 (`frontend/e2e/console.spec.ts`), verified failing in red phase before fixes.
+  - `83dd8e4`: Implemented all 9 fixes (`DEF-PS3-001`–`DEF-PS3-009`), including tree-shaken `echarts/core` + Vite `manualChunks` reducing production JS from `1,451.03 kB` (`460.60 kB` gzip) to `949.06 kB` (`296.63 kB` gzip; main entry `131.41 kB` / `31.09 kB` gzip).
+- **Isolated Backend & CLI Audit**:
+  - Live isolated probe against all `26/26` FastAPI endpoints (valid, boundary, auth, content-type, single-use stream-ticket replay, security headers, envelope redaction) exited `0` with `0` remaining findings.
+  - Isolated CLI run (`rsi --help`, `verify`, `ingest --drop-post-cutoff`, `baseline`, `run`, `report`, `scripts/export_pareto_dashboard.py`, `scripts/verify_readonly_hash.py --verify`, `scripts/export_openapi.py --check docs/openapi.json`) all exited `0`.
+- **Live Verification (`agy` CLI & Non-Mock API Baseline)**:
+  - `scripts/smoke_live_check.py --provider local_cli --cli-agent agy`: exit `0` (`passed=true`, `cli_calls_used=1`, `redaction_ok=true`, `terminate_process_tree_ok=true`, `run_spent_usd=0.0`).
+  - Isolated live non-mock `POST /api/v1/tracks/track_b/baseline` (`mock=false`, `confirm_live=true`, `run_budget_usd=0.5`): `202` -> `succeeded` (`primary_score=0.7226`, `effective_fps=119.42`, `valid=true`).
+  - Optional `[gpu]` extras (`torch`/`onnx`/`pynvml`) are not synced into `.venv` (`LIVE_GPU_EXTRAS_DEFERRED_NO_GPU_VENV`); Docker daemon not running (`CONTAINER_SMOKE_DEFERRED_NO_DOCKER_DAEMON` via `scripts/smoke_deploy_check.py --auto`, exit `0`).
+- **Seven-Gate Closeout**:
+  - `ruff check src tracks eval_readonly scripts tests` (exit `0`), `mypy --strict src tracks eval_readonly scripts && mypy tests` (exit `0`), `audit_consistency.py --stage ms16` (exit `0`, `0` errors, `0` warnings), `audit_privacy.py --all` (exit `0`, `232` scanned, `0` findings), `verify_readonly_hash.py --verify` (exit `0`), `export_openapi.py --check docs/openapi.json` (exit `0`), `pytest -q -m "not hardware and not live_api and not live_cli" --cov=src --cov=tracks` (`788 passed, 4 deselected`, `92%` coverage across `6400` statements), `frontend` `check:api`/`typecheck`/`lint`/`vitest` (`5` files, `18` passed)/`build` (exit `0`), `scripts/run_e2e_stack.py --build` (`10 passed (16.7s)` covering all `12` real-button browser scenarios with zero `pageerror` and zero unexpected `5xx`).

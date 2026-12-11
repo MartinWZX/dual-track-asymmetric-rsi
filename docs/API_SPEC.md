@@ -9,7 +9,7 @@
 | Module | Files | Responsibility |
 | :--- | :--- | :--- |
 | `M19` | `src/api/{__init__,config,security,middleware,dependencies,app,openapi_export}.py` | Runtime API settings (`RSI_API_*`), Bearer auth, live-execution safety gate, body limit, security headers, redacting exception handlers, FastAPI app factory, deterministic OpenAPI 3.1 export. |
-| `M20` | `src/api/{job_store,job_manager,sse}.py`, `src/api/routers/jobs.py` | SQLite WAL `jobs` + `job_events` persistence (`workspace/jobs.sqlite`), startup stale-job recovery, single-writer `(track_id, benchmark_id)` lock, bounded executor, cooperative cancellation, resumable SSE (`Last-Event-ID`). |
+| `M20` | `src/api/{job_store,job_manager,sse}.py`, `src/api/routers/jobs.py` | SQLite WAL `api_jobs` + `api_job_events` persistence (`workspace/_api_state/api_jobs.sqlite`), startup stale-job recovery, single-writer `(track_id, benchmark_id)` lock, bounded executor, cooperative cancellation, resumable SSE (`Last-Event-ID` / `after_seq`). |
 | `M21` | `src/api/routers/{system,knowledge,tracks,ledger}.py` | Read-only & safe query endpoints for system posture, manifest verification, FTS5 knowledge search/stats, track schedules, paginated ledger rows, and Pareto frontiers. |
 | `M22` | `src/api/routers/meta.py`, `src/cli.py`, `scripts/export_openapi.py` | Async execution job endpoints (`/api/v1/knowledge/ingest`, `/api/v1/tracks/{track_id}/baseline`, `/api/v1/tracks/{track_id}/run`), outer meta-evolution endpoints, and CLI `rsi serve` / `rsi export-openapi`. |
 
@@ -26,23 +26,24 @@
   - `timestamp_utc: str` (ISO-8601 UTC timestamp)
 - `StrictContractModel` enforces `frozen=True`, `extra="forbid"`, `allow_inf_nan=False`, and recursive finite float checks.
 - Canonical HTTP status mapping:
-  - `400` (`BAD_REQUEST` / domain `ValueError` / `PatchValidationError` / `TemporalLeakageError`)
-  - `401` (`UNAUTHORIZED` — missing/invalid Bearer token)
-  - `403` (`FORBIDDEN` — `ReadOnlyViolationError`, `IntegrityViolationError`, `CloudEgressPrivacyError`, or unconfirmed live execution)
+  - `400` (`BAD_REQUEST` / domain `ValueError` / `PatchValidationError` / `TemporalLeakageError` / `PricingNotFoundError` / `LIVE_CONFIRMATION_REQUIRED`)
+  - `401` (`UNAUTHORIZED` — missing/invalid Bearer token or unconfigured `RSI_API_TOKEN`)
+  - `402` (`BUDGET_EXCEEDED` — `BudgetExceededError`)
+  - `403` (`FORBIDDEN` — `ReadOnlyViolationError`, `IntegrityViolationError`, `CloudEgressPrivacyError`)
   - `404` (`NOT_FOUND` — unknown track, benchmark, experiment, job, or harness ref)
   - `409` (`CONFLICT` — active `(track_id, benchmark_id)` writer lock, `MetaStateTransitionError`, `MetaCooldownActiveError`)
   - `413` (`PAYLOAD_TOO_LARGE` — request exceeds `RSI_API_MAX_BODY_BYTES`)
   - `422` (`VALIDATION_ERROR` — Pydantic request/query validation failure)
-  - `429` (`BUDGET_EXCEEDED` — `BudgetExceededError` / `PricingNotFoundError`)
   - `500` (`INTERNAL_ERROR` — unexpected unhandled error, always redacted)
+  - `502` (`SANDBOX_EXECUTION_ERROR` — `SandboxExecutionError`)
 
 ### `R-API-2`: Authentication, CORS, Docs & Fail-Closed Live Gate
 - `RSI_API_TOKEN` (from process env or `.env` via `resolve_runtime_env`):
-  - When non-empty: all `/api/v1/*` routes except `GET /api/v1/health` require `Authorization: Bearer <token>` verified via `hmac.compare_digest`.
-  - When empty (local dev default): `GET` read endpoints are open on loopback, while mutating/execution endpoints (`POST`/`DELETE`) still reject unauthenticated requests if `RSI_API_REQUIRE_TOKEN_FOR_MUTATIONS` is active, OR if `RSI_API_TOKEN` is configured. Specifically: whenever `RSI_API_TOKEN` is non-empty, constant-time Bearer validation is mandatory on all protected routes; when `RSI_API_TOKEN` is empty, `HealthResponse.auth_enabled` is `False` and `confirm_live` still blocks live non-mock execution unless explicitly confirmed.
+  - **Fail-closed default**: all `/api/v1/*` routes except `GET /api/v1/health` require `Authorization: Bearer <token>` verified via `hmac.compare_digest` (or a single-use job-bound `stream-ticket` on `GET /api/v1/jobs/{job_id}/events`).
+  - When `RSI_API_TOKEN` is empty/unset, `HealthResponse.auth_enabled` is `False` and every protected route fails closed with HTTP `401` (`"API token is not configured"`).
 - `RSI_API_ENABLE_DOCS` defaults to `false` (disables `/docs`, `/redoc`, `/openapi.json` HTTP routes when `false`).
-- `RSI_API_CORS_ORIGINS`: comma-separated explicit allowlist (default empty => no wildcard `*` CORS origins).
-- **Live Execution Safety Gate**: `TrackBaselineRequest` and `TrackRunRequest` with `mock=False` MUST satisfy `confirm_live=True` AND `run_budget_usd > 0.0` (else HTTP `403` `LIVE_CONFIRMATION_REQUIRED`).
+- `RSI_API_CORS_ORIGINS`: comma-separated explicit allowlist (default empty => no wildcard `*` CORS origins). `RSI_API_CORS_ALLOW_CREDENTIALS` defaults to `false`.
+- **Live Execution Safety Gate**: `TrackBaselineRequest` and `TrackRunRequest` with `mock=False` MUST satisfy `confirm_live=True` AND `run_budget_usd > 0.0` (else HTTP `400` `LIVE_CONFIRMATION_REQUIRED`).
 
 ### `R-API-3`: Request Body Limit, Security Headers & Redaction
 - `RSI_API_MAX_BODY_BYTES` defaults to `1048576` (1 MiB). Requests exceeding `Content-Length` or streamed body cap return HTTP `413` inside `ApiResponse`.
@@ -50,7 +51,7 @@
 - Every exception message and `details` mapping passes through `redact_exception_message` / `redact_mapping` (`src/contracts/redactor.py`).
 
 ### `R-API-4`: Persistent SQLite WAL Job Store & Concurrency Control
-- `src/api/job_store.py` creates `jobs` and `job_events` tables in `workspace/jobs.sqlite` (`PRAGMA journal_mode=WAL;`).
+- `src/api/job_store.py` creates `api_jobs` and `api_job_events` tables in `workspace/_api_state/api_jobs.sqlite` (`PRAGMA journal_mode=WAL;`).
 - On API startup, any lingering `queued` or `running` jobs from a crashed process are marked `failed` with error code `INTERRUPTED_ON_RESTART`.
 - Single-writer conflict guard: at most one active (`queued` or `running`) `track_baseline` or `track_run` job per `(track_id, benchmark_id)` key; concurrent submissions fail with HTTP `409` (`JOB_CONFLICT`).
 - `mock_delay_ms` (`0..2000`, default `0`) on `KnowledgeIngestRequest`, `TrackBaselineRequest`, `TrackRunRequest` enables deterministic progress & SSE/cancel testing without sleeping outside bounded mock tests.
@@ -58,7 +59,7 @@
 ### `R-API-5`: Resumable Server-Sent Events (SSE)
 - `GET /api/v1/jobs/{job_id}/events` streams `text/event-stream` frames:
   - `id: <event_id>`, `event: <event_type>`, `data: <canonical JSON JobEventRecord>`
-  - Honors `Last-Event-ID` header (or `last_event_id` query param) to replay missed persisted events from `job_events`.
+  - Honors `Last-Event-ID` header (or `after_seq` query param) to replay missed persisted events from `api_job_events`.
   - Emits periodic `heartbeat` events during long runs and closes cleanly after terminal `succeeded`, `failed`, or `cancelled` events.
 
 ### `R-API-6`: Read-Only Ledger Query Protocol
@@ -82,9 +83,9 @@ All routes are mounted under `/api/v1`.
 | Method | Path | Response `data` | Auth | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/health` | `HealthResponse` | Public | Liveness & posture summary |
-| `POST` | `/api/v1/manifest/verify` | `ManifestVerifyResponse` | Token (if set) | Calls `verify_eval_manifest` SSOT |
-| `GET` | `/api/v1/config` | `SystemConfigSummaryResponse` | Token (if set) | Redacted YAML/env effective config |
-| `GET` | `/api/v1/env/status` | `RuntimeEnvStatusResponse` | Token (if set) | Booleans only; never returns secrets |
+| `POST` | `/api/v1/manifest/verify` | `ManifestVerifyResponse` | Bearer Token | Optional `ManifestVerifyRequest(check_only=True)`; calls `verify_eval_manifest` SSOT |
+| `GET` | `/api/v1/config` | `SystemConfigSummaryResponse` | Bearer Token | Redacted YAML/env effective config |
+| `GET` | `/api/v1/env/status` | `RuntimeEnvStatusResponse` | Bearer Token | Booleans only; never returns secrets |
 
 ### 3.2 Knowledge (`/api/v1/knowledge`)
 | Method | Path | Request / Params | Response `data` | Notes |
@@ -125,7 +126,8 @@ All routes are mounted under `/api/v1`.
 | `GET` | `/api/v1/jobs` | `status?`, `kind?`, `limit=50`, `offset=0` | `ApiResponse[PaginatedResponse[JobRecord]]` | Ordered `created_utc DESC` |
 | `GET` | `/api/v1/jobs/{job_id}` | — | `ApiResponse[JobRecord]` | Single job status & result |
 | `POST` | `/api/v1/jobs/{job_id}/cancel` | — | `ApiResponse[JobRecord]` | Cooperative cancel request |
-| `GET` | `/api/v1/jobs/{job_id}/events` | `Last-Event-ID` header / `last_event_id?` | `text/event-stream` | Resumable SSE stream |
+| `POST` | `/api/v1/jobs/{job_id}/stream-ticket` | — | `ApiResponse[dict[str, object]]` | Issues 30s single-use job-bound SSE ticket |
+| `GET` | `/api/v1/jobs/{job_id}/events` | `Last-Event-ID` header / `after_seq?` / `ticket?` | `text/event-stream` | Resumable SSE stream (Bearer or `?ticket=`) |
 
 ---
 
@@ -137,7 +139,8 @@ All routes are mounted under `/api/v1`.
   - `RSI_API_TOKEN` (default empty)
   - `RSI_API_ENABLE_DOCS` (default `false`)
   - `RSI_API_CORS_ORIGINS` (default empty)
+  - `RSI_API_CORS_ALLOW_CREDENTIALS` (default `false`)
   - `RSI_API_MAX_BODY_BYTES` (default `1048576`)
 - CLI subcommands (`src/cli.py`):
   - `rsi serve [--host <host>] [--port <port>] [--repo-root <path>]`
-  - `rsi export-openapi [--output <path>]`
+  - `rsi export-openapi [--output <path>] [--check] [--repo-root <path>]`
