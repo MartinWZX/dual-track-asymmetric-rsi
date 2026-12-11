@@ -499,4 +499,172 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
 
     watchers.assertClean();
   });
+
+  test("11. Full Web UI Input/Output Matrix: Knowledge, Tracks & LiveDangerModal Boundaries", async ({
+    page,
+  }) => {
+    const watchers = attachRuntimeWatchers(page);
+    await unlockConsole(page, requireE2EToken());
+
+    // 11a. KnowledgePage client-side validation + boundary search inputs
+    await page.getByTestId("nav-knowledge").click();
+    await expect(page.getByTestId("page-knowledge")).toBeVisible();
+
+    const cutoffInput = page.getByTestId("ingest-cutoff-input");
+    const origCutoff = await cutoffInput.inputValue();
+    await cutoffInput.fill("not-a-date");
+    await expect(page.getByTestId("ingest-validation-error")).toBeVisible();
+    await expect(page.getByTestId("btn-knowledge-ingest")).toBeDisabled();
+    await cutoffInput.fill(origCutoff || "2025-12-31");
+    await expect(page.getByTestId("ingest-validation-error")).toHaveCount(0);
+
+    const seedDirInput = page.getByTestId("ingest-seed-dir-input");
+    await seedDirInput.fill("../etc");
+    await expect(page.getByTestId("ingest-validation-error")).toBeVisible();
+    await expect(page.getByTestId("btn-knowledge-ingest")).toBeDisabled();
+    await seedDirInput.fill("seed_lineages");
+    await expect(page.getByTestId("btn-knowledge-ingest")).toBeEnabled();
+
+    // Mock delay clamping (9999 -> 2000)
+    await page.getByTestId("ingest-mock-delay").fill("9999");
+    await expect(page.getByTestId("ingest-mock-delay")).toHaveValue("2000");
+    await page.getByTestId("ingest-mock-delay").fill("0");
+
+    // Boundary searches: Unicode + FTS5 operator syntax + failure slice tag
+    const ftsResp = page.waitForResponse(
+      (r) => r.url().includes("/api/v1/knowledge/search") && r.status() === 200
+    );
+    await page.getByTestId("knowledge-search-input").fill("OR AND NOT ((()))");
+    await page.getByTestId("btn-knowledge-search").click();
+    expect((await ftsResp).status()).toBe(200);
+
+    const tagResp = page.waitForResponse(
+      (r) => r.url().includes("/api/v1/knowledge/search") && r.url().includes("q=quantization") && r.status() === 200
+    );
+    await page.getByTestId("knowledge-tag-quantization").click();
+    expect((await tagResp).status()).toBe(200);
+    await expect(page.getByTestId("knowledge-search-input")).toHaveValue("quantization");
+
+    // 11b. TracksStudioPage input clamping, island validation & LiveDangerModal boundaries
+    await page.getByTestId("nav-tracks").click();
+    await expect(page.getByTestId("page-tracks")).toBeVisible();
+
+    await page.getByTestId("track-rounds-input").fill("99");
+    await expect(page.getByTestId("track-rounds-input")).toHaveValue("20");
+    await page.getByTestId("track-rounds-input").fill("1");
+
+    await page.getByTestId("track-mock-delay").fill("5000");
+    await expect(page.getByTestId("track-mock-delay")).toHaveValue("2000");
+    await page.getByTestId("track-mock-delay").fill("10");
+
+    // Invalid island_id disables evolution run and shows alert
+    const islandInput = page.getByTestId("track-island-input");
+    await islandInput.fill("../evil island");
+    await expect(page.getByTestId("track-island-error")).toBeVisible();
+    await expect(page.getByTestId("btn-run-evolution")).toBeDisabled();
+
+    // Valid island_id restores button and submits real 202 run
+    await islandInput.fill("island_ps3_check");
+    await expect(page.getByTestId("track-island-error")).toHaveCount(0);
+    await expect(page.getByTestId("btn-run-evolution")).toBeEnabled();
+
+    const runRespPromise = page.waitForResponse(
+      (r) => r.url().includes("/api/v1/tracks/track_a/run") && r.request().method() === "POST"
+    );
+    await page.getByTestId("btn-run-evolution").click();
+    const runResp = await runRespPromise;
+    expect(runResp.status()).toBe(202);
+    const runJson = (await runResp.json()) as { data?: { job_id?: string } };
+    expect(runJson.data?.job_id).toBeTruthy();
+
+    // LiveDangerModal boundary checks (0 budget & lowercase phrase stay disabled; Escape closes)
+    await page.getByTestId("mode-switch-live").click();
+    await expect(page.getByTestId("live-danger-modal")).toBeVisible();
+    await page.getByTestId("live-budget-input").fill("0");
+    await page.getByTestId("live-confirm-text-input").fill("CONFIRM LIVE");
+    await expect(page.getByTestId("live-confirm-submit")).toBeDisabled();
+
+    await page.getByTestId("live-budget-input").fill("0.5");
+    await page.getByTestId("live-confirm-text-input").fill("confirm live");
+    await expect(page.getByTestId("live-confirm-submit")).toBeDisabled();
+
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("live-danger-modal")).toHaveCount(0);
+
+    watchers.assertClean();
+  });
+
+  test("12. Full Web UI Input/Output Matrix: Pareto Filter Reset, Meta Ref Validation & Jobs Transport", async ({
+    page,
+  }) => {
+    const watchers = attachRuntimeWatchers(page);
+    await unlockConsole(page, requireE2EToken());
+
+    // 12a. ParetoLedgerPage track-scoped benchmark dropdown & auto-reset
+    await page.getByTestId("nav-pareto").click();
+    await expect(page.getByTestId("page-pareto")).toBeVisible();
+
+    await page.getByTestId("filter-track").selectOption("track_b");
+    await page.getByTestId("filter-benchmark").selectOption("ood_bench_vision");
+    await expect(page.getByTestId("filter-benchmark")).toHaveValue("ood_bench_vision");
+
+    // Switching to track_a clears incompatible track_b benchmark and hides it from options
+    await page.getByTestId("filter-track").selectOption("track_a");
+    await expect(page.getByTestId("filter-benchmark")).toHaveValue("");
+    const benchOpts = await page.getByTestId("filter-benchmark").locator("option").allTextContents();
+    expect(benchOpts).not.toContain("ood_bench_vision");
+
+    // Exercise ab-arm filter & valid-only checkbox
+    await page.getByTestId("filter-ab-arm").selectOption("none");
+    await page.getByTestId("filter-valid-only").check();
+    await page.getByTestId("filter-valid-only").uncheck();
+    await page.getByTestId("filter-ab-arm").selectOption("");
+    await page.getByTestId("filter-track").selectOption("");
+
+    // Exercise all 4 ledger tabs
+    for (const tab of ["baselines", "costs", "markdown", "experiments"] as const) {
+      await page.getByTestId(`ledger-tab-${tab}`).click();
+    }
+
+    // 12b. MetaHarnessPage unsafe custom ref -> 400 error banner + recovery to active
+    await page.getByTestId("nav-meta").click();
+    await expect(page.getByTestId("page-meta")).toBeVisible();
+    await expect(page.getByTestId("btn-load-harness-ref")).toBeDisabled();
+
+    const badRefResp = page.waitForResponse(
+      (r) => r.url().includes("/api/v1/meta/harness/") && r.status() === 400
+    );
+    await page.getByTestId("harness-custom-ref-input").fill("../../etc/passwd");
+    await expect(page.getByTestId("btn-load-harness-ref")).toBeEnabled();
+    await page.getByTestId("btn-load-harness-ref").click();
+    expect((await badRefResp).status()).toBe(400);
+    await expect(page.getByTestId("error-banner")).toBeVisible();
+
+    const recoverResp = page.waitForResponse(
+      (r) => r.url().includes("/api/v1/meta/harness/") && r.status() === 200
+    );
+    await page.getByTestId("harness-ref-select").selectOption("active");
+    expect((await recoverResp).status()).toBe(200);
+
+    // 12c. JobsStreamPage stream_ticket transport switch + non-matching log filter
+    await page.getByTestId("nav-jobs").click();
+    await expect(page.getByTestId("page-jobs")).toBeVisible();
+    await page.getByTestId("jobs-filter-succeeded").click();
+    const firstJob = page.locator('[data-testid^="job-queue-item-"]').first();
+    await expect(firstJob).toBeVisible();
+    await firstJob.click();
+
+    await page.getByTestId("job-transport-select").selectOption("stream_ticket");
+    const ticketResp = page.waitForResponse(
+      (r) => r.url().includes("/stream-ticket") && r.status() === 200
+    );
+    await page.getByTestId("btn-job-reconnect").click();
+    expect((await ticketResp).status()).toBe(200);
+
+    await page.getByTestId("job-log-filter-input").fill("__no_such_frame_xyz__");
+    await expect(page.getByTestId("job-terminal-output")).toContainText("No frames captured");
+    await page.getByTestId("job-log-filter-input").fill("");
+
+    watchers.assertClean();
+  });
 });

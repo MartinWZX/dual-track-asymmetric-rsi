@@ -720,3 +720,41 @@ def test_subprocess_poc_and_smoke_isolation_strips_tokens_and_cloud_keys(
             )
     finally:
         manager.shutdown()
+
+
+def test_meta_propose_rejects_nul_bytes_in_file_updates_and_rationale(tmp_path: Path) -> None:
+    """Verify DEF-PS3-001: POST /api/v1/meta/propose rejects NUL bytes in updates and rationale."""
+    repo = _build_isolated_repo(tmp_path)
+    cfg = ApiConfig(repo_root=repo, api_token=_REDTEAM_TOKEN)
+    app = create_app(cfg)
+
+    with TestClient(app) as client:
+        resp_val = client.post(
+            "/api/v1/meta/propose",
+            json={
+                "track_id": "track_b",
+                "benchmark_id": "ood_bench_vision",
+                "file_updates": {"harnesses/track_b_vision/system_prompt.md": "hello\x00world"},
+                "rationale": "nul value test",
+            },
+            headers=_auth_headers(),
+        )
+        assert resp_val.status_code == 400
+        body_val = resp_val.json()
+        assert body_val["ok"] is False
+        assert body_val["error"]["code"] == "BAD_REQUEST"
+
+        resp_rat = client.post(
+            "/api/v1/meta/propose",
+            json={
+                "track_id": "track_b",
+                "benchmark_id": "ood_bench_vision",
+                "file_updates": {"harnesses/track_b_vision/system_prompt.md": "# clean content\n"},
+                "rationale": "bad\x00rationale",
+            },
+            headers=_auth_headers(),
+        )
+        assert resp_rat.status_code == 400
+        body_rat = resp_rat.json()
+        assert body_rat["ok"] is False
+        assert body_rat["error"]["code"] == "BAD_REQUEST"
