@@ -6,11 +6,11 @@
 
 ## 1. Executive Release Verdict
 
-- **Overall Readiness Status**: **FULL-STACK READY (`MS0`–`MS16` VERIFIED)** — Core L0–L4 RSI engine (`M1`–`M18`), FastAPI control plane (`M19`–`M22`), Precision Lab Observatory web console (`M23`–`M25`), Docker Compose + Nginx same-origin deployment (`M26`, `R-DEPLOY-1`–`R-DEPLOY-6`, `CONTAINER_SMOKE_DEFERRED_NO_DOCKER_DAEMON` on daemonless host), and Playwright 10-scenario real-button E2E, dual-stack red-team & 5-job GitHub Actions CI (`M27`, `R-E2E-1`–`R-E2E-4`, `R-CI-1`–`R-CI-6`) are verified on a single `main` branch with zero tags.
-- **Repository Scope**: `194` backend/ops/deploy/CI registry entries (`FILE_MILESTONE_REGISTRY` `ms0`–`ms16`) + `frontend/` (`M23`–`M25`, `M27`, `package-lock.json` `205,053` bytes, `https://registry.npmjs.org/` only, zero copyleft).
+- **Overall Readiness Status**: **FULL-STACK READY (`MS0`–`MS16` + `PS3` VERIFIED)** — Core L0–L4 RSI engine (`M1`–`M18`), FastAPI control plane (`M19`–`M22`), Precision Lab Observatory web console (`M23`–`M25`), Docker Compose + Nginx same-origin deployment (`M26`, `R-DEPLOY-1`–`R-DEPLOY-6`, `CONTAINER_SMOKE_DEFERRED_NO_DOCKER_DAEMON` on daemonless host), and Playwright 12-scenario real-button E2E, dual-stack red-team & 5-job GitHub Actions CI (`M27`, `R-E2E-1`–`R-E2E-4`, `R-CI-1`–`R-CI-6`) are verified on `main`.
+- **Repository Scope**: `195` backend/ops/deploy/CI registry entries (`FILE_MILESTONE_REGISTRY` `ms0`–`ms16`, including `start.sh`) + `frontend/` (`M23`–`M25`, `M27`, `package-lock.json` `205,053` bytes, `https://registry.npmjs.org/` only, zero copyleft).
 - **Global Verification Summary**:
-  - Backend & Core: `ruff check` (exit `0`), `mypy --strict` + `mypy tests` (exit `0`), `audit_consistency.py --stage ms16` (exit `0`, `0` errors, `0` warnings), `audit_privacy.py --all` (exit `0`, `0` findings), `verify_readonly_hash.py --verify` (exit `0`, `85dc937d33dfe4b731910184a86d2580b42a01a203447a6b5b18a9bb2f0f64d9`), `export_openapi.py --check docs/openapi.json` (exit `0`), `smoke_deploy_check.py --auto` (exit `0`).
-  - Frontend & Real-Browser E2E: `npm run check:api`, `npm run typecheck`, `npm run lint`, `npm run test -- --run` (`5` files, `16` tests passed), `npm run build` (exit `0`), and `scripts/run_e2e_stack.py` (`8` Playwright blocks covering all `10` real-button browser scenarios passed with zero `page.route` mocking, zero `pageerror`, zero unexpected `5xx`).
+  - Backend & Core: `ruff check` (exit `0`), `mypy --strict` + `mypy tests` (exit `0`), `audit_consistency.py --stage ms16` (exit `0`, `0` errors, `0` warnings), `audit_privacy.py --all` (exit `0`, `0` findings), `verify_readonly_hash.py --verify` (exit `0`, `85dc937d33dfe4b731910184a86d2580b42a01a203447a6b5b18a9bb2f0f64d9`), `export_openapi.py --check docs/openapi.json` (exit `0`), `smoke_deploy_check.py --auto` (exit `0`), live `agy` CLI smoke check (`passed=true`), and isolated live non-mock Track B baseline via FastAPI (`202` -> `succeeded`).
+  - Frontend & Real-Browser E2E: `npm run check:api`, `npm run typecheck`, `npm run lint`, `npm run test -- --run` (`5` files, `18` tests passed), `npm run build` (exit `0`, tree-shaken `echarts/core` + `manualChunks` cutting main entry to `131.41 kB`), and `scripts/run_e2e_stack.py --build` (`10` Playwright blocks covering all `12` real-button & I/O validation browser scenarios passed with zero `page.route` mocking, zero `pageerror`, zero unexpected `5xx`).
 
 ---
 
@@ -109,3 +109,4 @@
 | `MS14` | Playwright 10-scenario real-button E2E & frontend red-team (`M27`) | `3f5f10a` |
 | `MS15` | Docker Compose, Nginx same-origin proxy, GPU overlay & smoke check (`M26`) | `7c6f4ef` |
 | `MS16` | 5-job GitHub Actions CI, bilingual docs merge & single-`main` cleanup | `a449121` |
+| `PS3` | Full-stack 26-endpoint/CLI audit, Web UI I/O matrix, `DEF-PS3-001`–`DEF-PS3-009` fixes & bundle optimization | `feat/post-release-ps3` |
