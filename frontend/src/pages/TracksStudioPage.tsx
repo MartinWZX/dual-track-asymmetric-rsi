@@ -143,6 +143,9 @@ export function TracksStudioPage({
   }
 
   const modelsList = Object.keys(configQuery.data?.available_models ?? {});
+  const trimmedIslandId = islandId.trim();
+  const isIslandIdValid =
+    trimmedIslandId.length === 0 || /^[a-zA-Z0-9_-]+$/.test(trimmedIslandId);
   const paretoByBench = new Map(
     (paretoQuery.data?.groups ?? []).map((grp) => [grp.benchmark_id, grp])
   );
@@ -312,11 +315,21 @@ export function TracksStudioPage({
                   id="track-island-input"
                   data-testid="track-island-input"
                   aria-label="Island ID"
+                  aria-invalid={!isIslandIdValid}
                   type="text"
                   value={islandId}
                   onChange={(e) => setIslandId(e.target.value)}
                   className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech text-xs text-[var(--text-primary)]"
                 />
+                {!isIslandIdValid ? (
+                  <p
+                    data-testid="track-island-error"
+                    role="alert"
+                    className="mt-1 text-[11px] text-[var(--accent-danger)]"
+                  >
+                    Island ID may only contain letters, digits, hyphens, and underscores.
+                  </p>
+                ) : null}
               </div>
             </div>
 
@@ -434,7 +447,7 @@ export function TracksStudioPage({
               type="button"
               data-testid="btn-run-evolution"
               aria-label="Run Evolution Cycle"
-              disabled={!selectedBenchmark || runMutation.isPending}
+              disabled={!selectedBenchmark || !isIslandIdValid || runMutation.isPending}
               onClick={() => runMutation.mutate()}
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-[#38BDF8] px-3 py-2 text-xs font-semibold text-[#090B10] transition hover:opacity-90 disabled:opacity-50"
             >

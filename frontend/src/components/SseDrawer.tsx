@@ -36,6 +36,9 @@ export function SseDrawer({
     if (!isDrawerOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (document.querySelector('[aria-modal="true"]') !== null) {
+          return;
+        }
         setDrawerOpen(false);
       }
     };
@@ -189,7 +192,9 @@ export function SseDrawer({
                 data-testid="btn-copy-request-id"
                 aria-label="Copy Request ID"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(activeJob.job_id);
+                  void navigator.clipboard?.writeText(activeJob.job_id).catch(() => {
+                    // Clipboard write may be denied in restricted browser contexts
+                  });
                   setCopiedJobRef(true);
                   window.setTimeout(() => setCopiedJobRef(false), 1500);
                 }}

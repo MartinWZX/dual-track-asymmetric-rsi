@@ -436,6 +436,29 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
   it("enforces client-side I/O validation on Tracks, Knowledge, Pareto filters, and Jobs cancel error (DEF-PS3-002..005)", async () => {
     const user = userEvent.setup();
     const client = buildPopulatedClient();
+    const runningJob = {
+      job_id: "job-active-1",
+      kind: "track_run" as const,
+      status: "running" as const,
+      track_id: "track_a" as const,
+      benchmark_id: "ci_mock_a",
+      request_payload: {},
+      result_payload: null,
+      error: null,
+      progress: 0.4,
+      progress_message: "running",
+      cancel_requested: false,
+      created_utc: "2026-03-01T00:00:00Z",
+      started_utc: "2026-03-01T00:00:01Z",
+      finished_utc: null,
+    };
+    client.listJobs = vi.fn().mockResolvedValue({
+      items: [runningJob],
+      total: 1,
+      limit: 100,
+      offset: 0,
+    });
+    client.getJob = vi.fn().mockResolvedValue(runningJob);
     client.cancelJob = vi.fn(async () => {
       throw new Error("Simulated cancel rejection");
     });
@@ -481,8 +504,8 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
     await user.click(screen.getByTestId("nav-pareto"));
     expect(await screen.findByTestId("page-pareto")).toBeInTheDocument();
     await user.selectOptions(screen.getByTestId("filter-track"), "track_a");
-    await user.selectOptions(screen.getByTestId("filter-benchmark"), "ood_bench_llm");
-    expect((screen.getByTestId("filter-benchmark") as HTMLSelectElement).value).toBe("ood_bench_llm");
+    await user.selectOptions(screen.getByTestId("filter-benchmark"), "ci_mock_a");
+    expect((screen.getByTestId("filter-benchmark") as HTMLSelectElement).value).toBe("ci_mock_a");
     await user.selectOptions(screen.getByTestId("filter-track"), "track_b");
     expect((screen.getByTestId("filter-benchmark") as HTMLSelectElement).value).toBe("");
 

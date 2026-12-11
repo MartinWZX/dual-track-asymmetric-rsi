@@ -1,9 +1,30 @@
 import React, { useEffect, useRef, useState } from "react";
-import * as echarts from "echarts";
-import type { EChartsCoreOption } from "echarts";
+import * as echarts from "echarts/core";
+import type { EChartsCoreOption } from "echarts/core";
+import { BarChart, LineChart, ScatterChart } from "echarts/charts";
+import {
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  TitleComponent,
+  TooltipComponent,
+} from "echarts/components";
+import { SVGRenderer } from "echarts/renderers";
 import { AlertTriangle, Check, Copy, Inbox, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
 import { RsiApiClientError } from "../api/client";
+
+echarts.use([
+  ScatterChart,
+  BarChart,
+  LineChart,
+  TitleComponent,
+  TooltipComponent,
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  SVGRenderer,
+]);
 
 export function ErrorBanner({
   error,
@@ -47,7 +68,9 @@ export function ErrorBanner({
                   data-testid="btn-copy-request-id"
                   aria-label="Copy Request ID"
                   onClick={() => {
-                    void navigator.clipboard?.writeText(error.requestId);
+                    void navigator.clipboard?.writeText(error.requestId).catch(() => {
+                      // Clipboard write may be denied in restricted browser contexts
+                    });
                     setCopiedReqId(true);
                     window.setTimeout(() => setCopiedReqId(false), 1500);
                   }}
@@ -195,7 +218,7 @@ export function SvgEChart({
   onPointClick?: (params: { dataIndex: number; seriesName?: string; data?: unknown }) => void;
 }): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<echarts.ECharts | null>(null);
+  const chartRef = useRef<echarts.EChartsType | null>(null);
   const clickRef = useRef(onPointClick);
   clickRef.current = onPointClick;
 

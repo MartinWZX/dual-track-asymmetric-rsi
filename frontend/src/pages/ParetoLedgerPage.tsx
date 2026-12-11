@@ -241,7 +241,13 @@ export function ParetoLedgerPage(): React.JSX.Element {
     };
   }, [costsQuery.data]);
 
-  const allBenchmarks = Object.keys(configQuery.data?.benchmarks ?? {}).sort();
+  const allBenchmarks = useMemo(() => {
+    const benches = configQuery.data?.benchmarks ?? {};
+    return Object.values(benches)
+      .filter((spec) => !trackFilter || spec.track_id === trackFilter)
+      .map((spec) => spec.benchmark_id)
+      .sort();
+  }, [configQuery.data?.benchmarks, trackFilter]);
 
   if (experimentsQuery.isLoading) {
     return <LoadingState label="Loading Pareto frontier and experiment ledger..." />;
@@ -260,7 +266,14 @@ export function ParetoLedgerPage(): React.JSX.Element {
           aria-label="Filter by Track"
           value={trackFilter}
           onChange={(e) => {
-            setTrackFilter(e.target.value as "" | TrackId);
+            const nextTrack = e.target.value as "" | TrackId;
+            setTrackFilter(nextTrack);
+            if (nextTrack && benchmarkFilter) {
+              const currentBench = configQuery.data?.benchmarks[benchmarkFilter];
+              if (currentBench && currentBench.track_id !== nextTrack) {
+                setBenchmarkFilter("");
+              }
+            }
             setOffset(0);
           }}
           className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
@@ -693,7 +706,9 @@ export function ParetoLedgerPage(): React.JSX.Element {
                           null,
                           2
                         );
-                        void navigator.clipboard?.writeText(payload);
+                        void navigator.clipboard?.writeText(payload).catch(() => {
+                          // Clipboard write may be denied in restricted browser contexts
+                        });
                         setCopiedRepro(true);
                         window.setTimeout(() => setCopiedRepro(false), 1800);
                       }}

@@ -120,6 +120,12 @@ def propose_meta_revision(
             },
         )
 
+    if "\x00" in body.rationale:
+        raise ValueError("NUL byte is forbidden in rationale")
+    for rel_path, content in body.file_updates.items():
+        if "\x00" in rel_path or "\x00" in content:
+            raise ValueError("NUL byte is forbidden in file_updates")
+
     ws_root = services.get_workspace_root(sys_cfg)
     ledger = services.get_ledger(sys_cfg)
     ratchet = IslandRatchet(ws_root, services.config.repo_root)

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertOctagon, X } from "lucide-react";
 
 export function LiveDangerModal({
@@ -14,6 +14,8 @@ export function LiveDangerModal({
 }): React.JSX.Element | null {
   const [budgetInput, setBudgetInput] = useState(String(defaultBudgetUsd > 0 ? defaultBudgetUsd : 1.0));
   const [confirmPhrase, setConfirmPhrase] = useState("");
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
 
   useEffect(() => {
     if (!isOpen) {
@@ -29,12 +31,12 @@ export function LiveDangerModal({
     }
     function handleKeyDown(e: KeyboardEvent): void {
       if (e.key === "Escape") {
-        onCancel();
+        onCancelRef.current();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onCancel]);
+  }, [isOpen]);
 
   if (!isOpen) {
     return null;
