@@ -63,7 +63,7 @@ Inspection of `src/`, `eval_readonly/`, `tracks/`, `scripts/`, `configs/`, and `
 4. `fsm_state`: `track_id`, `status`, `active_harness_commit`, `pending_revision_id`, `ab_benchmark_id`, `base_harness_commit`, `cand_harness_commit`, `anchor_code_commit`, `anchor_frontier`, `consecutive_rollbacks`, `cooldown_remaining`, `benchmark_axis_cursors_json`.
 5. `api_cost_ledger`: `id`, `model`, `provider`, `utc_date`, `uncached_input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `output_tokens`, `cost_usd`, `usage_estimated`, `call_kind`, `created_utc`.
 
-**Design Decision (`R-API-6`)**: M18 5-table DDL and `LedgerProtocol` remain strictly unchanged. `LedgerQueryProtocol` provides additive pure read-only paginated queries, while persistent background job tracking (`jobs`, `job_events`) uses a dedicated SQLite WAL database (`workspace/jobs.sqlite`) managed by `src/api/job_store.py`.
+**Design Decision (`R-API-6`)**: M18 5-table DDL and `LedgerProtocol` remain strictly unchanged. `LedgerQueryProtocol` provides additive pure read-only paginated queries, while persistent background job tracking (`api_jobs`, `api_job_events`) uses a dedicated SQLite WAL database (`workspace/_api_state/api_jobs.sqlite`) managed by `src/api/job_store.py`.
 
 ### 3.2 Existing S2 Knowledge Store (`workspace/knowledge.sqlite`)
 

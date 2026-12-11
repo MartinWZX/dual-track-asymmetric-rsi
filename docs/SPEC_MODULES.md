@@ -357,6 +357,13 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 - **`tracks/track_b_vision/runner.py` (`_try_optional_onnx_export`)**:
   - Passes `dynamo=False` when `torch.onnx.export` exposes a `dynamo` parameter (PyTorch >= 2.9 defaults `dynamo=True` requiring external `onnxscript`, whereas frozen `[gpu]` extra pins `torch>=2.2`, `onnx>=1.16`, `pynvml>=11.5`).
 
+### Contract Amendment (`PS3`: Full-Stack Audit-Driven Optimization, One-Click Launcher & Web UI I/O Verification)
+*Jointly authorized by `A0` + `A4` under `AGENTS.md` Section 3.*
+- **One-Click Launcher (`start.sh`)**:
+  - Registers `start.sh` in `FILE_MILESTONE_REGISTRY` (`ms16`) for local dev (`uv run rsi serve` + Vite) and Docker Compose (`--docker` / `--docker-gpu`) startup without altering any L0–L3 architectural boundaries.
+- **Audit-Driven Refinements**:
+  - Deterministic SQLite connection closing in `src/runtime/ledger.py` and `src/api/job_store.py`, shutdown guard in `src/api/job_manager.py`, track/benchmark ownership validation in `src/api/routers/meta.py`, DB-floor revision allocation in `src/outer/meta_evolver.py`, `RSI_API_TOKEN` stripping in `src/outer/local_cli_provider.py`, SSE stream-ticket error handling and console UX refinements, plus full-control Web UI I/O verification.
+
 ---
 
 ### Control Plane, Frontend, E2E, Deployment & CI Specifications (`R-API-*`, `R-FE-*`, `R-E2E-*`, `R-DEPLOY-*`, `R-CI-*`)
@@ -403,7 +410,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 
 ## 6. Milestone File Registry (`FILE_MILESTONE_REGISTRY` & `FRONTEND_PREFIX_MILESTONE_REGISTRY`)
 
-> Preserves the exact 151-file `ms0`–`ms11` baseline plus 43 registered `ms12`–`ms16` files (194 total in `FILE_MILESTONE_REGISTRY`), alongside frontend prefix registrations (`ms13`–`ms14`).
+> Preserves the exact 151-file `ms0`–`ms11` baseline plus 44 registered `ms12`–`ms16` files (195 total in `FILE_MILESTONE_REGISTRY`), alongside frontend prefix registrations (`ms13`–`ms14`).
 
 | Path | Milestone |
 | :--- | :--- |
@@ -422,7 +429,7 @@ def main(argv: Sequence[str] | None = None) -> int: ...
 | `THIRD_PARTY_NOTICES.md`, `docs/API_DISCOVERY_REPORT.md`, `docs/API_SPEC.md`, `docs/openapi.json`, `docs/references/api_reference_analysis.md`, `src/contracts/schemas/api.py`, `src/api/__init__.py`, `src/api/config.py`, `src/api/security.py`, `src/api/middleware.py`, `src/api/job_store.py`, `src/api/job_manager.py`, `src/api/sse.py`, `src/api/dependencies.py`, `src/api/app.py`, `src/api/openapi_export.py`, `src/api/routers/__init__.py`, `src/api/routers/system.py`, `src/api/routers/knowledge.py`, `src/api/routers/tracks.py`, `src/api/routers/ledger.py`, `src/api/routers/meta.py`, `src/api/routers/jobs.py`, `scripts/export_openapi.py`, `tests/unit/test_api_infra_and_jobs.py`, `tests/unit/test_api_routers.py` | `ms12` (26) |
 | `scripts/run_e2e_stack.py`, `tests/security/test_api_security.py`, `tests/integration/test_api_e2e.py`, `docs/FRONTEND_INTEGRATION.md`, `docs/FRONTEND_INTEGRATION.en.md`, `docs/FRONTEND_SPEC.md`, `docs/UI_DESIGN_SPEC.md`, `docs/references/frontend_reference_analysis.md` | `ms13` (8) |
 | `.dockerignore`, `docker-compose.yml`, `docker-compose.gpu.yml`, `deploy/Dockerfile.api`, `deploy/Dockerfile.web`, `deploy/nginx.conf`, `scripts/smoke_deploy_check.py`, `tests/unit/test_deploy_configs.py` | `ms15` (8) |
-| `tests/unit/test_ci_workflows.py` | `ms16` (1) |
+| `tests/unit/test_ci_workflows.py`, `start.sh` | `ms16` (2) |
 
 ### Frontend Prefix Registry (`FRONTEND_PREFIX_MILESTONE_REGISTRY`)
 

@@ -495,13 +495,13 @@ def run_live_smoke(repo_root: Path) -> dict[str, object]:
             raise RuntimeError(f"Unexpected manifest verify payload: {auth_json}")
 
         job_payload = json.dumps(
-            {"benchmark_id": "ood_vision", "mock": True, "mock_delay_ms": 50}
+            {"benchmark_id": "ood_bench_vision", "mock": True, "mock_delay_ms": 50}
         ).encode("utf-8")
         job_status, _job_h, job_body = _http_request(
             "127.0.0.1",
             port,
             "POST",
-            "/api/v1/tracks/track_b_vision/baseline",
+            "/api/v1/tracks/track_b/baseline",
             body=job_payload,
             headers=auth_headers,
         )

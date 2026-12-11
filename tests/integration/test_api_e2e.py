@@ -478,6 +478,17 @@ def test_run_e2e_stack_helpers_and_isolated_backend_only_launch(tmp_path: Path) 
     assert f_env["E2E_API_TOKEN"] == _E2E_TOKEN
 
     # Execute real launcher in --backend-only mode and confirm zero repo workspace pollution
+    api_state_dir = _REPO_ROOT / "workspace" / "_api_state"
+    existed_before = api_state_dir.exists()
+    state_snapshot_before = (
+        {
+            p.relative_to(api_state_dir): p.stat().st_mtime_ns
+            for p in api_state_dir.rglob("*")
+            if p.is_file()
+        }
+        if existed_before
+        else None
+    )
     proc = subprocess.run(
         [sys.executable, "-B", "scripts/run_e2e_stack.py", "--backend-only"],
         cwd=_REPO_ROOT,
@@ -488,4 +499,12 @@ def test_run_e2e_stack_helpers_and_isolated_backend_only_launch(tmp_path: Path) 
     )
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
     assert "isolated workspace verified" in proc.stdout
-    assert not (_REPO_ROOT / "workspace" / "_api_state").exists()
+    if not existed_before:
+        assert not api_state_dir.exists()
+    else:
+        state_snapshot_after = {
+            p.relative_to(api_state_dir): p.stat().st_mtime_ns
+            for p in api_state_dir.rglob("*")
+            if p.is_file()
+        }
+        assert state_snapshot_after == state_snapshot_before

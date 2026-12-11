@@ -165,6 +165,12 @@ def evaluate_meta_revision(
     services.resolve_track_id(body.track_id.value, sys_cfg)
     if body.benchmark_id not in benches.benchmarks:
         raise KeyError(f"Unknown benchmark {body.benchmark_id!r}")
+    bench = benches.benchmarks[body.benchmark_id]
+    if bench.track_id != body.track_id:
+        raise ValueError(
+            f"Benchmark {body.benchmark_id!r} belongs to {bench.track_id.value}, "
+            f"not {body.track_id.value}"
+        )
     ledger = services.get_ledger(sys_cfg)
     evolver, _ = services.build_meta_evolver(sys_cfg, ledger)
     decision = evolver.evaluate_pending_revision(body.track_id, body.benchmark_id)

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 560" width="1040" height="560" role="img" aria-label="Dual-Track Asymmetric L4 RSI Four Closed Loops Workflow">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480" role="img" aria-label="Dual-Track Asymmetric L4 RSI Four Closed Loops Workflow">
   <defs>
     <marker id="arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
@@ -19,75 +19,54 @@
   <style>
     text { font-family: "DejaVu Sans", "Liberation Sans", Arial, sans-serif; }
   </style>
-  <rect x="0" y="0" width="1040" height="560" fill="#f8fafc" rx="10"/>
-  <rect x="28.0" y="68.0" width="476.0" height="214.0" rx="10" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.5"/>
-  <text x="42.0" y="89.0" font-size="13" font-weight="700" fill="#115e59">Loop 1 (L1): Anchor &amp; Baseline Calibration</text>
-  <rect x="536.0" y="68.0" width="476.0" height="214.0" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
-  <text x="550.0" y="89.0" font-size="13" font-weight="700" fill="#1e40af">Loop 2 (L2): Axis-Locked Evolution &amp; Ratchet</text>
-  <rect x="28.0" y="304.0" width="476.0" height="232.0" rx="10" fill="#fefce8" stroke="#fde047" stroke-width="1.5"/>
-  <text x="42.0" y="325.0" font-size="13" font-weight="700" fill="#854d0e">Loop 3 (L3): Anti-Leak Knowledge Feedback</text>
-  <rect x="536.0" y="304.0" width="476.0" height="232.0" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
-  <text x="550.0" y="325.0" font-size="13" font-weight="700" fill="#991b1b">Loop 4 (L4): Paired Same-Anchor OLS Meta-Evolution</text>
-  <polyline points="256.0,135.0 276.0,135.0" fill="none" stroke="#0d9488" stroke-width="2.0" marker-end="url(#arrow-teal)"/>
-  <polyline points="382.0,166.0 382.0,181.0 150.0,181.0 150.0,196.0" fill="none" stroke="#0d9488" stroke-width="2.0" marker-end="url(#arrow-teal)"/>
-  <polyline points="256.0,229.0 276.0,229.0" fill="none" stroke="#0d9488" stroke-width="2.0" marker-end="url(#arrow-teal)"/>
-  <polyline points="488.0,229.0 520.0,229.0 520.0,135.0 552.0,135.0" fill="none" stroke="#2563eb" stroke-width="2.0" marker-end="url(#arrow-blue)"/>
-  <polyline points="764.0,135.0 784.0,135.0" fill="none" stroke="#2563eb" stroke-width="2.0" marker-end="url(#arrow-blue)"/>
-  <polyline points="890.0,166.0 890.0,181.0 658.0,181.0 658.0,196.0" fill="none" stroke="#2563eb" stroke-width="2.0" marker-end="url(#arrow-blue)"/>
-  <polyline points="764.0,229.0 784.0,229.0" fill="none" stroke="#2563eb" stroke-width="2.0" marker-end="url(#arrow-blue)"/>
-  <polyline points="256.0,372.0 276.0,372.0" fill="none" stroke="#d97706" stroke-width="2.0" marker-end="url(#arrow-amber)"/>
-  <polyline points="382.0,404.0 382.0,419.0 150.0,419.0 150.0,434.0" fill="none" stroke="#d97706" stroke-width="2.0" marker-end="url(#arrow-amber)"/>
-  <polyline points="256.0,475.0 276.0,475.0" fill="none" stroke="#d97706" stroke-width="2.0" marker-end="url(#arrow-amber)"/>
-  <polyline points="488.0,475.0 520.0,475.0 520.0,293.0 1024.0,293.0 1024.0,135.0 996.0,135.0" fill="none" stroke="#d97706" stroke-width="2.0" stroke-dasharray="5,4" marker-end="url(#arrow-amber)"/>
-  <polyline points="764.0,374.0 784.0,374.0" fill="none" stroke="#dc2626" stroke-width="2.0" marker-end="url(#arrow-red)"/>
-  <polyline points="890.0,408.0 890.0,434.0" fill="none" stroke="#dc2626" stroke-width="2.0" marker-end="url(#arrow-red)"/>
-  <rect x="44.0" y="104.0" width="212.0" height="62.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
-  <text x="150.0" y="130.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">1. Manifest (M16)</text>
-  <text x="150.0" y="147.0" text-anchor="middle" font-size="10.5" fill="#334155">LF SHA256 anchor verify</text>
-  <rect x="276.0" y="104.0" width="212.0" height="62.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
-  <text x="382.0" y="130.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">2. Baseline 2-Phase</text>
-  <text x="382.0" y="147.0" text-anchor="middle" font-size="10.5" fill="#334155">train -&gt; artifact -&gt; infer</text>
-  <rect x="44.0" y="196.0" width="212.0" height="66.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
-  <text x="150.0" y="224.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">3. Stdlib Judge (M17)</text>
-  <text x="150.0" y="241.0" text-anchor="middle" font-size="10.5" fill="#334155">ID match + VRAM/FPS veto</text>
-  <rect x="276.0" y="196.0" width="212.0" height="66.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
-  <text x="382.0" y="224.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">4. Anchor s_0 (M18)</text>
-  <text x="382.0" y="241.0" text-anchor="middle" font-size="10.5" fill="#334155">Saved in SQLite baselines</text>
-  <rect x="552.0" y="104.0" width="212.0" height="62.0" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="658.0" y="130.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">1. Heal &amp; Unlock (M8)</text>
-  <text x="658.0" y="147.0" text-anchor="middle" font-size="10.5" fill="#334155">1 axis from schedule YAML</text>
-  <rect x="784.0" y="104.0" width="212.0" height="62.0" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="890.0" y="130.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">2. Edit &amp; AST (M4+M9)</text>
-  <text x="890.0" y="147.0" text-anchor="middle" font-size="10.5" fill="#334155">1-file edit + AST whitelist</text>
-  <rect x="552.0" y="196.0" width="212.0" height="66.0" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="658.0" y="224.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">3. 2-Phase Run (M16)</text>
-  <text x="658.0" y="241.0" text-anchor="middle" font-size="10.5" fill="#334155">Isolated train &amp; infer</text>
-  <rect x="784.0" y="196.0" width="212.0" height="66.0" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="890.0" y="224.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">4. Ratchet (M17+M10)</text>
-  <text x="890.0" y="241.0" text-anchor="middle" font-size="10.5" fill="#334155">Advance frontier-&lt;bench&gt;</text>
-  <rect x="44.0" y="340.0" width="212.0" height="64.0" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
-  <text x="150.0" y="367.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">1. Parse (M5)</text>
-  <text x="150.0" y="384.0" text-anchor="middle" font-size="10.5" fill="#334155">5D nodes &amp; diff triplets</text>
-  <rect x="276.0" y="340.0" width="212.0" height="64.0" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
-  <text x="382.0" y="367.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">2. Cutoff (M6)</text>
-  <text x="382.0" y="384.0" text-anchor="middle" font-size="10.5" fill="#334155">Fail-closed &lt;= cutoff_date</text>
-  <rect x="44.0" y="434.0" width="212.0" height="82.0" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
-  <text x="150.0" y="470.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">3. FTS5 Query (M7)</text>
-  <text x="150.0" y="487.0" text-anchor="middle" font-size="10.5" fill="#334155">Quoted OR token retrieval</text>
-  <rect x="276.0" y="434.0" width="212.0" height="82.0" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
-  <text x="382.0" y="462.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">4. Slice Feedback</text>
-  <text x="382.0" y="478.9" text-anchor="middle" font-size="10.5" fill="#334155">Zero-truth error buckets</text>
-  <text x="382.0" y="495.1" text-anchor="middle" font-size="10.5" fill="#334155">-&gt; M4 Planner &amp; M12/M14</text>
-  <rect x="552.0" y="340.0" width="212.0" height="68.0" rx="8" fill="#ffffff" stroke="#ef4444" stroke-width="1.5"/>
-  <text x="658.0" y="369.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">1. Lock Anchor (M3+M2)</text>
-  <text x="658.0" y="386.0" text-anchor="middle" font-size="10.5" fill="#334155">cand-r&lt;rev&gt; + s_0 anchor</text>
-  <rect x="784.0" y="340.0" width="212.0" height="68.0" rx="8" fill="#ffffff" stroke="#ef4444" stroke-width="1.5"/>
-  <text x="890.0" y="369.8" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">2. Paired A/B (M8)</text>
-  <text x="890.0" y="386.0" text-anchor="middle" font-size="10.5" fill="#334155">Equal-step base vs cand</text>
-  <rect x="552.0" y="434.0" width="444.0" height="82.0" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
-  <text x="774.0" y="462.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">3. Zero-Intercept OLS &amp; 3-Step Exit (R-M3-OLS)</text>
-  <text x="774.0" y="478.9" text-anchor="middle" font-size="10.5" fill="#334155">delta_k = k_cand - k_base  (slope through (0, s_0))</text>
-  <text x="774.0" y="495.1" text-anchor="middle" font-size="10.5" fill="#334155">ACCEPT_MERGE  |  REJECT_FLAT  |  ROLLBACK -&gt; COOLDOWN</text>
-  <text x="520.0" y="30.0" text-anchor="middle" font-size="19.0" font-weight="700" fill="#0f172a">Four Closed Loops (L1-L4) &amp; Dual-Repo Ratchet</text>
-  <text x="520.0" y="50.0" text-anchor="middle" font-size="11.5" fill="#475569">Baseline Calibration -&gt; Axis-Locked Evolution -&gt; Anti-Leak Knowledge -&gt; Paired A/B OLS</text>
+  <rect x="0" y="0" width="960" height="480" fill="#f8fafc" rx="10"/>
+  <rect x="28.0" y="76.0" width="434.0" height="178.0" rx="12" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.5"/>
+  <text x="44.0" y="100.0" font-size="14" font-weight="700" fill="#115e59">Loop 1 · Baseline Calibration</text>
+  <rect x="498.0" y="76.0" width="434.0" height="178.0" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+  <text x="514.0" y="100.0" font-size="14" font-weight="700" fill="#1e40af">Loop 2 · Single-Axis Code Evolution</text>
+  <rect x="28.0" y="282.0" width="434.0" height="178.0" rx="12" fill="#fefce8" stroke="#fde047" stroke-width="1.5"/>
+  <text x="44.0" y="306.0" font-size="14" font-weight="700" fill="#854d0e">Loop 3 · Anti-Leak Knowledge Feedback</text>
+  <rect x="498.0" y="282.0" width="434.0" height="178.0" rx="12" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+  <text x="514.0" y="306.0" font-size="14" font-weight="700" fill="#991b1b">Loop 4 · Paired A/B Meta-Evolution</text>
+  <polyline points="230.0,175.0 260.0,175.0" fill="none" stroke="#0d9488" stroke-width="2.0" marker-end="url(#arrow-teal)"/>
+  <polyline points="700.0,175.0 730.0,175.0" fill="none" stroke="#2563eb" stroke-width="2.0" marker-end="url(#arrow-blue)"/>
+  <polyline points="230.0,381.0 260.0,381.0" fill="none" stroke="#d97706" stroke-width="2.0" marker-end="url(#arrow-amber)"/>
+  <polyline points="700.0,381.0 730.0,381.0" fill="none" stroke="#dc2626" stroke-width="2.0" marker-end="url(#arrow-red)"/>
+  <polyline points="462.0,175.0 498.0,175.0" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrow-blue)"/>
+  <polyline points="462.0,381.0 480.0,381.0 480.0,210.0 498.0,210.0" fill="none" stroke="#d97706" stroke-width="2.0" stroke-dasharray="5,4" marker-end="url(#arrow-amber)"/>
+  <polyline points="715.0,254.0 715.0,282.0" fill="none" stroke="#dc2626" stroke-width="2.0" stroke-dasharray="5,4" marker-end="url(#arrow-red)"/>
+  <rect x="46.0" y="118.0" width="184.0" height="114.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
+  <text x="138.0" y="160.7" text-anchor="middle" font-size="14.0" font-weight="700" fill="#0f172a">1. Verify Anchor</text>
+  <text x="138.0" y="179.6" text-anchor="middle" font-size="12.5" fill="#334155">SHA256 Manifest</text>
+  <text x="138.0" y="198.5" text-anchor="middle" font-size="12.5" fill="#334155">Frozen Datasets</text>
+  <rect x="260.0" y="118.0" width="184.0" height="114.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
+  <text x="352.0" y="160.7" text-anchor="middle" font-size="14.0" font-weight="700" fill="#0f172a">2. Score Baseline</text>
+  <text x="352.0" y="179.6" text-anchor="middle" font-size="12.5" fill="#334155">2-Phase Sandbox</text>
+  <text x="352.0" y="198.5" text-anchor="middle" font-size="12.5" fill="#334155">Record Anchor s0</text>
+  <rect x="516.0" y="118.0" width="184.0" height="114.0" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="608.0" y="160.7" text-anchor="middle" font-size="14.0" font-weight="700" fill="#0f172a">1. Propose Edit</text>
+  <text x="608.0" y="179.6" text-anchor="middle" font-size="12.5" fill="#334155">1 Axis / 1 File</text>
+  <text x="608.0" y="198.5" text-anchor="middle" font-size="12.5" fill="#334155">AST Whitelist Check</text>
+  <rect x="730.0" y="118.0" width="184.0" height="114.0" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="822.0" y="160.7" text-anchor="middle" font-size="14.0" font-weight="700" fill="#0f172a">2. Judge &amp; Ratchet</text>
+  <text x="822.0" y="179.6" text-anchor="middle" font-size="12.5" fill="#334155">Pareto Frontier</text>
+  <text x="822.0" y="198.5" text-anchor="middle" font-size="12.5" fill="#334155">Advance Git Branch</text>
+  <rect x="46.0" y="324.0" width="184.0" height="114.0" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
+  <text x="138.0" y="366.6" text-anchor="middle" font-size="14.0" font-weight="700" fill="#0f172a">1. Time Cutoff</text>
+  <text x="138.0" y="385.5" text-anchor="middle" font-size="12.5" fill="#334155">Drop Future Papers</text>
+  <text x="138.0" y="404.4" text-anchor="middle" font-size="12.5" fill="#334155">Anonymize Leaks</text>
+  <rect x="260.0" y="324.0" width="184.0" height="114.0" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
+  <text x="352.0" y="366.6" text-anchor="middle" font-size="14.0" font-weight="700" fill="#0f172a">2. FTS5 Retrieval</text>
+  <text x="352.0" y="385.5" text-anchor="middle" font-size="12.5" fill="#334155">Error-Slice Hints</text>
+  <text x="352.0" y="404.4" text-anchor="middle" font-size="12.5" fill="#334155">Zero Truth Leakage</text>
+  <rect x="516.0" y="324.0" width="184.0" height="114.0" rx="8" fill="#ffffff" stroke="#ef4444" stroke-width="1.5"/>
+  <text x="608.0" y="366.6" text-anchor="middle" font-size="14.0" font-weight="700" fill="#0f172a">1. Paired A/B Run</text>
+  <text x="608.0" y="385.5" text-anchor="middle" font-size="12.5" fill="#334155">Same Code Anchor</text>
+  <text x="608.0" y="404.4" text-anchor="middle" font-size="12.5" fill="#334155">Base vs Candidate</text>
+  <rect x="730.0" y="324.0" width="184.0" height="114.0" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="822.0" y="366.6" text-anchor="middle" font-size="14.0" font-weight="700" fill="#0f172a">2. OLS Decision</text>
+  <text x="822.0" y="385.5" text-anchor="middle" font-size="12.5" fill="#334155">Merge / Reject</text>
+  <text x="822.0" y="404.4" text-anchor="middle" font-size="12.5" fill="#334155">Rollback Cooldown</text>
+  <text x="480.0" y="34.0" text-anchor="middle" font-size="21.0" font-weight="700" fill="#0f172a">Four Closed Loops — How the System Self-Improves</text>
+  <text x="480.0" y="56.0" text-anchor="middle" font-size="13.0" fill="#475569">Calibrate Baseline  -&gt;  Evolve 1 Axis  -&gt;  Learn Safely  -&gt;  Meta-Evolve Prompts</text>
 </svg>

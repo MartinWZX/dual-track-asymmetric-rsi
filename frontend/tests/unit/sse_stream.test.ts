@@ -149,4 +149,26 @@ describe("M24 Resumable SSE Client", () => {
     expect(seenUrls[1]).toContain("ticket=ticket-two");
     expect(seenUrls[1]).toContain("after_seq=10");
   });
+
+  it("handles stream_ticket creation errors cleanly without unhandled rejection", async () => {
+    const createStreamTicket = vi.fn().mockRejectedValueOnce(new Error("HTTP 401 unauthorized"));
+    const apiClient = { createStreamTicket } as unknown as RsiApiClient;
+    const statuses: string[] = [];
+    const errors: string[] = [];
+    const controller = new AbortController();
+
+    await connectJobSseStream({
+      jobId: "job-err",
+      token: "bad-tok",
+      mode: "stream_ticket",
+      apiClient,
+      signal: controller.signal,
+      onEntry: () => {},
+      onStatusChange: (status) => statuses.push(status),
+      onError: (err) => errors.push(err.message),
+    });
+
+    expect(statuses).toEqual(["connecting", "error"]);
+    expect(errors).toEqual(["HTTP 401 unauthorized"]);
+  });
 });

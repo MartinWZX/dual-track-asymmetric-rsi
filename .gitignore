@@ -49,3 +49,9 @@ frontend/coverage/
 frontend/playwright-report/
 frontend/test-results/
 frontend/.playwright/
+*.tsbuildinfo
+
+# OS & temporary backup files
+.DS_Store
+*.tmp
+*.bak

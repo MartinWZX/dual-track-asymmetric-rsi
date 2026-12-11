@@ -18,10 +18,10 @@
 ## 2. Asynchronous Execution & SSE Streaming Trade-Offs
 
 - **Problem**: `baseline` and `run` cycles invoke subprocess/Docker sandboxes (`M16`) and pure-stdlib judges (`M17`), which exceed typical HTTP request timeouts.
-- **Chosen Pattern**: HTTP `202 Accepted` async job enqueue (`POST /api/v1/tracks/{track_id}/baseline`, `POST /api/v1/tracks/{track_id}/run`, `POST /api/v1/knowledge/ingest`) backed by SQLite WAL `jobs` + `job_events` tables and a bounded worker thread/executor (`JobManager`), paired with `Last-Event-ID` resumable SSE (`GET /api/v1/jobs/{job_id}/events`).
+- **Chosen Pattern**: HTTP `202 Accepted` async job enqueue (`POST /api/v1/tracks/{track_id}/baseline`, `POST /api/v1/tracks/{track_id}/run`, `POST /api/v1/knowledge/ingest`) backed by SQLite WAL `api_jobs` + `api_job_events` tables and a bounded worker thread/executor (`ApiJobManager`), paired with `Last-Event-ID` / `after_seq` resumable SSE (`GET /api/v1/jobs/{job_id}/events`).
 - **Why SQLite WAL + SSE over WebSockets**:
   - Single-node local-first research workstation architecture requires zero external Redis/Celery brokers.
-  - Persisting `job_events` in SQLite WAL guarantees crash visibility (`INTERRUPTED_ON_RESTART` on boot) and deterministic event replay across Nginx proxy reconnects (`proxy_buffering off` in `deploy/nginx.conf`).
+  - Persisting `api_job_events` in SQLite WAL guarantees crash visibility (`INTERRUPTED_ON_RESTART` on boot) and deterministic event replay across Nginx proxy reconnects (`proxy_buffering off` in `deploy/nginx.conf`).
   - SSE uses standard HTTP semantics (Bearer header, `X-Request-ID`, CORS) without extra ASGI WebSocket dependencies (`uvicorn` without `[standard]`).
 
 ---

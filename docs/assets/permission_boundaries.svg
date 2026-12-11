@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 560" width="1040" height="560" role="img" aria-label="Dual-Track Asymmetric L4 RSI Security, Privacy and Isolation Boundaries">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 490" width="960" height="490" role="img" aria-label="Dual-Track Asymmetric L4 RSI Security, Privacy and Layer Boundaries">
   <defs>
     <marker id="arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
@@ -19,57 +19,64 @@
   <style>
     text { font-family: "DejaVu Sans", "Liberation Sans", Arial, sans-serif; }
   </style>
-  <rect x="0" y="0" width="1040" height="560" fill="#f8fafc" rx="10"/>
-  <rect x="28.0" y="68.0" width="476.0" height="220.0" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
-  <text x="42.0" y="89.0" font-size="13" font-weight="700" fill="#1e40af">1. Egress &amp; Budget Firewall (R-M1-COST, R-M4-EGRESS)</text>
-  <rect x="536.0" y="68.0" width="476.0" height="220.0" rx="10" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.5"/>
-  <text x="550.0" y="89.0" font-size="13" font-weight="700" fill="#115e59">2. Two-Phase Sandbox (R-M16-SANDBOX, R-M17-PARETO)</text>
-  <rect x="28.0" y="308.0" width="476.0" height="228.0" rx="10" fill="#fefce8" stroke="#fde047" stroke-width="1.5"/>
-  <text x="42.0" y="329.0" font-size="13" font-weight="700" fill="#854d0e">3. AST Patch &amp; Temporal Guard (R-M9-AST, R-M6/M7)</text>
-  <rect x="536.0" y="308.0" width="476.0" height="228.0" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
-  <text x="550.0" y="329.0" font-size="13" font-weight="700" fill="#991b1b">4. Ledger &amp; Privacy Hygiene (R-M18-LEDGER, R-PRIV)</text>
-  <polyline points="256.0,141.0 276.0,141.0" fill="none" stroke="#dc2626" stroke-width="2.0" stroke-dasharray="5,4" marker-end="url(#arrow-red)"/>
-  <polyline points="764.0,141.0 784.0,141.0" fill="none" stroke="#0d9488" stroke-width="2.0" marker-end="url(#arrow-teal)"/>
-  <rect x="44.0" y="104.0" width="212.0" height="74.0" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="150.0" y="128.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">Allowed Outbound (M4)</text>
-  <text x="150.0" y="144.9" text-anchor="middle" font-size="10.5" fill="#334155">Metrics, FailureSliceSummary</text>
-  <text x="150.0" y="161.1" text-anchor="middle" font-size="10.5" fill="#334155">tracks/ code &amp; sanitized diffs</text>
-  <rect x="276.0" y="104.0" width="212.0" height="74.0" rx="8" fill="#fee2e2" stroke="#ef4444" stroke-width="1.5"/>
-  <text x="382.0" y="128.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">Blocked -&gt; PrivacyError</text>
-  <text x="382.0" y="144.9" text-anchor="middle" font-size="10.5" fill="#334155">Raw samples, *_truth.jsonl</text>
-  <text x="382.0" y="161.1" text-anchor="middle" font-size="10.5" fill="#334155">Host paths, NUL, URL query keys</text>
-  <rect x="44.0" y="196.0" width="444.0" height="76.0" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/>
-  <text x="266.0" y="221.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">Dual-Mode Budget &amp; Local CLI Isolation (M1 + M18)</text>
-  <text x="266.0" y="237.9" text-anchor="middle" font-size="10.5" fill="#334155">HTTP pre-flights daily/run USD; CLI enforces empty cwd + max_cli_calls</text>
-  <text x="266.0" y="254.1" text-anchor="middle" font-size="10.5" fill="#334155">Every HTTP 200 / CLI attempt logged via BEGIN IMMEDIATE</text>
-  <rect x="552.0" y="104.0" width="212.0" height="74.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
-  <text x="658.0" y="128.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">Phase 1 (--phase train)</text>
-  <text x="658.0" y="144.9" text-anchor="middle" font-size="10.5" fill="#334155">RO /workspace &amp; /train_data</text>
-  <text x="658.0" y="161.1" text-anchor="middle" font-size="10.5" fill="#334155">RW /outputs -&gt; artifact dir</text>
-  <rect x="784.0" y="104.0" width="212.0" height="74.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
-  <text x="890.0" y="128.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">Phase 2 (--phase infer)</text>
-  <text x="890.0" y="144.9" text-anchor="middle" font-size="10.5" fill="#334155">RO /artifact + single /inputs</text>
-  <text x="890.0" y="161.1" text-anchor="middle" font-size="10.5" fill="#334155">Never mounts *_truth.jsonl</text>
-  <rect x="552.0" y="196.0" width="444.0" height="76.0" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.5"/>
-  <text x="774.0" y="221.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">Subprocess Isolation &amp; Pure-Stdlib Judge (M16 + M17)</text>
-  <text x="774.0" y="237.9" text-anchor="middle" font-size="10.5" fill="#334155">Docker --read-only --network=none | Stripped env + process-tree kill</text>
-  <text x="774.0" y="254.1" text-anchor="middle" font-size="10.5" fill="#334155">Judge verifies 100% sample_id alignment &amp; constraints SHA256</text>
-  <rect x="44.0" y="344.0" width="444.0" height="82.0" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
-  <text x="266.0" y="372.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">M9 AST Whitelist &amp; Scaffold-Owns-IO (R-M9-AST)</text>
-  <text x="266.0" y="388.9" text-anchor="middle" font-size="10.5" fill="#334155">0-indent EVOLVE-BLOCK | Exterior bytes strictly unchanged</text>
-  <text x="266.0" y="405.1" text-anchor="middle" font-size="10.5" fill="#334155">Blocks os/sys/io/BANNED_IO_METHODS, frames, getattr unpacking</text>
-  <rect x="44.0" y="442.0" width="444.0" height="78.0" rx="8" fill="#ffffff" stroke="#ca8a04" stroke-width="1.5"/>
-  <text x="266.0" y="468.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">M6 Temporal Cutoff &amp; M7 FTS5 Guard (R-M6-TIME, R-M7-FTS)</text>
-  <text x="266.0" y="484.9" text-anchor="middle" font-size="10.5" fill="#334155">Fail-closed date &lt;= cutoff_date (--drop-post-cutoff quarantines)</text>
-  <text x="266.0" y="501.1" text-anchor="middle" font-size="10.5" fill="#334155">Alphanumeric/underscore tokens quoted &amp; joined with OR</text>
-  <rect x="552.0" y="344.0" width="444.0" height="82.0" rx="8" fill="#ffffff" stroke="#ef4444" stroke-width="1.5"/>
-  <text x="774.0" y="372.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">M18 Ledger &amp; Safe Pruning Guard (R-M18-LEDGER)</text>
-  <text x="774.0" y="388.9" text-anchor="middle" font-size="10.5" fill="#334155">5-table SQLite WAL SSOT preserves Pareto fronts &amp; A/B anchors</text>
-  <text x="774.0" y="405.1" text-anchor="middle" font-size="10.5" fill="#334155">prune_non_frontier_artifacts checks is_relative_to(workspace_root)</text>
-  <rect x="552.0" y="442.0" width="444.0" height="78.0" rx="8" fill="#ffffff" stroke="#dc2626" stroke-width="1.5"/>
-  <text x="774.0" y="468.7" text-anchor="middle" font-size="12.0" font-weight="700" fill="#0f172a">Static Privacy &amp; Consistency Gates (R-PRIV-1..5, R-AUDIT-1..7)</text>
-  <text x="774.0" y="484.9" text-anchor="middle" font-size="10.5" fill="#334155">Blocks secrets, host paths, RFC1918, PII, symlinks &amp; &gt;2MB files</text>
-  <text x="774.0" y="501.1" text-anchor="middle" font-size="10.5" fill="#334155">Strict email whitelist &amp; zero heavy orchestration frameworks</text>
-  <text x="520.0" y="30.0" text-anchor="middle" font-size="19.0" font-weight="700" fill="#0f172a">Security, Privacy &amp; Isolation Boundaries</text>
-  <text x="520.0" y="50.0" text-anchor="middle" font-size="11.5" fill="#475569">Egress Firewall, Two-Phase Sandbox, AST Whitelist &amp; Repo Privacy Gates (R-*)</text>
+  <rect x="0" y="0" width="960" height="490" fill="#f8fafc" rx="10"/>
+  <rect x="28.0" y="76.0" width="440.0" height="134.0" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+  <text x="44.0" y="100.0" font-size="14" font-weight="700" fill="#1e40af">1. Outbound &amp; Budget Firewall</text>
+  <rect x="492.0" y="76.0" width="440.0" height="134.0" rx="12" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.5"/>
+  <text x="508.0" y="100.0" font-size="14" font-weight="700" fill="#115e59">2. Two-Phase Isolated Sandbox</text>
+  <rect x="28.0" y="226.0" width="440.0" height="134.0" rx="12" fill="#fefce8" stroke="#fde047" stroke-width="1.5"/>
+  <text x="44.0" y="250.0" font-size="14" font-weight="700" fill="#854d0e">3. Code &amp; Knowledge Guardrails</text>
+  <rect x="492.0" y="226.0" width="440.0" height="134.0" rx="12" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+  <text x="508.0" y="250.0" font-size="14" font-weight="700" fill="#991b1b">4. Control Plane &amp; Privacy Gates</text>
+  <rect x="28.0" y="378.0" width="904.0" height="92.0" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="44.0" y="402.0" font-size="14" font-weight="700" fill="#334155">5. Five-Layer Zero-Cycle Dependency Rule (Downward Imports Only)</text>
+  <polyline points="702.0,154.0 722.0,154.0" fill="none" stroke="#0d9488" stroke-width="2.0" marker-end="url(#arrow-teal)"/>
+  <polyline points="198.0,434.0 224.0,434.0" fill="none" stroke="#475569" stroke-width="2.0" marker-end="url(#arrow-slate)"/>
+  <polyline points="378.0,434.0 404.0,434.0" fill="none" stroke="#475569" stroke-width="2.0" marker-end="url(#arrow-slate)"/>
+  <polyline points="558.0,434.0 584.0,434.0" fill="none" stroke="#475569" stroke-width="2.0" marker-end="url(#arrow-slate)"/>
+  <polyline points="738.0,434.0 764.0,434.0" fill="none" stroke="#475569" stroke-width="2.0" marker-end="url(#arrow-slate)"/>
+  <rect x="44.0" y="114.0" width="196.0" height="80.0" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="142.0" y="140.2" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">Allowed Outbound</text>
+  <text x="142.0" y="158.4" text-anchor="middle" font-size="12.0" fill="#334155">Metrics &amp; Code Diffs</text>
+  <text x="142.0" y="176.6" text-anchor="middle" font-size="12.0" fill="#334155">Daily/Run Budget Cap</text>
+  <rect x="256.0" y="114.0" width="196.0" height="80.0" rx="8" fill="#fee2e2" stroke="#ef4444" stroke-width="1.5"/>
+  <text x="354.0" y="140.2" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">Blocked Egress</text>
+  <text x="354.0" y="158.4" text-anchor="middle" font-size="12.0" fill="#334155">Raw Data &amp; Truth</text>
+  <text x="354.0" y="176.6" text-anchor="middle" font-size="12.0" fill="#334155">Host Paths &amp; Secrets</text>
+  <rect x="508.0" y="114.0" width="194.0" height="80.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
+  <text x="605.0" y="140.2" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">Phase 1: Train</text>
+  <text x="605.0" y="158.4" text-anchor="middle" font-size="12.0" fill="#334155">Read-Only Code</text>
+  <text x="605.0" y="176.6" text-anchor="middle" font-size="12.0" fill="#334155">No Eval Inputs</text>
+  <rect x="722.0" y="114.0" width="194.0" height="80.0" rx="8" fill="#ffffff" stroke="#14b8a6" stroke-width="1.5"/>
+  <text x="819.0" y="140.2" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">Phase 2: Infer</text>
+  <text x="819.0" y="158.4" text-anchor="middle" font-size="12.0" fill="#334155">Network Off</text>
+  <text x="819.0" y="176.6" text-anchor="middle" font-size="12.0" fill="#334155">Never Mounts Truth</text>
+  <rect x="44.0" y="264.0" width="196.0" height="80.0" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
+  <text x="142.0" y="290.2" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">AST Whitelist</text>
+  <text x="142.0" y="308.4" text-anchor="middle" font-size="12.0" fill="#334155">EVOLVE-BLOCK Only</text>
+  <text x="142.0" y="326.6" text-anchor="middle" font-size="12.0" fill="#334155">Blocks IO / OS Calls</text>
+  <rect x="256.0" y="264.0" width="196.0" height="80.0" rx="8" fill="#ffffff" stroke="#ca8a04" stroke-width="1.5"/>
+  <text x="354.0" y="290.2" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">Temporal Cutoff</text>
+  <text x="354.0" y="308.4" text-anchor="middle" font-size="12.0" fill="#334155">No Future Leakage</text>
+  <text x="354.0" y="326.6" text-anchor="middle" font-size="12.0" fill="#334155">Safe FTS5 Queries</text>
+  <rect x="508.0" y="264.0" width="194.0" height="80.0" rx="8" fill="#ffffff" stroke="#ef4444" stroke-width="1.5"/>
+  <text x="605.0" y="290.2" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">API Auth &amp; LIVE Gate</text>
+  <text x="605.0" y="308.4" text-anchor="middle" font-size="12.0" fill="#334155">Bearer Fail-Closed</text>
+  <text x="605.0" y="326.6" text-anchor="middle" font-size="12.0" fill="#334155">Confirm + Budget &gt; 0</text>
+  <rect x="722.0" y="264.0" width="194.0" height="80.0" rx="8" fill="#ffffff" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="819.0" y="290.2" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">Static Privacy CI</text>
+  <text x="819.0" y="308.4" text-anchor="middle" font-size="12.0" fill="#334155">Zero Secrets / PII</text>
+  <text x="819.0" y="326.6" text-anchor="middle" font-size="12.0" fill="#334155">MIT/Apache Only</text>
+  <rect x="44.0" y="412.0" width="154.0" height="44.0" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="121.0" y="438.2" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">L4  Entry / UI</text>
+  <rect x="224.0" y="412.0" width="154.0" height="44.0" rx="8" fill="#f0fdfa" stroke="#14b8a6" stroke-width="1.5"/>
+  <text x="301.0" y="438.2" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">L3  Dual Tracks</text>
+  <rect x="404.0" y="412.0" width="154.0" height="44.0" rx="8" fill="#fefce8" stroke="#eab308" stroke-width="1.5"/>
+  <text x="481.0" y="438.2" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">L2  4 Core Engines</text>
+  <rect x="584.0" y="412.0" width="154.0" height="44.0" rx="8" fill="#fef2f2" stroke="#ef4444" stroke-width="1.5"/>
+  <text x="661.0" y="438.2" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">L1  Frozen Eval</text>
+  <rect x="764.0" y="412.0" width="152.0" height="44.0" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+  <text x="840.0" y="438.2" text-anchor="middle" font-size="13.0" font-weight="700" fill="#0f172a">L0  Contracts</text>
+  <text x="480.0" y="34.0" text-anchor="middle" font-size="21.0" font-weight="700" fill="#0f172a">Security, Isolation &amp; Dependency Boundaries</text>
+  <text x="480.0" y="56.0" text-anchor="middle" font-size="13.0" fill="#475569">Zero Data Leakage  ·  Two-Phase Sandbox  ·  AST Guard  ·  Unidirectional Layers</text>
 </svg>

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Check,
@@ -31,6 +31,17 @@ export function SseDrawer({
     reconnectActiveStream,
   } = useSse();
   const [copiedJobRef, setCopiedJobRef] = useState(false);
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isDrawerOpen, setDrawerOpen]);
 
   const jobQuery = useQuery({
     queryKey: ["jobs", "detail", activeJobId],
@@ -150,6 +161,18 @@ export function SseDrawer({
             </div>
           ) : null}
 
+          {cancelMutation.isError ? (
+            <div
+              role="alert"
+              className="mb-2 rounded border border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 px-2 py-1 text-[var(--accent-danger)]"
+            >
+              Cancel failed:{" "}
+              {cancelMutation.error instanceof Error
+                ? cancelMutation.error.message
+                : String(cancelMutation.error)}
+            </div>
+          ) : null}
+
           {activeJob?.error ? (
             <div
               data-testid="sse-drawer-job-error"
@@ -159,7 +182,7 @@ export function SseDrawer({
               <div>
                 <span className="font-semibold">{activeJob.error.code}</span>
                 <span className="ml-2 text-[var(--text-primary)]">{activeJob.error.message}</span>
-                <span className="ml-2 text-[var(--text-muted)]">request_id: {activeJob.job_id}</span>
+                <span className="ml-2 text-[var(--text-muted)]">job_id: {activeJob.job_id}</span>
               </div>
               <button
                 type="button"

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from src.contracts.exceptions import MetaCooldownActiveError, MetaStateTransitionError
 from src.contracts.interfaces.s1_outer import HarnessRegistryProtocol
 from src.contracts.interfaces.s3_orchestrator import IslandRatchetProtocol
-from src.contracts.interfaces.s6_runtime import LedgerProtocol
+from src.contracts.interfaces.s6_runtime import LedgerProtocol, LedgerQueryProtocol
 from src.contracts.schemas.common import ReproQuadruple, RunStatus, TrackId
 from src.contracts.schemas.config import SystemConfig
 from src.contracts.schemas.eval_report import (
@@ -78,7 +78,15 @@ class MetaEvolver:
     def _allocate_revision_id(self, track_id: TrackId, state: FsmStateRecord) -> int:
         prev = self._rev_counters.get(track_id, 0)
         pending_floor = state.pending_revision_id or 0
-        next_id = max(prev, pending_floor) + 1
+        db_floor = 0
+        if isinstance(self._ledger, LedgerQueryProtocol):
+            existing, _ = self._ledger.query_meta_revisions(limit=1, offset=0)
+            if existing:
+                db_floor = max(db_floor, existing[0].revision_id)
+            for fsm in self._ledger.list_fsm_states().values():
+                if fsm.pending_revision_id is not None:
+                    db_floor = max(db_floor, fsm.pending_revision_id)
+        next_id = max(prev, pending_floor, db_floor) + 1
         self._rev_counters[track_id] = next_id
         return next_id
 

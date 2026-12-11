@@ -72,7 +72,7 @@ def build_sanitized_env(
 
 
 def _collect_posix_descendants(root_pid: int) -> set[int]:
-    """Return root_pid and all descendant PIDs on Linux/POSIX via /proc or ps."""
+    """Return root_pid and all descendant PIDs on Linux/POSIX via /proc."""
     pids: set[int] = {root_pid}
     proc_dir = Path("/proc")
     if proc_dir.is_dir():

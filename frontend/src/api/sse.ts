@@ -5,8 +5,6 @@ const LAST_SEQ_STORAGE_PREFIX = "rsi_sse_last_seq_";
 
 export type SseTransportMode = "bearer" | "stream_ticket";
 
-export type SseTerminalEventType = "succeeded" | "failed" | "cancelled" | "done" | "error" | "canceled";
-
 export interface ParsedSseFrame {
   id: string | null;
   seq: number | null;
@@ -60,17 +58,6 @@ export function setStoredLastSeq(jobId: string, seq: number): void {
     window.sessionStorage.setItem(`${LAST_SEQ_STORAGE_PREFIX}${jobId}`, String(Math.floor(seq)));
   } catch {
     // sessionStorage may be unavailable in restricted contexts
-  }
-}
-
-export function clearStoredLastSeq(jobId: string): void {
-  if (typeof window === "undefined" || !jobId) {
-    return;
-  }
-  try {
-    window.sessionStorage.removeItem(`${LAST_SEQ_STORAGE_PREFIX}${jobId}`);
-  } catch {
-    // ignore
   }
 }
 
@@ -262,27 +249,27 @@ export async function connectJobSseStream(options: StreamJobOptions): Promise<vo
   };
   let url = `${baseUrl}/api/v1/jobs/${encodeURIComponent(jobId)}/events`;
 
-  if (mode === "stream_ticket") {
-    if (!apiClient) {
-      throw new Error("stream_ticket mode requires apiClient");
-    }
-    const ticketRes = await apiClient.createStreamTicket(jobId);
-    const search = new URLSearchParams();
-    search.set("ticket", ticketRes.ticket);
-    if (afterSeq > 0) {
-      search.set("after_seq", String(afterSeq));
-    }
-    url = `${url}?${search.toString()}`;
-  } else {
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-    if (afterSeq > 0) {
-      headers["Last-Event-ID"] = String(afterSeq);
-    }
-  }
-
   try {
+    if (mode === "stream_ticket") {
+      if (!apiClient) {
+        throw new Error("stream_ticket mode requires apiClient");
+      }
+      const ticketRes = await apiClient.createStreamTicket(jobId);
+      const search = new URLSearchParams();
+      search.set("ticket", ticketRes.ticket);
+      if (afterSeq > 0) {
+        search.set("after_seq", String(afterSeq));
+      }
+      url = `${url}?${search.toString()}`;
+    } else {
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      if (afterSeq > 0) {
+        headers["Last-Event-ID"] = String(afterSeq);
+      }
+    }
+
     const response = await fetchFn(url, {
       method: "GET",
       headers,

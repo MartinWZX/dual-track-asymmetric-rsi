@@ -6,8 +6,8 @@
 
 ## 1. Executive Release Verdict
 
-- **Overall Readiness Status**: **FULL-STACK READY (`MS0`–`MS16` VERIFIED)** — Core L0–L4 RSI engine (`M1`–`M18`), FastAPI control plane (`M19`–`M22`), Precision Lab Observatory web console (`M23`–`M26`), Playwright 10-scenario real-button E2E & dual-stack red-team (`M27`), Docker Compose + Nginx same-origin deployment (`R-DEPLOY-1`–`R-DEPLOY-6`, `CONTAINER_SMOKE_DEFERRED_NO_DOCKER_DAEMON` on daemonless host), and 5-job GitHub Actions CI (`R-CI-1`–`R-CI-6`) are verified on a single `main` branch with zero tags.
-- **Repository Scope**: `194` backend/ops/deploy/CI registry entries (`FILE_MILESTONE_REGISTRY` `ms0`–`ms16`) + `frontend/` (`M23`–`M27`, `package-lock.json` `205,053` bytes, `https://registry.npmjs.org/` only, zero copyleft).
+- **Overall Readiness Status**: **FULL-STACK READY (`MS0`–`MS16` VERIFIED)** — Core L0–L4 RSI engine (`M1`–`M18`), FastAPI control plane (`M19`–`M22`), Precision Lab Observatory web console (`M23`–`M25`), Docker Compose + Nginx same-origin deployment (`M26`, `R-DEPLOY-1`–`R-DEPLOY-6`, `CONTAINER_SMOKE_DEFERRED_NO_DOCKER_DAEMON` on daemonless host), and Playwright 10-scenario real-button E2E, dual-stack red-team & 5-job GitHub Actions CI (`M27`, `R-E2E-1`–`R-E2E-4`, `R-CI-1`–`R-CI-6`) are verified on a single `main` branch with zero tags.
+- **Repository Scope**: `194` backend/ops/deploy/CI registry entries (`FILE_MILESTONE_REGISTRY` `ms0`–`ms16`) + `frontend/` (`M23`–`M25`, `M27`, `package-lock.json` `205,053` bytes, `https://registry.npmjs.org/` only, zero copyleft).
 - **Global Verification Summary**:
   - Backend & Core: `ruff check` (exit `0`), `mypy --strict` + `mypy tests` (exit `0`), `audit_consistency.py --stage ms16` (exit `0`, `0` errors, `0` warnings), `audit_privacy.py --all` (exit `0`, `0` findings), `verify_readonly_hash.py --verify` (exit `0`, `85dc937d33dfe4b731910184a86d2580b42a01a203447a6b5b18a9bb2f0f64d9`), `export_openapi.py --check docs/openapi.json` (exit `0`), `smoke_deploy_check.py --auto` (exit `0`).
   - Frontend & Real-Browser E2E: `npm run check:api`, `npm run typecheck`, `npm run lint`, `npm run test -- --run` (`5` files, `16` tests passed), `npm run build` (exit `0`), and `scripts/run_e2e_stack.py` (`8` Playwright blocks covering all `10` real-button browser scenarios passed with zero `page.route` mocking, zero `pageerror`, zero unexpected `5xx`).
@@ -93,19 +93,19 @@
 | :--- | :--- | :--- |
 | `MS0` | Repo skeleton, configs, rules & handoff structure | `f17329f` |
 | `MS1` | L0 contracts, configs & consistency/privacy gates | `4630381` |
-| `MS2` | L1 `eval_readonly/` datasets, baselines & stdlib judges | `8676630` |
-| `MS3` | L3 Track A & Track B scaffolds + 11 evolvable axes | `be10515` |
-| `MS4` | L2 S3 scheduler, AST patch engine & island ratchet | `ee7e67d` |
+| `MS2` | L1 `eval_readonly/` & L2 S6 runtime (hardware monitor, sandbox, judge adapter, ledger) | `8676630` |
+| `MS3` | L2 S3 orchestrator (scheduler, AST patch engine & island ratchet) | `be10515` |
+| `MS4` | L2 S1 outer cognition (router, harness registry, meta-evolver, planner) & harnesses | `ee7e67d` |
 | `MS5` | L2 S2 genealogy parser, diff sanitizer & FTS5 retriever | `2273187` |
-| `MS6` | L2 S1 router/harness/meta-evolver/planner & PoC smoke | `894e290` |
-| `MS7` | L2 S6 hardware monitor, sandbox, judge adapter, ledger & CLI | `89e6350` |
+| `MS6` | L3 Track B Vision scaffold, evolvable axes & PoC vertical slice | `894e290` |
+| `MS7` | L3 Track A LLM scaffold, evolvable axes & L4 CLI wiring | `89e6350` |
 | `MS8` | Edge-case verification matrix (`M1`–`M18`) | `51860a3` |
 | `MS9` | 5-class security red-team & spec-code consistency audit | `bfc2e73` |
 | `MS10` | Dual-layer E2E four-loop integration verification | `5c8f39a` |
 | `MS11` | Bilingual docs, SVG architecture diagrams & readiness baseline | `37ecf70` |
-| `PS1`–`PS2b` | Docker sandbox, RTX 5070 Ti GPU & live `agy` CLI verification | `2392413` |
+| `PS1`–`PS2b` | Docker sandbox, RTX 5070 Ti GPU & live `agy` CLI verification | `a13791f` |
 | `MS12` | FastAPI control plane (`M19`–`M22`), frozen OpenAPI & unified gates | `1a1e0d2` |
-| `MS13` | API security/E2E, stack launcher & React/TS console (`M23`–`M26`) | `21f1def` |
+| `MS13` | API security/E2E, stack launcher & React/TS console (`M23`–`M25`) | `21f1def` |
 | `MS14` | Playwright 10-scenario real-button E2E & frontend red-team (`M27`) | `3f5f10a` |
-| `MS15` | Docker Compose, Nginx same-origin proxy, GPU overlay & smoke check | `7c6f4ef` |
+| `MS15` | Docker Compose, Nginx same-origin proxy, GPU overlay & smoke check (`M26`) | `7c6f4ef` |
 | `MS16` | 5-job GitHub Actions CI, bilingual docs merge & single-`main` cleanup | `a449121` |

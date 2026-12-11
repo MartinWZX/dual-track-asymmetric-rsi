@@ -6,7 +6,8 @@ import datetime
 import json
 import shutil
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
@@ -196,15 +197,24 @@ class SqliteLedger:
         conn.execute("PRAGMA foreign_keys=ON;")
         return conn
 
+    @contextmanager
+    def _session(self) -> Iterator[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with self._session() as conn:
             for ddl in _SCHEMA_SQL:
                 conn.execute(ddl)
             conn.commit()
 
     def get_daily_cost(self, utc_date: str) -> float:
         """Return total recorded USD spend for utc_date (YYYY-MM-DD)."""
-        with self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute(
                 "SELECT COALESCE(SUM(cost_usd), 0.0) AS total "
                 "FROM api_cost_ledger WHERE utc_date = ?;",
@@ -256,7 +266,7 @@ class SqliteLedger:
     ) -> int:
         """Persist an EvalReport row into experiments and return experiment_id."""
         ts = created_utc if created_utc is not None else _utc_now_iso()
-        with self._connect() as conn:
+        with self._session() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO experiments (
@@ -302,7 +312,7 @@ class SqliteLedger:
         report: EvalReport,
     ) -> int:
         """Persist a baseline evaluation report into baselines and return baseline_id."""
-        with self._connect() as conn:
+        with self._session() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO baselines (
@@ -343,7 +353,7 @@ class SqliteLedger:
         default_harness_commit: str = "",
     ) -> FsmStateRecord:
         """Load FSM state for track_id or return initial IDLE state."""
-        with self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute(
                 "SELECT * FROM fsm_state WHERE track_id = ?;",
                 (track_id.value,),
@@ -432,7 +442,7 @@ class SqliteLedger:
 
     def upsert_fsm_state(self, state: FsmStateRecord) -> None:
         """Insert or update the FSM state row for state.track_id."""
-        with self._connect() as conn:
+        with self._session() as conn:
             self._upsert_fsm_state_with_conn(conn, state)
             conn.commit()
 
@@ -443,7 +453,7 @@ class SqliteLedger:
         meta_revision_id: int,
     ) -> tuple[list[ExperimentRecord], list[ExperimentRecord]]:
         """Return (base_arm_records, cand_arm_records) ordered by experiment_id ASC."""
-        with self._connect() as conn:
+        with self._session() as conn:
             rows = conn.execute(
                 """
                 SELECT * FROM experiments
@@ -471,7 +481,7 @@ class SqliteLedger:
         island_id: str,
     ) -> str | None:
         """Return the most recent code_commit_hash recorded for an island."""
-        with self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute(
                 """
                 SELECT code_commit_hash FROM experiments
@@ -484,7 +494,7 @@ class SqliteLedger:
 
     def get_anchor_frontier_score(self, track_id: TrackId, benchmark_id: str) -> float:
         """Return anchor frontier score: max valid experiment -> latest valid baseline -> 0.0."""
-        with self._connect() as conn:
+        with self._session() as conn:
             exp_row = conn.execute(
                 """
                 SELECT MAX(primary_score) AS max_score FROM experiments
@@ -514,7 +524,7 @@ class SqliteLedger:
         meta_revision_id: int,
     ) -> ExperimentRecord | None:
         """Return highest-ranked valid cand-arm experiment under frontier_rank_key."""
-        with self._connect() as conn:
+        with self._session() as conn:
             rows = conn.execute(
                 """
                 SELECT * FROM experiments
@@ -593,7 +603,7 @@ class SqliteLedger:
 
     def list_experiments(self) -> list[ExperimentRecord]:
         """Return all persisted experiment rows ordered by experiment_id ASC."""
-        with self._connect() as conn:
+        with self._session() as conn:
             rows = conn.execute("SELECT * FROM experiments ORDER BY experiment_id ASC;").fetchall()
         return [_row_to_experiment(r) for r in rows]
 
@@ -615,7 +625,7 @@ class SqliteLedger:
         for latest_exp in latest_by_island.values():
             protected.add(latest_exp.code_commit_hash)
 
-        with self._connect() as conn:
+        with self._session() as conn:
             fsm_rows = conn.execute("SELECT * FROM fsm_state;").fetchall()
             for frow in fsm_rows:
                 if frow["anchor_code_commit"] is not None:
@@ -720,7 +730,7 @@ class SqliteLedger:
             clauses.append("valid = 1")
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with self._connect() as conn:
+        with self._session() as conn:
             count_row = conn.execute(
                 f"SELECT COUNT(*) AS cnt FROM experiments {where_sql};",
                 tuple(params),
@@ -735,7 +745,7 @@ class SqliteLedger:
 
     def get_experiment(self, experiment_id: int) -> ExperimentDetailRecord | None:
         """Return full experiment detail with veto_reasons, error_buckets, and frontier flag."""
-        with self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute(
                 "SELECT * FROM experiments WHERE experiment_id = ?;",
                 (experiment_id,),
@@ -798,7 +808,7 @@ class SqliteLedger:
             params.append(benchmark_id)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with self._connect() as conn:
+        with self._session() as conn:
             count_row = conn.execute(
                 f"SELECT COUNT(*) AS cnt FROM baselines {where_sql};",
                 tuple(params),
@@ -857,7 +867,7 @@ class SqliteLedger:
             params.append(benchmark_id)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with self._connect() as conn:
+        with self._session() as conn:
             count_row = conn.execute(
                 f"SELECT COUNT(*) AS cnt FROM meta_revisions {where_sql};",
                 tuple(params),
@@ -915,7 +925,7 @@ class SqliteLedger:
             params.append(provider)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with self._connect() as conn:
+        with self._session() as conn:
             agg_row = conn.execute(
                 f"SELECT COUNT(*) AS cnt, COALESCE(SUM(cost_usd), 0.0) AS total_cost "
                 f"FROM api_cost_ledger {where_sql};",
@@ -964,7 +974,7 @@ class SqliteLedger:
             params.append(benchmark_id)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with self._connect() as conn:
+        with self._session() as conn:
             rows = conn.execute(
                 f"SELECT * FROM experiments {where_sql} ORDER BY experiment_id ASC;",
                 tuple(params),
@@ -994,7 +1004,7 @@ class SqliteLedger:
 
     def list_fsm_states(self) -> dict[TrackId, FsmStateRecord]:
         """Return all persisted track FSM states keyed by TrackId."""
-        with self._connect() as conn:
+        with self._session() as conn:
             rows = conn.execute("SELECT track_id FROM fsm_state ORDER BY track_id ASC;").fetchall()
         states: dict[TrackId, FsmStateRecord] = {}
         for row in rows:
