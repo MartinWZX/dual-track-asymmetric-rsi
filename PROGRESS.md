@@ -21,7 +21,7 @@
 | `PS1` | `VERIFIED` | `feat/post-release-ps1` | `v1.0.1` | `121656c` | 147 tracked files (+4); `LICENSE`, `.github/workflows/ci.yml`, `Dockerfile.sandbox`, Docker/coverage suite (`730` passed, `93%` cov, `DOCKER_LIVE_RUN_DEFERRED`) |
 | `PS2a` | `VERIFIED` | `feat/post-release-ps2a-local-cli` | `v1.0.2-local-cli-ready` | `2318f24` | 150 tracked files (+3); `LocalCliProvider` (`agy 1.5.25` probed), `.env` precedence wiring, `--live` PoC un-overridden path, `738` passed (`93%` cov) |
 | `PS2b` | `VERIFIED` | `feat/post-release-ps2b-live-verified` | `v1.1.0-live-verified` | `a13791f` | 151 tracked files (+1); RTX 5070 Ti `[gpu]` (`torch 2.15.0+cu132`, `onnx 1.23.2`, `pynvml 13.0.1`), live `agy` arg-mode & ONNX `dynamo=False` fix, live PoC `GO` (`compile_rate=1.0`, `round_3=0.620993`), `739` offline + `4` live/GPU tests passed (`93%` cov) |
-| `PS3` | `VERIFIED` | `feat/post-release-ps3` | `(none)` | `pending-merge` | 195 registry entries (+1 `start.sh`); 26-endpoint + CLI live audit, full Web UI I/O matrix, `DEF-PS3-001..009` fixes, tree-shaken `echarts/core` bundle (`1451 kB -> 949 kB`, main `131 kB`), `18` Vitest + `10` Playwright blocks (`12` scenarios), live `agy` smoke & non-mock API baseline verified |
+| `PS3` | `VERIFIED` | `feat/post-release-ps3` | `(none)` | `1961fc4` | 195 registry entries (+1 `start.sh`); 26-endpoint + CLI live audit, full Web UI I/O matrix, `DEF-PS3-001..009` fixes, tree-shaken `echarts/core` bundle (`1451 kB -> 949 kB`, main `131 kB`), `18` Vitest + `10` Playwright blocks (`12` scenarios), live `agy` smoke & non-mock API baseline verified |
 
 ## Scope Deviation Log
 

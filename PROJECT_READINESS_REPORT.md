@@ -109,4 +109,4 @@
 | `MS14` | Playwright 10-scenario real-button E2E & frontend red-team (`M27`) | `3f5f10a` |
 | `MS15` | Docker Compose, Nginx same-origin proxy, GPU overlay & smoke check (`M26`) | `7c6f4ef` |
 | `MS16` | 5-job GitHub Actions CI, bilingual docs merge & single-`main` cleanup | `a449121` |
-| `PS3` | Full-stack 26-endpoint/CLI audit, Web UI I/O matrix, `DEF-PS3-001`–`DEF-PS3-009` fixes & bundle optimization | `feat/post-release-ps3` |
+| `PS3` | Full-stack 26-endpoint/CLI audit, Web UI I/O matrix, `DEF-PS3-001`–`DEF-PS3-009` fixes & bundle optimization | `1961fc4` |

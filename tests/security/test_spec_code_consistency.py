@@ -1027,7 +1027,7 @@ def test_progress_deviation_log_audit_exemptions_and_banned_packages() -> None:
     assert len(rows) >= 4
     for milestone, dev_file_path, defect_id, reason in rows:
         assert re.fullmatch(r"ms(0|[1-9]|1[0-6])", milestone) is not None
-        assert re.fullmatch(r"DEF-MS\d+-\d+", defect_id) is not None
+        assert re.fullmatch(r"DEF-(?:MS|PS)\d+-\d+", defect_id) is not None
         assert (REPO_ROOT / dev_file_path).exists(), f"Missing deviation file {dev_file_path}"
         assert len(reason) > 0
 
