@@ -1234,6 +1234,7 @@ class _FakeApiRouter:
         user_prompt: str,
         max_output_tokens: int | None = None,
         call_kind: str = "planner",
+        json_schema: object | None = None,
     ) -> dict[str, object]:
         self.calls.append(
             {
@@ -1242,6 +1243,7 @@ class _FakeApiRouter:
                 "user_prompt": user_prompt,
                 "max_output_tokens": max_output_tokens,
                 "call_kind": call_kind,
+                "json_schema": json_schema,
             }
         )
         return self.payload

@@ -289,8 +289,10 @@ def test_sandbox_run_two_phase_docker_mode_with_recording_monitor(tmp_path: Path
             poll_interval_sec: float,
             sample_count: int,
             use_nvml: bool,
+            log_path: Path | None = None,
         ) -> HardwareTelemetry:
             self.cmds.append(list(cmd))
+            assert log_path is None or isinstance(log_path, Path)
             assert cwd.is_dir()
             assert env["PYTHONUTF8"] == "1"
             assert timeout_sec > 0.0 and poll_interval_sec > 0.0

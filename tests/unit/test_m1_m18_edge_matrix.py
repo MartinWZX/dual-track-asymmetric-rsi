@@ -1209,9 +1209,12 @@ class _ForbiddenApiRouter:
         user_prompt: str,
         max_output_tokens: int | None = None,
         call_kind: str = "planner",
+        json_schema: object | None = None,
     ) -> dict[str, object]:
         self.called = True
-        raise AssertionError(f"complete_json must not be called ({model}, {call_kind})")
+        raise AssertionError(
+            f"complete_json must not be called ({model}, {call_kind}, {json_schema is not None})"
+        )
 
     def get_run_spent_usd(self) -> float:
         return 0.0

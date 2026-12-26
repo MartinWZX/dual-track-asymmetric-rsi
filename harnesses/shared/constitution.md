@@ -2,7 +2,7 @@
 
 ## 1. Two-Part Separation Principle
 
-- **Part 1 (Stable Outer Coordinator — FROZEN)**: The external frontier AI agent CLIs (**Claude Code**, **Antigravity `agy`**, **Codex**, and compatible Web APIs) together with the track-specific systematic prompt suites under `harnesses/shared/`, `harnesses/track_a_llm/`, and `harnesses/track_b_vision/` form **immutable infrastructure**. They must NOT be mutated during training iterations, preventing outer/inner dual-variable coupling.
+- **Part 1 (Stable Outer Coordinator — `Skill + CLI + Strict Schema Verification`, FROZEN)**: The external frontier AI agent CLIs (**Claude Code**, **Antigravity `agy`**, **Codex**, and compatible Web APIs) combined with axis-routed track-specific Skill/Harness prompt engineering (`harnesses/shared/`, `harnesses/track_a_llm/`, `harnesses/track_b_vision/`) and strict **JSON Schema + Pydantic + AST/EVOLVE-BLOCK** verification (`EvolutionHypothesis.model_json_schema()`) form **immutable infrastructure**. They must NOT be mutated during training iterations, preventing outer/inner dual-variable coupling.
 - **Part 2 (Local Asymmetric Dual-Track Training Framework — EVOLVING)**: Focuses purely on **model training and objective training/evaluation metrics** (decoupled from downstream export and deployment).
   - **Track A (Local LLM, e.g., Qwen)**: 3 optimization layers (`local_prompt_harness`, `data_and_training`, `model_arch_loss_optim`).
   - **Track B (Local Foundation Vision, e.g., DETR / SAM)**: 2 training layers (`data_and_training`, `model_arch_loss_optim`) with **no prompt or harness layer**.

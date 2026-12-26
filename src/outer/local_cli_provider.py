@@ -37,7 +37,14 @@ _RAW_TRUTH_OR_SAMPLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("image_binary_uri", re.compile(r"(?i)data:image/[a-z0-9.+-]+;base64,")),
 )
 
-_FALLBACK_WRAPPER_FIELDS: tuple[str, ...] = ("response", "result", "content", "text", "output")
+_FALLBACK_WRAPPER_FIELDS: tuple[str, ...] = (
+    "structured_output",
+    "response",
+    "result",
+    "content",
+    "text",
+    "output",
+)
 
 
 def _utc_today() -> str:
@@ -91,15 +98,26 @@ def _extract_cli_usage(
         in_tok = _as_nonneg_int(raw_usage.get("input_tokens"))
         if in_tok is None:
             in_tok = _as_nonneg_int(raw_usage.get("prompt_tokens"))
+        if in_tok is None:
+            in_tok = _as_nonneg_int(raw_usage.get("input"))
         out_tok = _as_nonneg_int(raw_usage.get("output_tokens"))
         if out_tok is None:
             out_tok = _as_nonneg_int(raw_usage.get("completion_tokens"))
+        if out_tok is None:
+            out_tok = _as_nonneg_int(raw_usage.get("output"))
         if in_tok is not None and out_tok is not None:
             cache_read_raw = raw_usage.get("cache_read_input_tokens")
             if cache_read_raw is None:
-                cache_read_raw = raw_usage.get("cache_read_tokens", 0)
+                cache_read_raw = raw_usage.get("cache_read_tokens")
+            if cache_read_raw is None:
+                cache_read_raw = raw_usage.get("cached_input_tokens")
+            if cache_read_raw is None:
+                cache_read_raw = raw_usage.get("cacheRead", 0)
             cache_read = _as_nonneg_int(cache_read_raw)
-            cache_write = _as_nonneg_int(raw_usage.get("cache_creation_input_tokens", 0))
+            cache_write_raw = raw_usage.get("cache_creation_input_tokens")
+            if cache_write_raw is None:
+                cache_write_raw = raw_usage.get("cacheWrite", 0)
+            cache_write = _as_nonneg_int(cache_write_raw)
             usage_obj = CanonicalTokenUsage(
                 uncached_input_tokens=in_tok,
                 cache_read_tokens=cache_read if cache_read is not None else 0,
@@ -107,6 +125,10 @@ def _extract_cli_usage(
                 output_tokens=out_tok,
             )
     raw_cost = outer_json.get("cost_usd", outer_json.get("total_cost_usd"))
+    if raw_cost is None and isinstance(raw_usage, Mapping):
+        nested_cost = raw_usage.get("cost")
+        if isinstance(nested_cost, Mapping):
+            raw_cost = nested_cost.get("total")
     cost_val: float | None = None
     if (
         isinstance(raw_cost, (int, float))
@@ -115,6 +137,96 @@ def _extract_cli_usage(
     ):
         cost_val = float(raw_cost)
     return usage_obj, cost_val
+
+
+def _extract_content_blocks_text(content: object) -> str | None:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, Mapping) and block.get("type") in {"text", "output_text"}:
+                txt = block.get("text")
+                if isinstance(txt, str):
+                    parts.append(txt)
+            elif isinstance(block, str):
+                parts.append(block)
+        if parts:
+            return "\n".join(parts)
+    return None
+
+
+def _extract_assistant_text_from_event(event: Mapping[str, object]) -> str | None:
+    ev_type = event.get("type")
+    # Codex JSONL: {"type": "item.completed", "item": {"type": "agent_message", "text": "..."}}
+    if ev_type == "item.completed":
+        item = event.get("item")
+        if isinstance(item, Mapping) and item.get("type") in {"agent_message", "message"}:
+            direct = item.get("text")
+            if isinstance(direct, str):
+                return direct
+            return _extract_content_blocks_text(item.get("content"))
+
+    # Pi JSONL: message_end / turn_end with {"message": {"role": "assistant", "content": [...]}}
+    if ev_type in {"message_end", "turn_end"}:
+        msg = event.get("message")
+        if isinstance(msg, Mapping) and msg.get("role") == "assistant":
+            return _extract_content_blocks_text(msg.get("content"))
+
+    # Pi JSONL: agent_end with {"messages": [...]}
+    if ev_type == "agent_end":
+        messages = event.get("messages")
+        if isinstance(messages, list):
+            for msg in reversed(messages):
+                if isinstance(msg, Mapping) and msg.get("role") == "assistant":
+                    txt = _extract_content_blocks_text(msg.get("content"))
+                    if txt is not None:
+                        return txt
+    return None
+
+
+def _extract_usage_from_jsonl_events(
+    events: list[dict[str, object]],
+) -> dict[str, object] | None:
+    # Prefer terminal Codex turn.completed or Pi assistant message usage
+    for event in reversed(events):
+        ev_type = event.get("type")
+        ev_usage = event.get("usage")
+        if ev_type == "turn.completed" and isinstance(ev_usage, Mapping):
+            return {"usage": dict(ev_usage)}
+        msg = event.get("message")
+        if isinstance(msg, Mapping) and msg.get("role") == "assistant":
+            usage = msg.get("usage")
+            if isinstance(usage, Mapping):
+                out: dict[str, object] = {"usage": dict(usage)}
+                nested_cost = usage.get("cost")
+                if isinstance(nested_cost, Mapping) and nested_cost.get("total") is not None:
+                    out["cost_usd"] = nested_cost.get("total")
+                return out
+        ev_messages = event.get("messages")
+        if ev_type == "agent_end" and isinstance(ev_messages, list):
+            for item in reversed(ev_messages):
+                if isinstance(item, Mapping) and item.get("role") == "assistant":
+                    usage = item.get("usage")
+                    if isinstance(usage, Mapping):
+                        return {"usage": dict(usage)}
+    for event in reversed(events):
+        if isinstance(event.get("usage"), Mapping):
+            return event
+    return None
+
+
+def _parse_jsonl_events(stdout_text: str) -> list[dict[str, object]]:
+    events: list[dict[str, object]] = []
+    for raw_line in stdout_text.splitlines():
+        line = raw_line.strip()
+        if not line or not line.startswith("{"):
+            continue
+        with contextlib.suppress(ValueError):
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                events.append({str(k): v for k, v in obj.items()})
+    return events
 
 
 def _validate_outbound_prompt(label: str, text: str) -> None:
@@ -246,13 +358,53 @@ class LocalCliProvider:
         self,
         spec: LocalCliAgentSpec,
         stdout_text: str,
+        output_file_text: str | None = None,
     ) -> tuple[dict[str, object] | None, dict[str, object] | None]:
         outer_json: dict[str, object] | None = None
+        if spec.output_format == "jsonl":
+            events = _parse_jsonl_events(stdout_text)
+            usage_env = _extract_usage_from_jsonl_events(events)
+            if output_file_text:
+                from_file = _extract_balanced_json_dict(output_file_text)
+                if from_file is not None:
+                    return usage_env, from_file
+            for event in reversed(events):
+                assistant_text = _extract_assistant_text_from_event(event)
+                if assistant_text is not None:
+                    parsed_inner = _extract_balanced_json_dict(assistant_text)
+                    if parsed_inner is not None:
+                        return usage_env, parsed_inner
+                structured = event.get("structured_output")
+                if isinstance(structured, dict):
+                    return usage_env, {str(k): v for k, v in structured.items()}
+                field_candidates: list[str] = []
+                if spec.json_content_field:
+                    field_candidates.append(spec.json_content_field)
+                for fallback in _FALLBACK_WRAPPER_FIELDS:
+                    if fallback not in field_candidates:
+                        field_candidates.append(fallback)
+                for field in field_candidates:
+                    raw_val = event.get(field)
+                    if isinstance(raw_val, dict):
+                        return usage_env, {str(k): v for k, v in raw_val.items()}
+                    if isinstance(raw_val, str):
+                        inner = _extract_balanced_json_dict(raw_val)
+                        if inner is not None:
+                            return usage_env, inner
+            return usage_env, _extract_balanced_json_dict(stdout_text)
+
         if spec.output_format == "json":
             outer_json = _extract_balanced_json_dict(stdout_text)
+            if output_file_text:
+                from_file = _extract_balanced_json_dict(output_file_text)
+                if from_file is not None:
+                    return outer_json, from_file
             if outer_json is None:
                 return None, None
-            field_candidates: list[str] = []
+            structured = outer_json.get("structured_output")
+            if isinstance(structured, dict):
+                return outer_json, {str(k): v for k, v in structured.items()}
+            field_candidates = []
             if spec.json_content_field:
                 field_candidates.append(spec.json_content_field)
             for fallback in _FALLBACK_WRAPPER_FIELDS:
@@ -267,6 +419,10 @@ class LocalCliProvider:
                     if inner is not None:
                         return outer_json, inner
             return outer_json, outer_json
+        if output_file_text:
+            from_file = _extract_balanced_json_dict(output_file_text)
+            if from_file is not None:
+                return None, from_file
         return None, _extract_balanced_json_dict(stdout_text)
 
     def complete_json(
@@ -277,19 +433,20 @@ class LocalCliProvider:
         user_prompt: str,
         max_output_tokens: int | None = None,
         call_kind: str = "planner",
+        json_schema: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
-        """Execute one isolated local CLI completion and return a parsed JSON object."""
+        """Execute one isolated local CLI completion with optional native JSON schema."""
         pricing = self._pricing_config.get_model_pricing(model)
         max_calls = self._system_config.max_cli_calls_per_run
-        if max_calls is not None and self._run_cli_calls >= max_calls:
-            raise BudgetExceededError(
-                f"Local CLI call cap reached: calls={self._run_cli_calls} >= limit={max_calls}"
-            )
         if max_output_tokens is not None and max_output_tokens <= 0:
             raise RsiBaseError("max_output_tokens must be positive")
 
         _validate_outbound_prompt("system_prompt", system_prompt)
         _validate_outbound_prompt("user_prompt", user_prompt)
+        schema_json_str: str | None = None
+        if json_schema is not None:
+            schema_json_str = json.dumps(json_schema, separators=(",", ":"), sort_keys=True)
+            _validate_outbound_prompt("json_schema", schema_json_str)
 
         spec = self._resolve_agent_spec(model)
         resolved_bin = self._resolve_executable(spec)
@@ -305,95 +462,138 @@ class LocalCliProvider:
             )
         prompt_bytes = combined_prompt.encode("utf-8")
 
-        cmd: list[str] = [resolved_bin, *spec.disable_tools_args, *spec.args]
-        stdin_payload: str | None = combined_prompt
-        if spec.prompt_mode == "arg":
-            cmd.append(combined_prompt)
-            stdin_payload = None
-
-        timeout_sec = min(spec.timeout_sec, self._system_config.api_timeout_sec)
+        timeout_sec = spec.timeout_sec
         child_env = self._build_child_env()
-        self._run_cli_calls += 1
+        max_retries = max(0, self._system_config.max_schema_retries)
 
-        stdout_text = ""
-        stderr_text = ""
-        returncode = -1
-        with tempfile.TemporaryDirectory(prefix="rsi_local_cli_") as empty_cwd:
-            try:
-                proc = subprocess.Popen(
-                    cmd,
-                    cwd=empty_cwd,
-                    env=child_env,
-                    stdin=subprocess.PIPE if stdin_payload is not None else subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    start_new_session=(os.name == "posix"),
+        for attempt in range(max_retries + 1):
+            if max_calls is not None and self._run_cli_calls >= max_calls:
+                raise BudgetExceededError(
+                    f"Local CLI call cap reached: calls={self._run_cli_calls} >= limit={max_calls}"
                 )
-            except OSError as exc:
-                self._record_attempt(
-                    model=model,
-                    pricing=pricing,
-                    prompt_bytes=prompt_bytes,
-                    stdout_bytes=b"",
-                    outer_json=None,
-                    call_kind=call_kind,
-                )
-                raise RsiBaseError(
-                    f"Failed to spawn local CLI {spec.name!r}: {redact_exception_message(exc)}"
-                ) from exc
+            self._run_cli_calls += 1
 
-            try:
-                stdout_text, stderr_text = proc.communicate(
-                    input=stdin_payload,
-                    timeout=timeout_sec,
-                )
-                returncode = proc.returncode if proc.returncode is not None else -1
-            except subprocess.TimeoutExpired as exc:
-                terminate_process_tree(proc)
+            stdout_text = ""
+            stderr_text = ""
+            output_file_text: str | None = None
+            returncode = -1
+            with tempfile.TemporaryDirectory(prefix="rsi_local_cli_") as empty_cwd:
+                schema_args: list[str] = []
+                if schema_json_str is not None and spec.json_schema_flag:
+                    if spec.json_schema_mode == "file":
+                        schema_file = Path(empty_cwd) / "output_schema.json"
+                        schema_file.write_text(schema_json_str, encoding="utf-8", newline="\n")
+                        schema_args = [spec.json_schema_flag, str(schema_file)]
+                    else:
+                        schema_args = [spec.json_schema_flag, schema_json_str]
+
+                output_file_path: Path | None = None
+                output_file_args: list[str] = []
+                if spec.output_file_flag:
+                    output_file_path = Path(empty_cwd) / "last_message.json"
+                    output_file_args = [spec.output_file_flag, str(output_file_path)]
+
+                cmd: list[str] = [
+                    resolved_bin,
+                    *spec.subcommand,
+                    *spec.disable_tools_args,
+                    *schema_args,
+                    *output_file_args,
+                    *spec.args,
+                ]
+                stdin_payload: str | None = combined_prompt
+                if spec.prompt_mode == "arg":
+                    cmd.append(combined_prompt)
+                    stdin_payload = None
+
                 try:
-                    rem_out, rem_err = proc.communicate(timeout=1.0)
-                    stdout_text = rem_out or ""
-                    stderr_text = rem_err or ""
-                except (OSError, subprocess.TimeoutExpired):
-                    stdout_text = ""
-                    stderr_text = ""
-                self._record_attempt(
-                    model=model,
-                    pricing=pricing,
-                    prompt_bytes=prompt_bytes,
-                    stdout_bytes=stdout_text.encode("utf-8", errors="replace"),
-                    outer_json=None,
-                    call_kind=call_kind,
-                )
+                    proc = subprocess.Popen(
+                        cmd,
+                        cwd=empty_cwd,
+                        env=child_env,
+                        stdin=subprocess.PIPE if stdin_payload is not None else subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        start_new_session=(os.name == "posix"),
+                    )
+                except OSError as exc:
+                    self._record_attempt(
+                        model=model,
+                        pricing=pricing,
+                        prompt_bytes=prompt_bytes,
+                        stdout_bytes=b"",
+                        outer_json=None,
+                        call_kind=call_kind,
+                    )
+                    raise RsiBaseError(
+                        f"Failed to spawn local CLI {spec.name!r}: {redact_exception_message(exc)}"
+                    ) from exc
+
+                try:
+                    stdout_text, stderr_text = proc.communicate(
+                        input=stdin_payload,
+                        timeout=timeout_sec,
+                    )
+                    returncode = proc.returncode if proc.returncode is not None else -1
+                except subprocess.TimeoutExpired as exc:
+                    terminate_process_tree(proc)
+                    try:
+                        rem_out, rem_err = proc.communicate(timeout=1.0)
+                        stdout_text = rem_out or ""
+                        stderr_text = rem_err or ""
+                    except (OSError, subprocess.TimeoutExpired):
+                        stdout_text = ""
+                        stderr_text = ""
+                    self._record_attempt(
+                        model=model,
+                        pricing=pricing,
+                        prompt_bytes=prompt_bytes,
+                        stdout_bytes=stdout_text.encode("utf-8", errors="replace"),
+                        outer_json=None,
+                        call_kind=call_kind,
+                    )
+                    limit_label = f"{timeout_sec:.2f}s" if timeout_sec is not None else "limit"
+                    raise RsiBaseError(
+                        f"Local CLI agent {spec.name!r} timed out after {limit_label}"
+                    ) from exc
+
+                if output_file_path is not None and output_file_path.is_file():
+                    output_file_text = output_file_path.read_text(
+                        encoding="utf-8", errors="replace"
+                    )
+
+            stdout_bytes = stdout_text.encode("utf-8", errors="replace")
+            outer_json, parsed = self._parse_response(
+                spec,
+                stdout_text,
+                output_file_text=output_file_text,
+            )
+            self._record_attempt(
+                model=model,
+                pricing=pricing,
+                prompt_bytes=prompt_bytes,
+                stdout_bytes=stdout_bytes,
+                outer_json=outer_json,
+                call_kind=call_kind,
+            )
+
+            if returncode != 0:
+                safe_err = redact_text(stderr_text.strip() or stdout_text.strip())
                 raise RsiBaseError(
-                    f"Local CLI agent {spec.name!r} timed out after {timeout_sec:.2f}s"
-                ) from exc
+                    f"Local CLI agent {spec.name!r} exited with code {returncode}: {safe_err}"
+                )
+            if parsed is not None:
+                return parsed
+            if attempt >= max_retries:
+                safe_out = redact_text(stdout_text.strip()[:400])
+                raise RsiBaseError(
+                    f"Local CLI agent {spec.name!r} returned non-JSON output: {safe_out}"
+                )
 
-        stdout_bytes = stdout_text.encode("utf-8", errors="replace")
-        outer_json, parsed = self._parse_response(spec, stdout_text)
-        self._record_attempt(
-            model=model,
-            pricing=pricing,
-            prompt_bytes=prompt_bytes,
-            stdout_bytes=stdout_bytes,
-            outer_json=outer_json,
-            call_kind=call_kind,
-        )
-
-        if returncode != 0:
-            safe_err = redact_text(stderr_text.strip() or stdout_text.strip())
-            raise RsiBaseError(
-                f"Local CLI agent {spec.name!r} exited with code {returncode}: {safe_err}"
-            )
-        if parsed is None:
-            safe_out = redact_text(stdout_text.strip()[:400])
-            raise RsiBaseError(
-                f"Local CLI agent {spec.name!r} returned non-JSON output: {safe_out}"
-            )
-        return parsed
+        raise RsiBaseError(f"Local CLI agent {spec.name!r} exhausted schema retries")
 
 
 __all__ = ["LocalCliProvider"]

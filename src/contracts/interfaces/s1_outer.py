@@ -23,6 +23,7 @@ class ProviderProtocol(Protocol):
         user_prompt: str,
         max_output_tokens: int | None = None,
         call_kind: str = "planner",
+        json_schema: Mapping[str, object] | None = None,
     ) -> dict[str, object]: ...
 
 
@@ -38,6 +39,7 @@ class ApiRouterProtocol(Protocol):
         user_prompt: str,
         max_output_tokens: int | None = None,
         call_kind: str = "planner",
+        json_schema: Mapping[str, object] | None = None,
     ) -> dict[str, object]: ...
 
     def get_run_spent_usd(self) -> float: ...

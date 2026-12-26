@@ -47,6 +47,7 @@ class HardwareMonitorProtocol(Protocol):
         poll_interval_sec: float,
         sample_count: int,
         use_nvml: bool,
+        log_path: Path | None = None,
     ) -> HardwareTelemetry: ...
 
 

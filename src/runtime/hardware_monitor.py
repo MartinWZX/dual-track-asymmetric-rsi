@@ -189,6 +189,7 @@ class HardwareMonitor:
         poll_interval_sec: float,
         sample_count: int,
         use_nvml: bool,
+        log_path: Path | None = None,
     ) -> HardwareTelemetry:
         """Run a subprocess under wall-clock timeout and collect VRAM/FPS telemetry."""
         nvml_mod: object | None = None
@@ -202,15 +203,22 @@ class HardwareMonitor:
         exit_code = -1
 
         try:
-            with tempfile.TemporaryFile(mode="w+b") as stderr_file:
+            with contextlib.ExitStack() as stack:
+                if log_path is not None:
+                    log_path.parent.mkdir(parents=True, exist_ok=True)
+                    stderr_file = stack.enter_context(log_path.open("w+b"))
+                else:
+                    stderr_file = stack.enter_context(tempfile.TemporaryFile(mode="w+b"))
+                stdout_target = stderr_file if log_path is not None else subprocess.DEVNULL
+                stderr_target = subprocess.STDOUT if log_path is not None else stderr_file
                 start = time.perf_counter()
                 if os.name == "posix":
                     proc = subprocess.Popen(
                         list(cmd),
                         cwd=cwd,
                         env=dict(env),
-                        stdout=subprocess.DEVNULL,
-                        stderr=stderr_file,
+                        stdout=stdout_target,
+                        stderr=stderr_target,
                         start_new_session=True,
                     )
                 else:
@@ -218,8 +226,8 @@ class HardwareMonitor:
                         list(cmd),
                         cwd=cwd,
                         env=dict(env),
-                        stdout=subprocess.DEVNULL,
-                        stderr=stderr_file,
+                        stdout=stdout_target,
+                        stderr=stderr_target,
                     )
 
                 try:
@@ -251,7 +259,10 @@ class HardwareMonitor:
                 if timed_out and exit_code == 0:
                     exit_code = -1
 
-                stderr_file.seek(0)
+                stderr_file.flush()
+                stderr_file.seek(0, os.SEEK_END)
+                size = stderr_file.tell()
+                stderr_file.seek(max(0, size - 65536))
                 stderr_text = stderr_file.read(65536).decode("utf-8", errors="replace").lower()
                 if exit_code != 0 and any(marker in stderr_text for marker in _OOM_MARKERS):
                     oom = True

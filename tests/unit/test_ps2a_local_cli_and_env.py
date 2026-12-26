@@ -594,6 +594,321 @@ def test_smoke_live_check_with_local_cli_and_cli_override(
     assert exit_code == 0
 
 
+def test_local_cli_json_schema_structured_output_and_retry(
+    tmp_path: Path,
+) -> None:
+    """Verify --json-schema inline/file passing, structured_output priority, and retry."""
+    sys_cfg, pricing_cfg = _make_local_cli_configs(tmp_path)
+    agent_inline = sys_cfg.local_cli_agents["agy"].model_copy(
+        update={"json_schema_flag": "--json-schema", "json_schema_mode": "inline"}
+    )
+    agent_file = agent_inline.model_copy(update={"json_schema_mode": "file"})
+    sys_cfg = sys_cfg.model_copy(
+        update={
+            "max_schema_retries": 1,
+            "local_cli_agents": {
+                **sys_cfg.local_cli_agents,
+                "agy": agent_inline,
+                "agy_file": agent_file,
+            },
+        }
+    )
+    pricing_cfg = pricing_cfg.model_copy(
+        update={
+            "models": {
+                **pricing_cfg.models,
+                "local-cli/agy_file": pricing_cfg.models["local-cli/agy"],
+            }
+        }
+    )
+    counter_file = tmp_path / "calls.txt"
+    fake_bin = _write_fake_cli(
+        tmp_path / "bin",
+        "schema-agy",
+        (
+            "import json, sys\n"
+            f"cf = {str(counter_file)!r}\n"
+            "n = int(open(cf).read()) if __import__('os').path.exists(cf) else 0\n"
+            "open(cf, 'w').write(str(n + 1))\n"
+            "assert '--json-schema' in sys.argv, sys.argv\n"
+            "if n == 0:\n"
+            "    print('not json yet')\n"
+            "else:\n"
+            "    print(json.dumps({'response': 'ignored',\n"
+            "        'structured_output': {'ok': True, 'mode': 'native'}}))\n"
+        ),
+    )
+    ledger = SqliteLedger(tmp_path / "ledger.sqlite")
+    provider = LocalCliProvider(sys_cfg, pricing_cfg, ledger, cli_bin_override=str(fake_bin))
+    out = provider.complete_json(
+        model="local-cli/agy",
+        system_prompt="sys",
+        user_prompt="usr",
+        json_schema={"type": "object", "properties": {"ok": {"type": "boolean"}}},
+    )
+    assert out == {"ok": True, "mode": "native"}
+    assert provider.get_run_cli_calls() == 2
+
+    out_file = provider.complete_json(
+        model="local-cli/agy_file",
+        system_prompt="sys",
+        user_prompt="usr",
+        json_schema={"type": "object", "properties": {"ok": {"type": "boolean"}}},
+    )
+    assert out_file == {"ok": True, "mode": "native"}
+
+
+def test_planner_skill_routing_windowing_and_schema_self_repair() -> None:
+    """Verify CloudPlanner routes axis skills, passes schema, checks AST, and self-repairs."""
+    from src.contracts.schemas.common import TrackId
+    from src.contracts.schemas.hypothesis import FailureSliceSummary
+    from src.outer.planner import CloudPlanner, _compact_file_for_prompt, select_harness_skills
+
+    harness = {
+        "harnesses/shared/constitution.md": "const",
+        "harnesses/track_b_vision/system_prompt.md": "sys",
+        "harnesses/track_b_vision/skills/data_training_tuning.md": "data-skill",
+        "harnesses/track_b_vision/skills/arch_loss_tuning.md": "arch-skill",
+    }
+    routed_data = select_harness_skills(harness, "data_and_training")
+    assert "harnesses/track_b_vision/skills/data_training_tuning.md" in routed_data
+    assert "harnesses/track_b_vision/skills/arch_loss_tuning.md" not in routed_data
+
+    routed_arch = select_harness_skills(harness, "model_arch_loss_optim")
+    assert "harnesses/track_b_vision/skills/arch_loss_tuning.md" in routed_arch
+    assert "harnesses/track_b_vision/skills/data_training_tuning.md" not in routed_arch
+
+    big_py = (
+        ("# header line\n" * 500)
+        + "# EVOLVE-BLOCK-START\nVAL = 1\n# EVOLVE-BLOCK-END\n"
+        + ("# footer line\n" * 500)
+    )
+    compacted = _compact_file_for_prompt("x.py", big_py, max_chars=200)
+    assert "scaffold line(s) elided" in compacted
+    assert "# EVOLVE-BLOCK-START" in compacted and "VAL = 1" in compacted
+
+    class _RepairRouter:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def complete_json(
+            self,
+            *,
+            model: str,
+            system_prompt: str,
+            user_prompt: str,
+            max_output_tokens: int | None = None,
+            call_kind: str = "planner",
+            json_schema: object | None = None,
+        ) -> dict[str, object]:
+            self.calls.append(
+                {
+                    "system_prompt": system_prompt,
+                    "user_prompt": user_prompt,
+                    "json_schema": json_schema,
+                }
+            )
+            # Broken Python syntax on call 1 triggers self-repair feedback
+            body = "def broken(:\n" if len(self.calls) == 1 else "VALUE = 2\n"
+            return {
+                "hypothesis_id": f"h-{len(self.calls)}",
+                "track_id": "track_b",
+                "benchmark_id": "ext_demo",
+                "axis_id": "data_and_training",
+                "parent_commit": "a" * 40,
+                "summary": "Tune value",
+                "expected_primary_delta": 0.01,
+                "edit": {
+                    "target_file": "recipe.py",
+                    "evolve_block_content": body,
+                    "rationale": "Fix syntax and tune value",
+                },
+            }
+
+        def get_run_spent_usd(self) -> float:
+            return 0.0
+
+    fake_router = _RepairRouter()
+    planner = CloudPlanner(fake_router, model="local-cli/agy", max_schema_retries=1)
+    hyp = planner.propose_edit(
+        track_id=TrackId.TRACK_B,
+        benchmark_id="ext_demo",
+        axis_id="data_and_training",
+        parent_commit="a" * 40,
+        allowed_files=("recipe.py",),
+        file_contents={"recipe.py": "# EVOLVE-BLOCK-START\nVALUE = 1\n# EVOLVE-BLOCK-END\n"},
+        slice_summary=FailureSliceSummary(
+            track_id=TrackId.TRACK_B,
+            benchmark_id="ext_demo",
+            total_samples=8,
+            error_buckets={"low_iou": 2},
+            avg_primary_score=0.5,
+        ),
+        retrieved_triplets=(),
+        harness_files=harness,
+    )
+    assert len(fake_router.calls) == 2
+    assert isinstance(fake_router.calls[0]["json_schema"], dict)
+    assert "data-skill" in str(fake_router.calls[0]["system_prompt"])
+    assert "arch-skill" not in str(fake_router.calls[0]["system_prompt"])
+    assert "schema_repair_feedback" in str(fake_router.calls[1]["user_prompt"])
+    assert hyp.edit.evolve_block_content.strip() == "VALUE = 2"
+
+
+def test_real_system_yaml_cli_presets_no_timeout_and_formats() -> None:
+    """Verify agy, claude, codex, pi presets match official CLI formats with no timeout."""
+    real_cfg = load_system_config(_REPO_ROOT / "configs" / "system.yaml")
+    for preset in ("agy", "claude", "codex", "pi", "gemini", "custom"):
+        assert preset in real_cfg.local_cli_agents
+        assert real_cfg.local_cli_agents[preset].timeout_sec is None
+
+    agy = real_cfg.local_cli_agents["agy"]
+    assert agy.json_schema_flag == "--json-schema"
+    assert agy.json_schema_mode == "inline"
+    assert agy.prompt_mode == "arg"
+    assert agy.output_format == "json"
+
+    claude = real_cfg.local_cli_agents["claude"]
+    assert claude.subcommand == ()
+    assert claude.disable_tools_args == ("--tools", "")
+    assert claude.json_schema_flag == "--json-schema"
+    assert claude.json_schema_mode == "inline"
+    assert claude.prompt_mode == "stdin"
+    assert claude.output_format == "json"
+
+    codex = real_cfg.local_cli_agents["codex"]
+    assert codex.subcommand == ("exec",)
+    assert codex.disable_tools_args == ("--sandbox", "read-only")
+    assert codex.json_schema_flag == "--output-schema"
+    assert codex.json_schema_mode == "file"
+    assert codex.output_file_flag == "-o"
+    assert codex.output_format == "jsonl"
+    assert codex.prompt_mode == "stdin"
+
+    pi = real_cfg.local_cli_agents["pi"]
+    assert pi.disable_tools_args == ("--no-tools",)
+    assert "--no-session" in pi.args
+    assert pi.output_format == "jsonl"
+    assert pi.prompt_mode == "stdin"
+
+
+def test_claude_codex_pi_and_no_timeout_execution(tmp_path: Path) -> None:
+    """Exercise native Claude JSON, Codex JSONL+-o, Pi JSONL, and timeout_sec=None."""
+    real_cfg = load_system_config(_REPO_ROOT / "configs" / "system.yaml")
+    # Set tight HTTP api_timeout_sec to prove local CLI with timeout_sec=None is NOT capped.
+    sys_cfg = real_cfg.model_copy(update={"api_timeout_sec": 0.05})
+    pricing_cfg = load_pricing_config(_REPO_ROOT / "configs" / "pricing.yaml")
+    ledger = SqliteLedger(tmp_path / "ledger.sqlite")
+
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+
+    # 1. Claude Code: inline --json-schema, --tools "", stdin, structured_output, sleeps >0.05s
+    fake_claude = _write_fake_cli(
+        tmp_path / "bin",
+        "fake-claude-real",
+        (
+            "import json, sys, time\n"
+            "args = sys.argv[1:]\n"
+            "assert args[:2] == ['--tools', ''], args\n"
+            "assert '--json-schema' in args and '-p' in args, args\n"
+            "prompt = sys.stdin.read()\n"
+            "assert 'usr-claude' in prompt\n"
+            "time.sleep(0.12)\n"
+            "print(json.dumps({'result': 'ignored', 'structured_output': {'cli': 'claude'},\n"
+            "    'usage': {'input_tokens': 11, 'output_tokens': 7}}))\n"
+        ),
+    )
+    p_claude = LocalCliProvider(
+        sys_cfg, pricing_cfg, ledger, agent_name="claude", cli_bin_override=str(fake_claude)
+    )
+    out_claude = p_claude.complete_json(
+        model="local-cli/claude",
+        system_prompt="sys",
+        user_prompt="usr-claude",
+        json_schema=schema,
+    )
+    assert out_claude == {"cli": "claude"}
+
+    # 2. Codex CLI: exec subcommand, --output-schema file, -o last message, JSONL turn usage
+    fake_codex = _write_fake_cli(
+        tmp_path / "bin",
+        "fake-codex-real",
+        (
+            "import json, pathlib, sys\n"
+            "args = sys.argv[1:]\n"
+            "assert args[0] == 'exec', args\n"
+            "assert '--sandbox' in args and 'read-only' in args, args\n"
+            "s_idx = args.index('--output-schema') + 1\n"
+            "assert pathlib.Path(args[s_idx]).is_file()\n"
+            "o_idx = args.index('-o') + 1\n"
+            "out_path = pathlib.Path(args[o_idx])\n"
+            "assert args[-3:] == ['--json', '--skip-git-repo-check', '-'], args\n"
+            "prompt = sys.stdin.read()\n"
+            "assert 'usr-codex' in prompt\n"
+            "out_path.write_text(json.dumps({'cli': 'codex'}), encoding='utf-8')\n"
+            "print(json.dumps({'type': 'thread.started', 'thread_id': 't1'}))\n"
+            "print(json.dumps({'type': 'item.completed',\n"
+            "    'item': {'type': 'agent_message', 'text': '{\"cli\": \"codex\"}'}}))\n"
+            "print(json.dumps({'type': 'turn.completed',\n"
+            "    'usage': {'input_tokens': 25, 'cached_input_tokens': 10, 'output_tokens': 9}}))\n"
+        ),
+    )
+    p_codex = LocalCliProvider(
+        sys_cfg, pricing_cfg, ledger, agent_name="codex", cli_bin_override=str(fake_codex)
+    )
+    out_codex = p_codex.complete_json(
+        model="local-cli/codex",
+        system_prompt="sys",
+        user_prompt="usr-codex",
+        json_schema=schema,
+    )
+    assert out_codex == {"cli": "codex"}
+
+    # 3. Pi coding agent: --no-tools --print --mode json --no-session, JSONL message_end + usage
+    fake_pi = _write_fake_cli(
+        tmp_path / "bin",
+        "fake-pi-real",
+        (
+            "import json, sys\n"
+            "args = sys.argv[1:]\n"
+            "assert args == ['--no-tools', '--print', '--mode', 'json', '--no-session'], args\n"
+            "prompt = sys.stdin.read()\n"
+            "assert 'usr-pi' in prompt\n"
+            "print(json.dumps({'type': 'session', 'id': 's1'}))\n"
+            "print(json.dumps({'type': 'message_update', 'delta': 'partial'}))\n"
+            "msg = {'role': 'assistant',\n"
+            "    'content': [{'type': 'text', 'text': '{\"cli\": \"pi\"}'}],\n"
+            "    'usage': {'input': 18, 'output': 6, 'cacheRead': 4, 'cacheWrite': 2}}\n"
+            "print(json.dumps({'type': 'message_end', 'message': msg}))\n"
+            "print(json.dumps({'type': 'agent_end', 'messages': [msg]}))\n"
+        ),
+    )
+    p_pi = LocalCliProvider(
+        sys_cfg, pricing_cfg, ledger, agent_name="pi", cli_bin_override=str(fake_pi)
+    )
+    out_pi = p_pi.complete_json(
+        model="local-cli/pi",
+        system_prompt="sys",
+        user_prompt="usr-pi",
+        json_schema=schema,
+    )
+    assert out_pi == {"cli": "pi"}
+
+    entries, total, _total_cost = ledger.query_costs(limit=10, offset=0)
+    assert total == 3
+    by_model = {e.model: e for e in entries}
+    assert by_model["local-cli/claude"].uncached_input_tokens == 11
+    assert by_model["local-cli/codex"].uncached_input_tokens == 25
+    assert by_model["local-cli/codex"].cache_read_tokens == 10
+    assert by_model["local-cli/codex"].output_tokens == 9
+    assert by_model["local-cli/codex"].usage_estimated is False
+    assert by_model["local-cli/pi"].uncached_input_tokens == 18
+    assert by_model["local-cli/pi"].cache_read_tokens == 4
+    assert by_model["local-cli/pi"].cache_write_tokens == 2
+    assert by_model["local-cli/pi"].output_tokens == 6
+    assert by_model["local-cli/pi"].usage_estimated is False
+
+
 def test_poc_vertical_slice_live_uses_real_model_output_without_override(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

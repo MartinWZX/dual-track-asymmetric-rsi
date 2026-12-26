@@ -8,10 +8,23 @@ from urllib.parse import urlsplit
 import yaml
 from pydantic import Field, field_validator, model_validator
 
+from src.contracts.redactor import contains_sensitive_data
 from src.contracts.schemas.common import StrictContractModel, TrackId
 from src.contracts.schemas.config import AxisSpec
 
 _FORBIDDEN_VISION_AXIS_TOKENS: tuple[str, ...] = ("prompt", "harness")
+_ALLOWED_CACHE_ENV_KEYS: frozenset[str] = frozenset(
+    {
+        "HF_HOME",
+        "HF_HUB_CACHE",
+        "TORCH_HOME",
+        "PADDLE_HOME",
+        "YOLO_CONFIG_DIR",
+        "ULTRALYTICS_CONFIG_DIR",
+        "XDG_CACHE_HOME",
+        "MPLCONFIGDIR",
+    }
+)
 
 
 def _reject_nul(value: str, field_name: str) -> str:
@@ -66,6 +79,9 @@ class ExternalRepoMountSpec(StrictContractModel):
     mutable_axes: tuple[AxisSpec, ...] = Field(min_length=1)
     training_modes: tuple[str, ...] = ("full_ft", "peft_lora")
     learning_paradigms: tuple[str, ...] = ("supervised",)
+    train_timeout_sec: float | None = Field(default=None, gt=0.0, le=3600.0)
+    shared_cache_subdirs: dict[str, str] = Field(default_factory=dict)
+    constraints_hint: str = Field(default="", max_length=1000)
     enabled: bool = False
 
     @field_validator("github_url")
@@ -137,6 +153,31 @@ class ExternalRepoMountSpec(StrictContractModel):
     @classmethod
     def _validate_metrics_output_path(cls, value: str) -> str:
         return _validate_relative_path(value, "metrics_output_path")
+
+    @field_validator("shared_cache_subdirs")
+    @classmethod
+    def _validate_shared_cache_subdirs(cls, value: dict[str, str]) -> dict[str, str]:
+        cleaned: dict[str, str] = {}
+        for env_key, rel_sub in value.items():
+            key_str = env_key.strip()
+            if key_str not in _ALLOWED_CACHE_ENV_KEYS:
+                raise ValueError(
+                    f"Unsupported cache env key {env_key!r}; "
+                    f"allowed: {sorted(_ALLOWED_CACHE_ENV_KEYS)}"
+                )
+            cleaned[key_str] = _validate_relative_path(
+                rel_sub, f"shared_cache_subdirs[{key_str}]"
+            )
+        return cleaned
+
+    @field_validator("constraints_hint")
+    @classmethod
+    def _validate_constraints_hint(cls, value: str) -> str:
+        _reject_nul(value, "constraints_hint")
+        hits = contains_sensitive_data(value)
+        if hits:
+            raise ValueError(f"constraints_hint contains sensitive data categories: {hits}")
+        return value.strip()
 
     @model_validator(mode="after")
     def _validate_asymmetric_layers_and_axes(self) -> ExternalRepoMountSpec:

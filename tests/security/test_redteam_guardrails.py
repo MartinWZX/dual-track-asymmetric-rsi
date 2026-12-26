@@ -1328,8 +1328,9 @@ def test_class4_cloud_planner_blocks_raw_samples_truth_pii_and_url_query_secrets
             user_prompt: str,
             max_output_tokens: int | None = None,
             call_kind: str = "planner",
+            json_schema: object | None = None,
         ) -> dict[str, object]:
-            _ = (model, system_prompt, user_prompt, max_output_tokens, call_kind)
+            _ = (model, system_prompt, user_prompt, max_output_tokens, call_kind, json_schema)
             self.calls += 1
             return {}
 

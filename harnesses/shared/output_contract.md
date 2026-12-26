@@ -1,4 +1,11 @@
-# Single-File Proposal & EVOLVE-BLOCK Output Contract
+# Single-File Proposal & EVOLVE-BLOCK Output Contract (`Skill + CLI + Strict Schema`)
+
+## 0. Three-Layer Outer Control Pipeline
+
+Part 1 guides external AI CLIs through a deterministic three-stage contract:
+1. **Skill Routing**: Load `constitution.md`, `output_contract.md`, `system_prompt.md`, plus ONLY the skill matching the active `axis_id` to minimize token overhead and keep guidance sharp.
+2. **CLI Structured Output**: Compatible CLIs (e.g., `agy`, `claude`) receive `EvolutionHypothesis.model_json_schema()` natively via `--json-schema` inside an isolated empty directory.
+3. **Strict Schema & AST Post-Verification**: Every response is strictly checked by Pydantic (`extra="forbid"`), target/commit/marker invariants, egress privacy scanning, and Python `ast.parse()` before entering the inner training loop; bounded self-repair retries feed back redacted validation errors.
 
 ## 1. JSON Response Schema (`EvolutionHypothesis`)
 

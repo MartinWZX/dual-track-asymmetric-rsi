@@ -801,7 +801,11 @@ class ApiJobManager:
             else:
                 active_model = "gpt-4o-mini"
 
-            cloud_planner = CloudPlanner(router, model=active_model)
+            cloud_planner = CloudPlanner(
+                router,
+                model=active_model,
+                max_schema_retries=resolved_cfg.max_schema_retries,
+            )
             planner = _MockPlannerAdapter(cloud_planner) if req.mock else cloud_planner
 
             scheduler = OrchestratorScheduler(
@@ -937,10 +941,12 @@ class ApiJobManager:
             base_wt = adapter.prepare_generation_worktree(spec, workspace_root, 0, baseline_commit)
             base_run_dir = workspace_root / "external_repos" / spec.repo_id / "runs" / "gen-0"
             _base_tel, baseline_metrics = adapter.run_training_entrypoint(
-                spec, base_wt, base_run_dir, mock=req.mock
+                spec, base_wt, base_run_dir, mock=req.mock, workspace_root=workspace_root
             )
 
             ledger = SqliteLedger(ledger_path)
+            kdb_path = workspace_root / "knowledge.sqlite"
+            retriever = KnowledgeRetriever(kdb_path) if kdb_path.is_file() else None
             harness_registry = HarnessRegistry(workspace_root, self._repo_root)
             active_harness = harness_registry.init_or_open(spec.track_id)
             harness_files = harness_registry.load_harness(spec.track_id, active_harness)
@@ -975,9 +981,14 @@ class ApiJobManager:
                 active_model = "claude-3-5-haiku-20241022"
             else:
                 active_model = "gpt-4o-mini"
-            planner = CloudPlanner(router, model=active_model)
+            planner = CloudPlanner(
+                router,
+                model=active_model,
+                max_schema_retries=resolved_cfg.max_schema_retries,
+            )
 
             generations: list[GenerationComparisonResult] = []
+            generation_history: list[str] = []
             for gen_idx in range(1, req.rounds + 1):
                 self._check_cancelled(job_id, cancel_ev)
                 self.apply_mock_delay(req, cancel_event=cancel_ev)
@@ -1004,13 +1015,47 @@ class ApiJobManager:
                         rationale=f"Mock external repo gen {gen_idx} on {axis.axis_id}",
                     )
                 else:
+                    notes_parts = [
+                        f"external_repo={spec.repo_id};generation={gen_idx};axis={axis.axis_id}"
+                    ]
+                    if baseline_metrics.train_loss is not None:
+                        notes_parts.append(f"train_loss={baseline_metrics.train_loss:.6f}")
+                    if baseline_metrics.val_loss is not None:
+                        notes_parts.append(f"val_loss={baseline_metrics.val_loss:.6f}")
+                    if baseline_metrics.aux_metrics:
+                        aux_str = ",".join(
+                            f"{k}={v:.4f}"
+                            for k, v in sorted(baseline_metrics.aux_metrics.items())
+                        )
+                        notes_parts.append(f"aux={{{aux_str}}}")
+                    if spec.constraints_hint:
+                        notes_parts.append(f"constraints={spec.constraints_hint}")
+                    if generation_history:
+                        notes_parts.append(f"history=[{'; '.join(generation_history[-3:])}]")
+
+                    retrieved_triplets: tuple[EvolutionDiffTriplet, ...] = ()
+                    if retriever is not None:
+                        top_buckets = sorted(
+                            baseline_metrics.error_buckets.items(),
+                            key=lambda kv: kv[1],
+                            reverse=True,
+                        )
+                        if top_buckets:
+                            query_terms = " ".join(k for k, v in top_buckets[:3] if v > 0)
+                            if query_terms:
+                                retrieved_triplets = tuple(
+                                    retriever.retrieve_for_slice(
+                                        query_terms, track_id=spec.track_id, limit=3
+                                    )
+                                )
+
                     slice_summary = FailureSliceSummary(
                         track_id=spec.track_id,
                         benchmark_id=spec.repo_id,
                         total_samples=sum(baseline_metrics.error_buckets.values()),
                         error_buckets=dict(baseline_metrics.error_buckets),
                         avg_primary_score=baseline_metrics.primary_score,
-                        notes=f"external_repo={spec.repo_id};generation={gen_idx};axis={axis.axis_id}",
+                        notes=";".join(notes_parts),
                     )
                     hyp = planner.propose_edit(
                         track_id=spec.track_id,
@@ -1020,7 +1065,7 @@ class ApiJobManager:
                         allowed_files=axis.mutable_files,
                         file_contents=file_contents,
                         slice_summary=slice_summary,
-                        retrieved_triplets=(),
+                        retrieved_triplets=retrieved_triplets,
                         harness_files=harness_files,
                     )
                     edit = hyp.edit
@@ -1032,7 +1077,7 @@ class ApiJobManager:
                 valid = True
                 try:
                     _tel, cand_metrics = adapter.run_training_entrypoint(
-                        spec, cand_wt, run_dir, mock=req.mock
+                        spec, cand_wt, run_dir, mock=req.mock, workspace_root=workspace_root
                     )
                 except (RuntimeError, ValueError, OSError):
                     valid = False
@@ -1051,6 +1096,10 @@ class ApiJobManager:
                 if cmp_res.promoted:
                     baseline_metrics = cand_metrics
                     baseline_commit = cand_commit
+                outcome_tag = "promoted" if cmp_res.promoted else "rolled_back"
+                generation_history.append(
+                    f"gen{gen_idx}:{axis.axis_id}:{outcome_tag}({cmp_res.score_delta:+.6f})"
+                )
                 generations.append(cmp_res)
                 self._store.append_progress(
                     job_id,

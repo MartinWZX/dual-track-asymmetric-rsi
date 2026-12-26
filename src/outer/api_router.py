@@ -474,6 +474,7 @@ class ApiRouter:
         user_prompt: str,
         max_output_tokens: int | None = None,
         call_kind: str = "planner",
+        json_schema: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
         """Dispatch a JSON completion with dual-budget pre-flight, billing, and retries."""
         pricing = self._pricing_config.get_model_pricing(model)
@@ -498,6 +499,7 @@ class ApiRouter:
                 user_prompt=user_prompt,
                 max_output_tokens=effective_max_out,
                 call_kind=call_kind,
+                json_schema=json_schema,
             )
 
         url, headers, req_bytes = self._build_request(

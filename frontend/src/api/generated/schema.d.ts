@@ -1313,6 +1313,11 @@ export interface components {
          * @description Declarative mount specification for an external GitHub training repository.
          */
         ExternalRepoMountSpec: {
+            /**
+             * Constraints Hint
+             * @default
+             */
+            constraints_hint: string;
             /** Display Name */
             display_name: string;
             /**
@@ -1358,9 +1363,15 @@ export interface components {
             mutable_axes: components["schemas"]["AxisSpec"][];
             /** Repo Id */
             repo_id: string;
+            /** Shared Cache Subdirs */
+            shared_cache_subdirs?: {
+                [key: string]: string;
+            };
             track_id: components["schemas"]["TrackId"];
             /** Train Entrypoint */
             train_entrypoint: string[];
+            /** Train Timeout Sec */
+            train_timeout_sec?: number | null;
             /**
              * Training Modes
              * @default [
@@ -1713,8 +1724,22 @@ export interface components {
             files: {
                 [key: string]: string;
             };
+            /** Output Json Schema */
+            output_json_schema?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Output Schema Name
+             * @default EvolutionHypothesis
+             */
+            output_schema_name: string;
             /** Ref */
             ref: string;
+            /**
+             * Skills
+             * @default []
+             */
+            skills: string[];
             track_id: components["schemas"]["TrackId"];
         };
         /**

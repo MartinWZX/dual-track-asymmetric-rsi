@@ -346,6 +346,7 @@ export function MetaHarnessPage(): React.JSX.Element {
           <div className="space-y-1">
             <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
               <StatusBadge value="PART 1 FROZEN" variant="valid" />
+              <StatusBadge value="SKILL + CLI + STRICT SCHEMA" variant="track_a" />
               <span>
                 {t(
                   "Outer Coordinator & Systematic Prompts Are Immutable Infrastructure",
@@ -355,10 +356,27 @@ export function MetaHarnessPage(): React.JSX.Element {
             </div>
             <div className="text-[var(--text-secondary)]">
               {t(
-                "Preventing outer/inner dual-variable coupling: frontier AI agent CLIs and Track A/B systematic prompt suites stay fixed while Part 2 evolves pure training layers.",
-                "避免外层与内层双变量耦合：前沿智能体 CLI 与双轨系统性提示词保持固定不变，仅由第二部分纯聚焦训练指标迭代演化。"
+                "Preventing outer/inner dual-variable coupling: frontier AI agent CLIs, axis-routed skills, and native JSON Schema verification stay fixed while Part 2 evolves pure training layers.",
+                "避免外层与内层双变量耦合：前沿智能体 CLI、按轴路由 Skills 与原生 JSON Schema 强校验保持固定不变，仅由第二部分纯聚焦训练指标迭代演化。"
               )}
             </div>
+            {harnessQuery.data?.skills && harnessQuery.data.skills.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 font-mono-tech text-[10px]">
+                <span className="text-[var(--text-muted)]">skills:</span>
+                {harnessQuery.data.skills.map((skillPath) => (
+                  <span
+                    key={skillPath}
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-1.5 py-0.5 text-[var(--text-secondary)]"
+                  >
+                    {skillPath.split("/").pop() ?? skillPath}
+                  </span>
+                ))}
+                <span className="text-[var(--text-muted)]">· schema:</span>
+                <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-1.5 py-0.5 text-[var(--text-primary)]">
+                  {harnessQuery.data.output_schema_name ?? "EvolutionHypothesis"}
+                </span>
+              </div>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-1.5 font-mono-tech text-[11px]">
             {cliAgents.map((agent) => {
@@ -377,6 +395,24 @@ export function MetaHarnessPage(): React.JSX.Element {
             })}
           </div>
         </section>
+      ) : null}
+
+      {harnessQuery.data?.output_json_schema &&
+      Object.keys(harnessQuery.data.output_json_schema).length > 0 ? (
+        <details
+          data-testid="outer-output-schema-details"
+          className="surface-card rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-xs"
+        >
+          <summary className="cursor-pointer select-none font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+            {t(
+              `Strict Output Contract Schema: ${harnessQuery.data.output_schema_name ?? "EvolutionHypothesis"} (Pydantic + CLI --json-schema)`,
+              `强输出契约 Schema：${harnessQuery.data.output_schema_name ?? "EvolutionHypothesis"}（Pydantic + CLI --json-schema）`
+            )}
+          </summary>
+          <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-[var(--bg-surface-2)] p-3 font-mono-tech text-[11px] text-[var(--text-secondary)]">
+            {JSON.stringify(harnessQuery.data.output_json_schema, null, 2)}
+          </pre>
+        </details>
       ) : null}
 
       {actionError ? <ErrorBanner error={actionError} title="Meta-Evolution Action Rejected" /> : null}

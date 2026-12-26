@@ -29,12 +29,16 @@ class LocalCliAgentSpec(StrictContractModel):
 
     name: str = Field(min_length=1)
     executable: str = Field(min_length=1)
+    subcommand: tuple[str, ...] = ()
     args: tuple[str, ...] = ()
     prompt_mode: Literal["stdin", "arg"] = "stdin"
-    output_format: Literal["json", "text"] = "json"
+    output_format: Literal["json", "jsonl", "text"] = "json"
     json_content_field: str | None = None
     disable_tools_args: tuple[str, ...] = ()
-    timeout_sec: float = Field(default=60.0, gt=0.0)
+    json_schema_flag: str | None = None
+    json_schema_mode: Literal["inline", "file"] = "inline"
+    output_file_flag: str | None = None
+    timeout_sec: float | None = Field(default=None, gt=0.0)
 
 
 class TrackSpec(StrictContractModel):

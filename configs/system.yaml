@@ -17,10 +17,11 @@ run_budget_usd: 2.0
 max_cli_calls_per_run: 60
 
 local_cli_agents:
-  # Probed on host via `command -v agy` & `agy --help` (v1.5.25)
+  # Probed on host via `command -v agy` & `agy --help`
   agy:
     name: agy
     executable: agy
+    subcommand: []
     args:
       - "--output-format"
       - "json"
@@ -31,11 +32,13 @@ local_cli_agents:
     json_content_field: response
     disable_tools_args:
       - "--disable-slash-commands"
-    timeout_sec: 60.0
-  # Configurable template (not installed on current host during PS2a probe)
+    json_schema_flag: "--json-schema"
+    json_schema_mode: inline
+  # Claude Code CLI (`claude -p --output-format json --json-schema <inline> --tools ""`)
   claude:
     name: claude
     executable: claude
+    subcommand: []
     args:
       - "-p"
       - "--output-format"
@@ -46,58 +49,63 @@ local_cli_agents:
     disable_tools_args:
       - "--tools"
       - ""
-    timeout_sec: 60.0
-  # Configurable template (not installed on current host)
+    json_schema_flag: "--json-schema"
+    json_schema_mode: inline
+  # OpenAI Codex CLI (`codex exec --sandbox read-only --output-schema <file> -o <file> --json --skip-git-repo-check -`)
   codex:
     name: codex
     executable: codex
-    args:
+    subcommand:
       - "exec"
+    args:
       - "--json"
       - "--skip-git-repo-check"
       - "-"
     prompt_mode: stdin
-    output_format: json
+    output_format: jsonl
     json_content_field: result
     disable_tools_args:
       - "--sandbox"
       - "read-only"
-    timeout_sec: 60.0
-  # Configurable template (not installed on current host during PS2a probe)
+    json_schema_flag: "--output-schema"
+    json_schema_mode: file
+    output_file_flag: "-o"
+  # Pi coding agent CLI (`pi --no-tools --print --mode json --no-session`)
   pi:
     name: pi
     executable: pi
+    subcommand: []
     args:
       - "--print"
       - "--mode"
       - "json"
+      - "--no-session"
     prompt_mode: stdin
-    output_format: json
+    output_format: jsonl
     json_content_field: text
     disable_tools_args:
       - "--no-tools"
-    timeout_sec: 60.0
   # Configurable template (not installed on current host during PS2a probe)
   gemini:
     name: gemini
     executable: gemini
+    subcommand: []
     args:
       - "-p"
     prompt_mode: stdin
     output_format: text
     json_content_field: null
     disable_tools_args: []
-    timeout_sec: 60.0
   # Generic configurable template for custom local CLI agents
   custom:
     name: custom
     executable: custom-agent
+    subcommand: []
     args: []
     prompt_mode: stdin
     output_format: text
     json_content_field: null
     disable_tools_args: []
-    timeout_sec: 60.0
 
 judge_timeout_sec: 30.0
 sandbox_train_timeout_sec: 120.0

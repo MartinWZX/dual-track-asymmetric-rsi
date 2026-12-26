@@ -347,6 +347,7 @@ export function TracksStudioPage({
       })),
       training_modes: extTrainingModes.length > 0 ? extTrainingModes : ["full_ft"],
       learning_paradigms: extParadigms.length > 0 ? extParadigms : ["supervised"],
+      constraints_hint: "",
       enabled: true,
     };
   }
@@ -959,10 +960,22 @@ export function TracksStudioPage({
                             variant={item.is_builtin ? "neutral" : "track_a"}
                           />
                           <StatusBadge value={`${item.spec.mutable_axes.length} LAYERS`} />
+                          <StatusBadge
+                            value={item.spec.license_spdx}
+                            variant={
+                              /AGPL|GPL|LGPL|SSPL|BUSL/i.test(item.spec.license_spdx)
+                                ? "danger"
+                                : /MIT|Apache-2\.0|BSD|ISC/i.test(item.spec.license_spdx)
+                                  ? "valid"
+                                  : "neutral"
+                            }
+                          />
                         </div>
                         <div className="font-mono-tech text-[11px] text-[var(--text-muted)]">
-                          {item.spec.repo_id} · family={item.spec.model_family} · license=
-                          {item.spec.license_spdx}
+                          {item.spec.repo_id} · family={item.spec.model_family}
+                          {item.spec.train_timeout_sec
+                            ? ` · timeout=${item.spec.train_timeout_sec}s`
+                            : ""}
                         </div>
                         <div className="flex flex-wrap gap-1 font-mono-tech text-[10px] text-[var(--text-secondary)]">
                           <span>modes: {item.spec.training_modes.join(", ")}</span>

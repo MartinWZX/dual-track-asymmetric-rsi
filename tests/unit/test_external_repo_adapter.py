@@ -23,6 +23,7 @@ from src.contracts.schemas.config import (
     load_track_schedule_config,
 )
 from src.contracts.schemas.external_repo import (
+    ExternalMetricsMapping,
     ExternalRepoMountSpec,
     ExternalTrainingMetrics,
     load_external_repos_config,
@@ -356,3 +357,88 @@ def test_external_repos_api_and_cli_list(tmp_path: Path) -> None:
                 break
             time.sleep(0.05)
         assert final_status == "succeeded"
+
+        # Verify Part 1 Skill + CLI + Strict Schema metadata exposed by /api/v1/meta/harness
+        harness_resp = client.get("/api/v1/meta/harness/track_b", headers=_auth_headers())
+        assert harness_resp.status_code == 200
+        hdata = harness_resp.json()["data"]
+        assert hdata["output_schema_name"] == "EvolutionHypothesis"
+        assert isinstance(hdata["output_json_schema"], dict)
+        assert "properties" in hdata["output_json_schema"]
+        assert any("skills/" in p for p in hdata["skills"])
+
+
+def test_external_repo_aux_metrics_cache_env_log_tail_and_ignore_weights(tmp_path: Path) -> None:
+    """Verify nested aux_metrics, cache env injection, train.log capture, and weight filtering."""
+    repo_src = tmp_path / "ext_src"
+    (repo_src / "data").mkdir(parents=True)
+    (repo_src / "data" / "augment.py").write_text(
+        "# EVOLVE-BLOCK-START\nVAL = 1\n# EVOLVE-BLOCK-END\n", encoding="utf-8"
+    )
+    (repo_src / "weights.pt").write_bytes(b"fake-weight")
+    (repo_src / "train.py").write_text(
+        "import argparse, json, os, pathlib, sys\n"
+        "p = argparse.ArgumentParser(); p.add_argument('--metrics-out', required=True)\n"
+        "a = p.parse_args()\n"
+        "print('cache_dir=' + os.environ.get('TORCH_HOME', ''))\n"
+        "if os.environ.get('FAIL_MODE') == '1':\n"
+        "    print('boom detail', file=sys.stderr); raise SystemExit(2)\n"
+        "payload = {'primary_score': 0.88, 'train_loss': 0.2, 'val_loss': 0.25, "
+        "'aux_metrics': {'miou': 0.81, 'dice': 0.90}}\n"
+        "pathlib.Path(a.metrics_out).write_text(json.dumps(payload), encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    spec = ExternalRepoMountSpec(
+        repo_id="aux_demo",
+        track_id=TrackId.TRACK_B,
+        display_name="Aux Demo",
+        local_path=str(repo_src),
+        train_entrypoint=(sys.executable, "train.py", "--metrics-out", "{metrics_path}"),
+        metrics_mapping=ExternalMetricsMapping(
+            primary_score_key="primary_score",
+            aux_metric_keys=("miou", "dice", "aux_metrics.miou"),
+        ),
+        mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("data/augment.py",)),),
+        train_timeout_sec=30.0,
+        shared_cache_subdirs={"TORCH_HOME": "torch_test"},
+        constraints_hint="epochs in [1, 5]; batch in [2, 8]",
+    )
+    ws = tmp_path / "ws"
+    adapter = ExternalRepoAdapter()
+    base_sha = adapter.init_or_mirror_repo(spec, ws, tmp_path)
+    assert not (ws / "external_repos" / "aux_demo" / "mirror_repo" / "weights.pt").exists()
+
+    wt = adapter.prepare_generation_worktree(spec, ws, 0, base_sha)
+    run_dir = ws / "run0"
+    _tel, metrics = adapter.run_training_entrypoint(
+        spec, wt, run_dir, mock=False, workspace_root=ws
+    )
+    assert metrics.aux_metrics["miou"] == pytest.approx(0.81)
+    assert metrics.aux_metrics["dice"] == pytest.approx(0.90)
+    assert metrics.aux_metrics["aux_metrics.miou"] == pytest.approx(0.81)
+    log_text = (run_dir / "train.log").read_text(encoding="utf-8")
+    assert "cache_dir=" in log_text and "torch_test" in log_text
+
+    # Failure captures redacted log tail
+    fail_spec = spec.model_copy(
+        update={
+            "train_entrypoint": (
+                sys.executable,
+                "-c",
+                "import sys; print('boom-trace'); raise SystemExit(3)",
+            )
+        }
+    )
+    with pytest.raises(RuntimeError, match="boom-trace"):
+        adapter.run_training_entrypoint(fail_spec, wt, ws / "run_fail", mock=False)
+
+    # Validation rejects unsafe cache env key and sensitive constraints_hint
+    with pytest.raises(ValidationError):
+        ExternalRepoMountSpec.model_validate(
+            {**spec.model_dump(), "shared_cache_subdirs": {"LD_PRELOAD": "evil"}}
+        )
+    with pytest.raises(ValidationError):
+        bad_hint = "secret=" + "/" + "home" + "/alice/key.pem"
+        ExternalRepoMountSpec.model_validate(
+            {**spec.model_dump(), "constraints_hint": bad_hint}
+        )

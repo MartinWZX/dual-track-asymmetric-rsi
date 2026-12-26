@@ -24,6 +24,7 @@ from src.contracts.schemas.api import (
     MetaStateResponse,
 )
 from src.contracts.schemas.common import TrackId
+from src.contracts.schemas.hypothesis import EvolutionHypothesis
 from src.contracts.schemas.meta_review import (
     FsmStateRecord,
     HarnessRevisionProposal,
@@ -97,9 +98,19 @@ def get_meta_harness(
         files = harness_registry.load_harness(tid, safe_ref)
     except subprocess.CalledProcessError as exc:
         raise KeyError(f"Harness ref {safe_ref!r} not found for {tid.value}") from exc
+    skills = tuple(
+        sorted(k for k in files if "/skills/" in k or k.startswith("skills/"))
+    )
     return make_api_response(
         request,
-        MetaHarnessResponse(track_id=tid, ref=safe_ref, files=files),
+        MetaHarnessResponse(
+            track_id=tid,
+            ref=safe_ref,
+            files=files,
+            skills=skills,
+            output_schema_name="EvolutionHypothesis",
+            output_json_schema=EvolutionHypothesis.model_json_schema(),
+        ),
     )
 
 

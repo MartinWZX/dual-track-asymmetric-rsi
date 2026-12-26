@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 
 from src.contracts.exceptions import ReadOnlyViolationError
 from src.contracts.interfaces.s6_runtime import HardwareMonitorProtocol
-from src.contracts.redactor import contains_sensitive_data
+from src.contracts.redactor import contains_sensitive_data, redact_text
 from src.contracts.schemas.common import TrackId
 from src.contracts.schemas.eval_report import HardwareTelemetry
 from src.contracts.schemas.external_repo import (
@@ -26,7 +26,23 @@ from src.runtime.hardware_monitor import HardwareMonitor, build_sanitized_env
 
 _BOT_GIT_NAME: str = "rsi-bot"
 _BOT_GIT_EMAIL: str = "rsi-bot@users.noreply.github.com"
-_IGNORE_COPY_NAMES: frozenset[str] = frozenset({".git", "__pycache__", ".venv", "node_modules"})
+_IGNORE_COPY_NAMES: frozenset[str] = frozenset(
+    {
+        ".git",
+        "__pycache__",
+        ".venv",
+        "node_modules",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        "datasets",
+        "outputs",
+        "runs",
+    }
+)
+_IGNORE_COPY_SUFFIXES: frozenset[str] = frozenset(
+    {".pt", ".pth", ".ckpt", ".safetensors", ".onnx", ".bin", ".gguf", ".engine"}
+)
 _MD_START: str = "<!-- EVOLVE-BLOCK-START -->"
 _MD_END: str = "<!-- EVOLVE-BLOCK-END -->"
 _PY_START: str = "# EVOLVE-BLOCK-START"
@@ -56,13 +72,41 @@ def _resolve_mount_path(raw_path: str, repo_root: Path) -> Path:
     return candidate if candidate.is_absolute() else (repo_root / candidate)
 
 
-def _extract_number(raw: Mapping[str, object], key: str | None) -> float | None:
+def _extract_number(
+    raw: Mapping[str, object],
+    key: str | None,
+    *,
+    allow_aux_fallback: bool = False,
+) -> float | None:
     if not key:
         return None
-    val = raw.get(key)
+    val: object = raw.get(key)
+    if val is None and "." in key:
+        cursor: object = raw
+        for part in key.split("."):
+            if isinstance(cursor, Mapping) and part in cursor:
+                cursor = cursor[part]
+            else:
+                cursor = None
+                break
+        val = cursor
+    if val is None and allow_aux_fallback:
+        nested_aux = raw.get("aux_metrics")
+        if isinstance(nested_aux, Mapping):
+            val = nested_aux.get(key)
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         return None
     return float(val)
+
+
+def _read_redacted_log_tail(log_path: Path, max_lines: int = 20) -> str:
+    if not log_path.is_file():
+        return ""
+    lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    tail = "\n".join(lines[-max_lines:]).strip()
+    if not tail:
+        return ""
+    return redact_text(tail)[:1200]
 
 
 def _map_metrics_dict(
@@ -88,7 +132,7 @@ def _map_metrics_dict(
 
     aux: dict[str, float] = {}
     for aux_key in mapping.aux_metric_keys:
-        num = _extract_number(raw, aux_key)
+        num = _extract_number(raw, aux_key, allow_aux_fallback=True)
         if num is not None:
             aux[aux_key] = num
 
@@ -216,6 +260,8 @@ class ExternalRepoAdapter:
                 dst_item.mkdir(parents=True, exist_ok=True)
                 self._copy_source_tree(item, dst_item)
             elif item.is_file():
+                if item.suffix.lower() in _IGNORE_COPY_SUFFIXES:
+                    continue
                 dst_item.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(item, dst_item)
 
@@ -410,11 +456,13 @@ class ExternalRepoAdapter:
         run_dir: Path,
         *,
         mock: bool = False,
+        workspace_root: Path | None = None,
     ) -> tuple[HardwareTelemetry, ExternalTrainingMetrics]:
         """Execute mounted repo training (and optional eval) entrypoint and parse metrics."""
         run_dir.mkdir(parents=True, exist_ok=True)
         run_tmp = run_dir / "tmp"
         run_tmp.mkdir(parents=True, exist_ok=True)
+        log_path = run_dir / "train.log"
         metrics_path = (run_dir / spec.metrics_output_path).resolve()
         metrics_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -432,7 +480,24 @@ class ExternalRepoAdapter:
             )
             return telemetry, metrics
 
-        env = build_sanitized_env(worktree_dir, run_tmp)
+        extra_env: dict[str, str] = {}
+        if spec.shared_cache_subdirs:
+            resolved_ws = workspace_root
+            if resolved_ws is None and len(worktree_dir.parents) >= 4:
+                resolved_ws = worktree_dir.parents[3]
+            if resolved_ws is not None:
+                cache_base = (resolved_ws / "cache").resolve()
+                for env_key, rel_sub in spec.shared_cache_subdirs.items():
+                    target_cache = (cache_base / rel_sub).resolve()
+                    target_cache.mkdir(parents=True, exist_ok=True)
+                    extra_env[env_key] = str(target_cache)
+
+        env = build_sanitized_env(worktree_dir, run_tmp, extra_env=extra_env or None)
+        timeout_sec = (
+            spec.train_timeout_sec
+            if spec.train_timeout_sec is not None
+            else self._train_timeout_sec
+        )
         train_cmd = _format_entrypoint_argv(
             spec.train_entrypoint,
             metrics_path=metrics_path,
@@ -443,19 +508,23 @@ class ExternalRepoAdapter:
             train_cmd,
             cwd=worktree_dir,
             env=env,
-            timeout_sec=self._train_timeout_sec,
+            timeout_sec=timeout_sec,
             poll_interval_sec=self._poll_interval_sec,
             sample_count=1,
             use_nvml=_nvml_available(),
+            log_path=log_path,
         )
         if telemetry.exit_code != 0 or telemetry.timed_out or telemetry.oom:
+            tail = _read_redacted_log_tail(log_path)
+            tail_suffix = f"; log_tail={tail}" if tail else ""
             raise RuntimeError(
                 f"External training entrypoint failed for {spec.repo_id!r} "
                 f"(exit={telemetry.exit_code}, timed_out={telemetry.timed_out}, "
-                f"oom={telemetry.oom})"
+                f"oom={telemetry.oom}){tail_suffix}"
             )
 
         if spec.eval_entrypoint:
+            eval_log_path = run_dir / "eval.log"
             eval_cmd = _format_entrypoint_argv(
                 spec.eval_entrypoint,
                 metrics_path=metrics_path,
@@ -466,15 +535,18 @@ class ExternalRepoAdapter:
                 eval_cmd,
                 cwd=worktree_dir,
                 env=env,
-                timeout_sec=self._train_timeout_sec,
+                timeout_sec=timeout_sec,
                 poll_interval_sec=self._poll_interval_sec,
                 sample_count=1,
                 use_nvml=_nvml_available(),
+                log_path=eval_log_path,
             )
             if eval_tel.exit_code != 0 or eval_tel.timed_out or eval_tel.oom:
+                tail = _read_redacted_log_tail(eval_log_path)
+                tail_suffix = f"; log_tail={tail}" if tail else ""
                 raise RuntimeError(
                     f"External eval entrypoint failed for {spec.repo_id!r} "
-                    f"(exit={eval_tel.exit_code})"
+                    f"(exit={eval_tel.exit_code}){tail_suffix}"
                 )
             telemetry = HardwareTelemetry(
                 peak_vram_mb=max(telemetry.peak_vram_mb, eval_tel.peak_vram_mb),

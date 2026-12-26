@@ -480,6 +480,9 @@ class MetaHarnessResponse(StrictContractModel):
     track_id: TrackId
     ref: str = Field(min_length=1)
     files: dict[str, str]
+    skills: tuple[str, ...] = ()
+    output_schema_name: str = "EvolutionHypothesis"
+    output_json_schema: dict[str, object] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------

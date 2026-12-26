@@ -2068,6 +2068,12 @@
         "additionalProperties": false,
         "description": "Declarative mount specification for an external GitHub training repository.",
         "properties": {
+          "constraints_hint": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Constraints Hint",
+            "type": "string"
+          },
           "display_name": {
             "minLength": 1,
             "title": "Display Name",
@@ -2159,6 +2165,13 @@
             "title": "Repo Id",
             "type": "string"
           },
+          "shared_cache_subdirs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Shared Cache Subdirs",
+            "type": "object"
+          },
           "track_id": {
             "$ref": "#/components/schemas/TrackId"
           },
@@ -2169,6 +2182,19 @@
             "minItems": 1,
             "title": "Train Entrypoint",
             "type": "array"
+          },
+          "train_timeout_sec": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 3600.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Train Timeout Sec"
           },
           "training_modes": {
             "default": [
@@ -2972,10 +2998,28 @@
             "title": "Files",
             "type": "object"
           },
+          "output_json_schema": {
+            "additionalProperties": true,
+            "title": "Output Json Schema",
+            "type": "object"
+          },
+          "output_schema_name": {
+            "default": "EvolutionHypothesis",
+            "title": "Output Schema Name",
+            "type": "string"
+          },
           "ref": {
             "minLength": 1,
             "title": "Ref",
             "type": "string"
+          },
+          "skills": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
           },
           "track_id": {
             "$ref": "#/components/schemas/TrackId"
