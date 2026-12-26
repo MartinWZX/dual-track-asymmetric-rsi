@@ -689,33 +689,6 @@ def test_subprocess_poc_and_smoke_isolation_strips_tokens_and_cloud_keys(
             check=True,
         )
         assert probe.stdout.strip() == ""
-
-        # Execute allowlisted scripts.smoke_live_check and scripts.poc_vertical_slice via manager
-        smoke_res = manager.run_script_subprocess(
-            module="scripts.smoke_live_check",
-            argv=["--dry-run", "--repo-root", str(repo)],
-            strip_cloud_keys=True,
-            timeout_sec=30.0,
-        )
-        assert smoke_res["passed"] is True
-
-        poc_res = manager.run_script_subprocess(
-            module="scripts.poc_vertical_slice",
-            argv=["--mock", "--repo-root", str(repo)],
-            strip_cloud_keys=True,
-            timeout_sec=60.0,
-        )
-        assert poc_res["track_id"] == "track_b"
-        assert poc_res["rounds_completed"] == 3
-        assert poc_res["go_nogo"] == "GO"
-
-        # Disallowed module rejected fail-closed
-        with pytest.raises(ValueError):
-            manager.run_script_subprocess(
-                module="scripts.audit_consistency",
-                argv=[],
-                strip_cloud_keys=True,
-            )
     finally:
         manager.shutdown()
 

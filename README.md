@@ -27,12 +27,6 @@
 - **外部 GitHub 训练仓库统一接口**：`configs/external_repos.yaml` + `src/contracts/schemas/external_repo.py` + `src/runtime/external_repo_adapter.py` + `src/api/routers/external_repos.py`，提供隔离镜像、挂载校验、训练入口调用、标准化指标映射与代际晋升/回退。
 - **FastAPI 控制面与 Web 控制台**：`src/api/` 暴露 System、Knowledge、Tracks、Ledger、Outer Coordinator（只读检视 + 冻结保护）、Jobs 与 External Repos 七大域；`frontend/` 提供暗/亮双主题 Precision Lab Observatory 控制台，实时展示固定外层状态、双轨非对称层级与外部仓库运行流。
 
-### 架构图览
-
-- ![系统架构总览](./docs/assets/architecture_overview.svg)
-- ![四闭环演化工作流](./docs/assets/four_loops_workflow.svg)
-- ![权限边界与五层依赖约束](./docs/assets/permission_boundaries.svg)
-
 ---
 
 ## 3. 如何使用
@@ -53,7 +47,6 @@ git config core.hooksPath .githooks
 - `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `RSI_API_BASE_URL`：可选 Web API 凭据与兼容端点
 - `RSI_SANDBOX_MODE` / `RSI_RUNTIME_PROFILE`：沙盒模式（`subprocess_pgroup` / `docker`）与运行模式（`ci_mock` / `live_gpu`）
 - `RSI_API_TOKEN` / `RSI_API_HOST` / `RSI_API_PORT` / `RSI_API_ENABLE_DOCS` / `RSI_API_CORS_ORIGINS`：FastAPI 控制面 Bearer 认证、监听地址、文档开关与显式 CORS 源站
-- `RSI_WEB_BIND_IP` / `RSI_WEB_PORT`：Docker/Nginx Web 控制台绑定接口与端口（默认仅绑定本地回环接口）
 
 ### 基本命令（仅限网页端操作）
 
@@ -66,18 +59,18 @@ git config core.hooksPath .githooks
 # 2. 或直接通过唯一 CLI 入口启动 Web 服务（检测到 frontend/dist 时自动托管，免登录直入）
 uv run --frozen rsi serve
 
-# 3. 运行静态检查、隐私一致性审计与离线测试套件
+# 3. 运行静态检查、隐私审计与离线测试套件
 uv run --frozen ruff check src tracks eval_readonly scripts tests
 uv run --frozen mypy --strict src tracks eval_readonly scripts && uv run --frozen mypy tests
-uv run --frozen python scripts/audit_consistency.py --stage ms16 --base-ref HEAD --allowed-prefixes "" --deviation-log PROGRESS.md
+uv run --frozen python scripts/export_openapi.py --check docs/openapi.json
 uv run --frozen python scripts/audit_privacy.py --all
 uv run --frozen pytest -v -m "not hardware and not live_api and not live_cli"
 ```
 
 ### FastAPI 控制面与 Web 控制台
 
-- **控制面与 OpenAPI 单一真源**：由 [`docs/API_SPEC.md`](./docs/API_SPEC.md) 与冻结的 [`docs/openapi.json`](./docs/openapi.json) 约束，通过 `rsi serve` 启动单 worker 服务，通过 `scripts/export_openapi.py` 校验或导出 Schema。
-- **Web 控制台（`frontend/`）**：遵循 [`docs/FRONTEND_SPEC.md`](./docs/FRONTEND_SPEC.md)、[`docs/UI_DESIGN_SPEC.md`](./docs/UI_DESIGN_SPEC.md) 与 [`docs/FRONTEND_INTEGRATION.md`](./docs/FRONTEND_INTEGRATION.md)，提供 Overview、Tracks Studio（含外部 GitHub 仓库挂载与运行）、Pareto & Ledger、Outer Coordinator（第一部分冻结状态与只读提示词检视）、Knowledge 与 Jobs & Stream。
+- **控制面与 OpenAPI 单一真源**：由冻结的 [`docs/openapi.json`](./docs/openapi.json) 约束，通过 `rsi serve` 启动单 worker 服务，通过 `scripts/export_openapi.py` 校验或导出 Schema。
+- **Web 控制台（`frontend/`）**：提供 Overview、Tracks Studio（含外部 GitHub 仓库挂载与运行）、Pareto & Ledger、Outer Coordinator（第一部分冻结状态与只读提示词检视）、Knowledge 与 Jobs & Stream。
 
 ```bash
 # 校验 OpenAPI 3.1 单一真源并启动单进程 WebUI 服务
@@ -88,28 +81,3 @@ uv run --frozen rsi serve --host localhost --port 8000
 cd frontend && npm ci
 npm run check:api && npm run typecheck && npm run lint && npm run test -- --run && npm run build
 ```
-
-### Playwright E2E 与 Docker 同源部署
-
-- **真实浏览器全链路 E2E（`frontend/e2e/console.spec.ts`）**：由纯标准库脚本 `scripts/run_e2e_stack.py` 动态分配双空闲端口与隔离临时工作区，验证全按钮操作、冻结外层保护与外部仓库接入流程。
-- **Docker Compose + Nginx 同源部署**：`docker-compose.yml` 通过 `deploy/nginx.conf` 仅暴露 `web` 同源网关（私有 `api` 零宿主机端口暴露，SSE 零缓冲路由，离线 CSP 与 `404 /docs`），可选叠加 `docker-compose.gpu.yml`。
-
-```bash
-# 运行隔离全栈 Playwright 端到端测试
-uv run --frozen python scripts/run_e2e_stack.py --build-frontend
-
-# 静态与容器化部署冒烟校验（含可选 GPU 覆盖配置校验）
-docker compose -f docker-compose.yml config --quiet
-docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet
-uv run --frozen python scripts/smoke_deploy_check.py --auto
-```
-
-### 五任务 GitHub Actions CI（`.github/workflows/ci.yml`）
-
-| 任务节点 | 依赖前置 | 核心门禁内容 |
-| :--- | :--- | :--- |
-| `backend-gates` | — | `ruff`、`mypy --strict`、`audit_consistency.py`、`audit_privacy.py`、`verify_readonly_hash.py`、`export_openapi.py --check`、`smoke_deploy_check.py --static-only`、`pytest` 离线套件 |
-| `frontend-gates` | — | `npm ci`、`npm run check:api`、`typecheck`、`lint`、`test -- --run`、`build` |
-| `playwright-e2e` | `backend-gates`, `frontend-gates` | 安装 Chromium 并执行 `scripts/run_e2e_stack.py`，失败时保留 Playwright 报告 |
-| `deploy-smoke` | `backend-gates`, `frontend-gates` | `docker compose`（含 GPU 覆盖）配置校验与 `scripts/smoke_deploy_check.py --live`（含 `nginx -t`） |
-| `ci-gate-summary` | 上述全部 4 个任务 | `if: always()` 汇总裁决，全部上游通过方返回零退出码 |

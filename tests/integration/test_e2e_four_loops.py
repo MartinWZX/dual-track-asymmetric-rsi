@@ -1313,34 +1313,4 @@ def test_cli_report_scripts_and_repro_quadruple(
     assert export_proc.returncode == 0, f"export_pareto_dashboard failed: {export_proc.stderr}"
     expected_dashboard = format_pareto_dashboard(ledger)
     assert exported_md.read_text(encoding="utf-8") == expected_dashboard
-
-    smoke_proc = subprocess.run(
-        [sys.executable, "-B", "-m", "scripts.smoke_live_check", "--dry-run"],
-        cwd=_REPO_ROOT,
-        capture_output=True,
-        text=True,
-    )
-    assert smoke_proc.returncode == 0, f"smoke_live_check failed: {smoke_proc.stderr}"
-    smoke_json = json.loads(smoke_proc.stdout.strip())
-    assert smoke_json["passed"] is True
-    assert smoke_json["run_budget_usd"] == pytest.approx(0.10)
-    assert smoke_json["max_output_tokens"] == 64
-    assert smoke_json["redaction_ok"] is True
-    assert smoke_json["terminate_process_tree_ok"] is True
-
-    poc_proc = subprocess.run(
-        [sys.executable, "-B", "-m", "scripts.poc_vertical_slice", "--mock"],
-        cwd=_REPO_ROOT,
-        capture_output=True,
-        text=True,
-    )
-    assert poc_proc.returncode == 0, f"poc_vertical_slice failed: {poc_proc.stderr}"
-    poc_json = json.loads(poc_proc.stdout.strip())
-    assert poc_json["go_nogo"] == "GO"
-    assert poc_json["compile_rate"] == 1.0
-    assert poc_json["rollback_ok"] is True
-    assert poc_json["two_phase_ok"] is True
-    assert poc_json["s2_injection_ok"] is True
-    assert poc_json["score_sensitivity_ok"] is True
-    assert poc_json["rounds_completed"] >= 3
     assert _workspace_snapshot() == ws_before

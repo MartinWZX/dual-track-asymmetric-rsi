@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from scripts import smoke_live_check
 from src.contracts.schemas.config import load_pricing_config, load_system_config
 from src.outer.local_cli_provider import LocalCliProvider, _extract_cli_usage
 from src.runtime.hardware_monitor import HardwareMonitor, build_sanitized_env
@@ -163,22 +162,3 @@ def test_ps2b_sandbox_runner_non_mock_two_phase_live_gpu(tmp_path: Path) -> None
     assert tel.timed_out is False
     assert tel.vram_scope in {"process_nvml", "device_fallback"}
     assert preds_path.is_file()
-
-
-@pytest.mark.hardware
-@pytest.mark.live_cli
-def test_ps2b_live_cli_agy_smoke_check() -> None:
-    """Verify live authenticated agy CLI + NVML smoke check under $0.10 / 2-call caps."""
-    res = smoke_live_check.run_smoke_check(
-        dry_run=False,
-        provider="local_cli",
-        cli_agent="agy",
-        repo_root=_REPO_ROOT,
-    )
-    assert res["passed"] is True
-    assert res["provider"] == "local_cli"
-    assert res["cli_agent"] == "agy"
-    assert res["cli_calls_used"] == 1
-    assert res["run_spent_usd"] == 0.0
-    assert res["nvml_available"] is True
-    assert res["vram_scope"] in {"process_nvml", "device_fallback"}

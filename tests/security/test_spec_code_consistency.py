@@ -6,18 +6,12 @@ import ast
 import inspect
 import io
 import re
-import subprocess
 import sys
 import tokenize
 import tomllib
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
-from scripts.audit_consistency import (
-    FILE_MILESTONE_REGISTRY,
-    AuditFinding,
-    run_consistency_audit,
-)
 from src.contracts import exceptions as contract_exceptions
 from src.contracts.interfaces.s1_outer import (
     ApiRouterProtocol,
@@ -71,24 +65,6 @@ from src.runtime.ledger import SqliteLedger
 from src.runtime.sandbox_runner import SandboxRunner, verify_eval_manifest
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
-_EXPECTED_MILESTONE_COUNTS: dict[str, int] = {
-    "ms0": 29,
-    "ms1": 25,
-    "ms2": 18,
-    "ms3": 6,
-    "ms4": 14,
-    "ms5": 9,
-    "ms6": 16,
-    "ms7": 17,
-    "ms8": 1,
-    "ms9": 2,
-    "ms10": 1,
-    "ms11": 15,
-    "ms12": 27,
-    "ms13": 8,
-    "ms15": 8,
-    "ms16": 3,
-}
 _BANNED_FRAMEWORKS: frozenset[str] = frozenset(
     {
         "langchain",
@@ -116,11 +92,6 @@ _L0_ALLOWED_THIRD_PARTY: frozenset[str] = frozenset({"pydantic", "pydantic_setti
 _L2_SUBSYSTEMS: frozenset[str] = frozenset(
     {"outer", "knowledge_engine", "orchestrator", "runtime"}
 )
-_REDTEAM_REL_PATH = "tests/security/test_redteam_guardrails.py"
-
-
-def _milestone_num(stage: str) -> int:
-    return int(stage[2:])
 
 
 def _iter_code_py_files() -> list[tuple[str, Path]]:
@@ -164,154 +135,6 @@ def _resolve_import_modules(
     ]
 
 
-def _git_lines(*args: str) -> list[str]:
-    proc = subprocess.run(
-        ["git", *args],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if proc.returncode != 0:
-        return []
-    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-
-
-def _active_stage_and_prefixes() -> tuple[str, tuple[str, ...]]:
-    branch = (_git_lines("rev-parse", "--abbrev-ref", "HEAD") or [""])[0]
-    if branch == "feat/milestone-10":
-        return "ms10", ("tests/integration/", "PROGRESS.md")
-    if branch == "feat/milestone-11":
-        return "ms11", (
-            "README.md",
-            "README.en.md",
-            "PROJECT_READINESS_REPORT.md",
-            "docs/assets/",
-            "scripts/generate_readme_diagrams.py",
-            "PROGRESS.md",
-        )
-    if branch == "feat/milestone-12":
-        stage = "ms12" if (REPO_ROOT / "src" / "api" / "app.py").is_file() else "ms11"
-        return stage, (
-            "pyproject.toml",
-            "uv.lock",
-            ".env.example",
-            ".gitignore",
-            ".gitattributes",
-            "AGENTS.md",
-            "THIRD_PARTY_NOTICES.md",
-            "docs/",
-            "scripts/",
-            "src/contracts/",
-            "src/runtime/ledger.py",
-            "src/api/",
-            "src/cli.py",
-            "tests/",
-            "PROGRESS.md",
-        )
-    if branch == "feat/milestone-13":
-        return "ms13", (
-            "THIRD_PARTY_NOTICES.md",
-            "frontend/",
-            "docs/",
-            "scripts/",
-            "tests/",
-            "PROGRESS.md",
-        )
-    if branch == "feat/milestone-14":
-        return "ms14", (
-            "THIRD_PARTY_NOTICES.md",
-            "frontend/",
-            "docs/",
-            "tests/",
-            "PROGRESS.md",
-        )
-    if branch == "feat/milestone-15":
-        return "ms15", (
-            ".dockerignore",
-            "docker-compose.yml",
-            "docker-compose.gpu.yml",
-            "THIRD_PARTY_NOTICES.md",
-            "deploy/",
-            "scripts/",
-            "tests/",
-            "PROGRESS.md",
-        )
-    if branch == "feat/milestone-16":
-        return "ms16", (
-            ".github/workflows/ci.yml",
-            "tests/unit/test_ci_workflows.py",
-            "tests/security/test_spec_code_consistency.py",
-            "docs/FRONTEND_INTEGRATION.md",
-            "docs/FRONTEND_INTEGRATION.en.md",
-            "README.md",
-            "README.en.md",
-            "PROJECT_READINESS_REPORT.md",
-            "PROGRESS.md",
-            "THIRD_PARTY_NOTICES.md",
-        )
-    if branch == "feat/post-release-ps1":
-        return "ms11", (
-            "LICENSE",
-            ".github/",
-            "Dockerfile.sandbox",
-            "scripts/audit_consistency.py",
-            "src/",
-            "tracks/",
-            "tests/",
-            "README.md",
-            "README.en.md",
-            "PROGRESS.md",
-            "PROJECT_READINESS_REPORT.md",
-            "docs/",
-        )
-    if branch == "feat/post-release-ps2a-local-cli":
-        return "ms11", (
-            "pyproject.toml",
-            ".env.example",
-            "configs/",
-            "docs/SPEC_MODULES.md",
-            "PROGRESS.md",
-            "scripts/",
-            "src/",
-            "tests/",
-        )
-    if branch == "feat/post-release-ps2b-live-verified":
-        return "ms11", (
-            "configs/",
-            "docs/",
-            "PROGRESS.md",
-            "PROJECT_READINESS_REPORT.md",
-            "README.md",
-            "README.en.md",
-            "scripts/",
-            "src/",
-            "tests/",
-            "tracks/",
-        )
-    return "ms9", ("tests/security/", "PROGRESS.md")
-
-
-def _current_stage() -> str:
-    stage, _ = _active_stage_and_prefixes()
-    if stage == "ms9":
-        if (REPO_ROOT / "tests" / "unit" / "test_ci_workflows.py").is_file():
-            return "ms16"
-        if (REPO_ROOT / "scripts" / "smoke_deploy_check.py").is_file():
-            return "ms15"
-        if (REPO_ROOT / "scripts" / "run_e2e_stack.py").is_file():
-            return "ms13"
-        if (REPO_ROOT / "src" / "api" / "app.py").is_file():
-            return "ms12"
-        if (REPO_ROOT / "scripts" / "generate_readme_diagrams.py").is_file():
-            return "ms11"
-        if (REPO_ROOT / "tests" / "integration" / "test_e2e_four_loops.py").is_file():
-            return "ms10"
-    return stage
-
-
 def _extract_protocol_methods(proto_cls: type[Any]) -> list[str]:
     methods: list[str] = []
     seen: set[str] = set()
@@ -327,39 +150,10 @@ def _extract_protocol_methods(proto_cls: type[Any]) -> list[str]:
     return sorted(methods)
 
 
-def _is_only_pending_redteam_finding(finding: AuditFinding) -> bool:
-    return finding.rule_id == "R-AUDIT-4" and _REDTEAM_REL_PATH in (
-        finding.file_path,
-        finding.message,
-    )
-
-
-def test_r_audit_1_2_3_5_6_zero_findings_across_repository() -> None:
-    """Verify R-AUDIT-1, 2, 3, 5, and 6 produce zero findings at stage ms9."""
-    result = run_consistency_audit(REPO_ROOT, stage="ms9", base_ref=None)
-    enforced_rules = {"R-AUDIT-1", "R-AUDIT-2", "R-AUDIT-3", "R-AUDIT-5", "R-AUDIT-6"}
-    blocking = [f for f in result.findings if f.rule_id in enforced_rules]
-    assert blocking == [], f"Unexpected consistency findings: {blocking}"
-
-
 def test_r_audit_1_independent_ast_no_stubs_or_banned_markers() -> None:
-    """Independently verify zero stubs or banned markers across registered code Python files."""
+    """Independently verify zero stubs or banned markers across code Python files."""
     code_files = _iter_code_py_files()
-    current_stage = _current_stage()
-    actual_code_paths = {rel_path for rel_path, _ in code_files}
-    expected_code_paths = {
-        path
-        for path, ms in FILE_MILESTONE_REGISTRY.items()
-        if path.startswith(("src/", "tracks/", "eval_readonly/", "scripts/"))
-        and path.endswith(".py")
-        and _milestone_num(ms) <= _milestone_num(current_stage)
-    }
-    assert expected_code_paths <= actual_code_paths
-    for rel_path in actual_code_paths:
-        assert rel_path in FILE_MILESTONE_REGISTRY, f"Unregistered code file: {rel_path}"
-        assert _milestone_num(FILE_MILESTONE_REGISTRY[rel_path]) <= (
-            _milestone_num(current_stage) + 1
-        )
+    assert len(code_files) > 0
 
     for rel_path, file_path in code_files:
         source = file_path.read_text(encoding="utf-8")
@@ -479,49 +273,6 @@ def test_r_audit_3_independent_test_assertions_and_no_tautologies() -> None:
             assert has_assert_or_raises, f"{rel_path}:{node.name} lacks assert or pytest.raises"
 
 
-def test_r_audit_4_paths_cli_subcommands_and_evolve_pairing() -> None:
-    """Verify R-AUDIT-4 path parity, CLI subcommands in src/cli.py, and EVOLVE-BLOCK pairing."""
-    raw_stage, prefixes = _active_stage_and_prefixes()
-    is_milestone_branch = raw_stage != "ms9"
-    stage = raw_stage if is_milestone_branch else _current_stage()
-    result = run_consistency_audit(
-        REPO_ROOT,
-        stage=stage,
-        base_ref="main",
-        allowed_prefixes=prefixes if is_milestone_branch else (),
-        deviation_log=REPO_ROOT / "PROGRESS.md",
-    )
-    r4_findings = [f for f in result.findings if f.rule_id == "R-AUDIT-4"]
-    non_r7_errors = [
-        f for f in result.findings if f.severity == "error" and f.rule_id != "R-AUDIT-7"
-    ]
-
-    if (REPO_ROOT / _REDTEAM_REL_PATH).exists():
-        assert r4_findings == [], f"Unexpected R-AUDIT-4 findings: {r4_findings}"
-        assert non_r7_errors == [], f"Unexpected consistency errors: {non_r7_errors}"
-        if is_milestone_branch:
-            assert result.passed
-            assert result.error_count == 0
-    else:
-        unexpected = [f for f in r4_findings if not _is_only_pending_redteam_finding(f)]
-        assert unexpected == [], f"Unexpected R-AUDIT-4 findings: {unexpected}"
-
-    cli_tree = ast.parse((REPO_ROOT / "src" / "cli.py").read_text(encoding="utf-8"))
-    app_commands: set[str] = set()
-    for node in cli_tree.body:
-        if isinstance(node, ast.FunctionDef):
-            for dec in node.decorator_list:
-                if (
-                    isinstance(dec, ast.Call)
-                    and isinstance(dec.func, ast.Attribute)
-                    and isinstance(dec.func.value, ast.Name)
-                    and dec.func.value.id == "app"
-                    and dec.func.attr == "command"
-                ):
-                    app_commands.add(node.name)
-    assert app_commands == {"serve"}
-
-
 def test_r_audit_5_mit_apache_license_and_copyleft_guard() -> None:
     """Verify MIT/Apache-2.0 compliance and zero copyleft/ultralytics in pyproject and READMEs."""
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -539,24 +290,6 @@ def test_r_audit_5_mit_apache_license_and_copyleft_guard() -> None:
             assert not re.search(r"\bultralytics\b", line, re.IGNORECASE), (
                 f"ultralytics match in {doc.name}:{lineno}"
             )
-
-
-def test_r_audit_7_stage_range_lock_and_deviation_log() -> None:
-    """Verify R-AUDIT-7 stage range lock passes against main with PROGRESS.md deviation log."""
-    raw_stage, prefixes = _active_stage_and_prefixes()
-    if raw_stage == "ms9":
-        # Outside a feat/milestone-* branch (e.g. post-MS16 maintenance on main),
-        # milestone-scoped R-AUDIT-7 range locks are not active.
-        return
-    result = run_consistency_audit(
-        REPO_ROOT,
-        stage=raw_stage,
-        base_ref="main",
-        allowed_prefixes=prefixes,
-        deviation_log=REPO_ROOT / "PROGRESS.md",
-    )
-    r7_findings = [f for f in result.findings if f.rule_id == "R-AUDIT-7"]
-    assert r7_findings == [], f"R-AUDIT-7 findings: {r7_findings}"
 
 
 def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
@@ -662,12 +395,7 @@ def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
                 assert not mod.startswith(
                     ("tracks", "eval_readonly", "<escaped_relative_root>")
                 ), f"L4 scripts/ forbidden import {mod} in {rel_path}:{lineno}"
-                if rel_path in {
-                    "scripts/audit_consistency.py",
-                    "scripts/audit_privacy.py",
-                    "scripts/run_e2e_stack.py",
-                    "scripts/smoke_deploy_check.py",
-                }:
+                if rel_path == "scripts/audit_privacy.py":
                     top = mod.split(".")[0]
                     assert level == 0 and top in sys.stdlib_module_names, (
                         f"Auditor/runner {rel_path}:{lineno} non-stdlib import {mod}"
@@ -694,66 +422,6 @@ def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
     assert expected_verify_import in verify_src
     export_src = (REPO_ROOT / "scripts" / "export_pareto_dashboard.py").read_text(encoding="utf-8")
     assert "from src.runtime.ledger import SqliteLedger, format_pareto_dashboard" in export_src
-
-
-def test_151_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
-    """Verify FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and milestone counts."""
-    assert len(FILE_MILESTONE_REGISTRY) == 199
-    actual_counts: dict[str, int] = {k: 0 for k in _EXPECTED_MILESTONE_COUNTS}
-    for ms in FILE_MILESTONE_REGISTRY.values():
-        actual_counts[ms] += 1
-    assert actual_counts == _EXPECTED_MILESTONE_COUNTS
-    assert sum(v for k, v in actual_counts.items() if _milestone_num(k) <= 11) == 153
-    assert sum(actual_counts.values()) == 199
-
-    spec_text = (REPO_ROOT / "docs" / "SPEC_MODULES.md").read_text(encoding="utf-8")
-    in_sec6 = False
-    parsed_spec_registry: dict[str, str] = {}
-    for line in spec_text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("## 6."):
-            in_sec6 = True
-            continue
-        if in_sec6 and stripped.startswith("## "):
-            break
-        if not in_sec6 or not stripped.startswith("|"):
-            continue
-        cells = [c.strip() for c in stripped.strip("|").split("|")]
-        if len(cells) != 2 or cells[0].lower() == "path" or set(cells[0]) <= {":", "-", " "}:
-            continue
-        ms_match = re.fullmatch(r"`(ms\d+)`\s*\((\d+)\)", cells[1])
-        assert ms_match is not None, f"Invalid milestone cell in SPEC_MODULES.md: {cells[1]!r}"
-        ms_label, declared_count = ms_match.group(1), int(ms_match.group(2))
-        paths = [p.strip().strip("`") for p in cells[0].split(",") if p.strip()]
-        assert len(paths) == declared_count
-        for p in paths:
-            assert p not in parsed_spec_registry, f"Duplicate path in SPEC_MODULES.md: {p}"
-            parsed_spec_registry[p] = ms_label
-
-    assert parsed_spec_registry == FILE_MILESTONE_REGISTRY
-
-    # Verify all ms0..ms8 (135) files exist on disk.
-    ms0_ms8_paths = [p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) <= 8]
-    assert len(ms0_ms8_paths) == 135
-    for rel_path in ms0_ms8_paths:
-        assert (REPO_ROOT / rel_path).is_file(), f"Missing ms0..ms8 file: {rel_path}"
-
-    # Verify ms9 scope at runtime without failing if ms9 peer file is already present or pending.
-    assert (REPO_ROOT / "tests" / "security" / "test_spec_code_consistency.py").is_file()
-    if (REPO_ROOT / _REDTEAM_REL_PATH).is_file():
-        ms0_ms9_paths = [p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) <= 9]
-        assert len(ms0_ms9_paths) == 137
-        for rel_path in ms0_ms9_paths:
-            assert (REPO_ROOT / rel_path).is_file(), f"Missing ms0..ms9 file: {rel_path}"
-
-    # Verify future milestones (ms >= 12) are never falsely flagged as missing at stage ms11.
-    res = run_consistency_audit(REPO_ROOT, stage="ms11", base_ref=None)
-    future_paths = {p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) >= 12}
-    assert len(future_paths) == 46
-    flagged_future = [
-        f for f in res.findings if f.file_path in future_paths and f.rule_id != "R-AUDIT-7"
-    ]
-    assert flagged_future == []
 
 
 def test_eval_manifest_matches_system_yaml_anchor() -> None:
@@ -971,8 +639,14 @@ def test_track_schedules_evolve_blocks_and_immutable_runners() -> None:
 
     all_mutable_a = [p for ax in sched_a.axes for p in ax.mutable_files]
     all_mutable_b = [p for ax in sched_b.axes for p in ax.mutable_files]
-    assert all(FILE_MILESTONE_REGISTRY[p] == "ms7" for p in all_mutable_a)
-    assert all(FILE_MILESTONE_REGISTRY[p] == "ms6" for p in all_mutable_b)
+    assert all(
+        p.startswith("tracks/track_a_llm/") and (REPO_ROOT / p).is_file()
+        for p in all_mutable_a
+    )
+    assert all(
+        p.startswith("tracks/track_b_vision/") and (REPO_ROOT / p).is_file()
+        for p in all_mutable_b
+    )
 
     engine = PatchEngine()
     for rel_path in all_mutable_a + all_mutable_b:
@@ -1002,30 +676,8 @@ def test_track_schedules_evolve_blocks_and_immutable_runners() -> None:
                 assert tok.string.strip() not in {"# EVOLVE-BLOCK-START", "# EVOLVE-BLOCK-END"}
 
 
-def test_progress_deviation_log_audit_exemptions_and_banned_packages() -> None:
-    """Verify PROGRESS.md Scope Deviation Log, exemption scopes, and zero banned packages."""
-    progress_text = (REPO_ROOT / "PROGRESS.md").read_text(encoding="utf-8")
-    in_section = False
-    rows: list[tuple[str, str, str, str]] = []
-    for line in progress_text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("## "):
-            in_section = stripped == "## Scope Deviation Log"
-            continue
-        if not in_section or not stripped.startswith("|"):
-            continue
-        cells = [c.strip().strip("`").strip() for c in stripped.strip("|").split("|")]
-        if len(cells) < 4 or cells[0].lower() == "milestone" or set(cells[0]) <= {":", "-", " "}:
-            continue
-        rows.append((cells[0], cells[1], cells[2], cells[3]))
-
-    assert len(rows) >= 4
-    for milestone, dev_file_path, defect_id, reason in rows:
-        assert re.fullmatch(r"ms(0|[1-9]|1[0-6])", milestone) is not None
-        assert re.fullmatch(r"DEF-(?:MS|PS)\d+-\d+", defect_id) is not None
-        assert (REPO_ROOT / dev_file_path).exists(), f"Missing deviation file {dev_file_path}"
-        assert len(reason) > 0
-
+def test_audit_exemptions_and_banned_packages() -> None:
+    """Verify audit exemption scopes and zero banned packages/copyleft/ultralytics."""
     # Zero unused-arg audit-ignore exemptions in code files; regex-def marker restricted.
     audit_ignore_re = re.compile(r"audit:\s*" + r"ignore")
     regex_def_re = re.compile(r"privacy-audit:\s*" + r"regex-def")

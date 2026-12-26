@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# One-click launcher for Dual-Track Asymmetric RSI (FastAPI Control Plane + React Web Console).
-# Supports local dev mode (default), Docker CPU mode (--docker), and Docker GPU mode (--docker-gpu).
+# One-click local launcher for Dual-Track Asymmetric RSI (FastAPI Control Plane + React Web Console).
 
 set -euo pipefail
 
@@ -26,8 +25,6 @@ Modes:
   (default)           Start single-process bundled WebUI (FastAPI serves frontend/dist directly)
   --dev               Start dual-process dev mode (FastAPI + Vite HMR dev server)
   --single            Alias for default single-process bundled WebUI mode
-  --docker            Start via Docker Compose (CPU, Nginx same-origin gateway) and open browser
-  --docker-gpu        Start via Docker Compose with NVIDIA GPU overlay and open browser
 
 Options:
   --api-port <PORT>   Backend API port in default/dev mode (default: 8000)
@@ -51,14 +48,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --rebuild)
       REBUILD_UI="true"
-      shift
-      ;;
-    --docker)
-      MODE="docker"
-      shift
-      ;;
-    --docker-gpu)
-      MODE="docker-gpu"
       shift
       ;;
     --no-open)
@@ -118,27 +107,6 @@ load_dotenv "$SCRIPT_DIR/.env"
 API_HOST="${RSI_API_HOST:-$API_HOST}"
 API_PORT="${RSI_API_PORT:-$API_PORT}"
 
-generate_token() {
-  if command -v python3 >/dev/null 2>&1; then
-    python3 -c "import secrets; print(secrets.token_urlsafe(24))"
-  elif command -v openssl >/dev/null 2>&1; then
-    openssl rand -hex 24
-  else
-    date +%s%N | sha256sum | cut -c1-32
-  fi
-}
-
-if [[ "$MODE" == "docker" || "$MODE" == "docker-gpu" ]]; then
-  if [[ -z "${RSI_API_TOKEN:-}" ]]; then
-    RSI_API_TOKEN="$(generate_token)"
-    export RSI_API_TOKEN
-    TOKEN_SOURCE="auto-generated for this session"
-  else
-    export RSI_API_TOKEN
-    TOKEN_SOURCE="from environment / .env"
-  fi
-fi
-
 open_url() {
   local url="$1"
   if [[ "$OPEN_BROWSER" != "true" ]]; then
@@ -179,44 +147,8 @@ wait_for_http() {
   return 1
 }
 
-if [[ "$MODE" == "docker" || "$MODE" == "docker-gpu" ]]; then
-  if ! command -v docker >/dev/null 2>&1; then
-    echo "[ERROR] 'docker' is required for --$MODE mode." >&2
-    exit 1
-  fi
-
-  DOCKER_WEB_PORT="${RSI_WEB_PORT:-8080}"
-  WEB_URL="http://localhost:${DOCKER_WEB_PORT}"
-
-  echo "============================================================"
-  echo " Dual-Track Asymmetric RSI — Docker Compose Startup ($MODE)"
-  echo "============================================================"
-
-  if [[ "$MODE" == "docker-gpu" ]]; then
-    docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
-  else
-    docker compose -f docker-compose.yml up -d --build
-  fi
-
-  echo "[INFO] Waiting for Web Console at $WEB_URL ..."
-  wait_for_http "${WEB_URL}/api/v1/health" "Docker API gateway" 90
-  wait_for_http "${WEB_URL}/" "Docker Web Console" 30
-
-  echo ""
-  echo "============================================================"
-  echo " RSI Stack is Ready!"
-  echo "   Web Console : $WEB_URL"
-  echo "   API Token   : $RSI_API_TOKEN ($TOKEN_SOURCE)"
-  echo "   Logs        : docker compose logs -f"
-  echo "   Stop        : docker compose down"
-  echo "============================================================"
-
-  open_url "$WEB_URL"
-  exit 0
-fi
-
 # ---------------------------------------------------------------------------
-# Local Dev Mode (FastAPI Control Plane + Vite Web Console)
+# Local Mode (FastAPI Control Plane + React Web Console)
 # ---------------------------------------------------------------------------
 for bin in uv npm; do
   if ! command -v "$bin" >/dev/null 2>&1; then

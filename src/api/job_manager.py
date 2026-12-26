@@ -7,8 +7,6 @@ import json
 import os
 import re
 import subprocess
-import sys
-import tempfile
 import threading
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -72,9 +70,6 @@ from src.runtime.judge_adapter import JudgeAdapter
 from src.runtime.ledger import SqliteLedger
 from src.runtime.sandbox_runner import SandboxRunner, verify_eval_manifest
 
-_ALLOWED_SCRIPT_MODULES: frozenset[str] = frozenset(
-    {"scripts.poc_vertical_slice", "scripts.smoke_live_check"}
-)
 _LIVE_GPU_LOCK_KEY: str = "gpu:exclusive"
 _CLOUD_ENV_KEYS: tuple[str, ...] = (
     "OPENAI_API_KEY",
@@ -362,55 +357,6 @@ class ApiJobManager:
             for key in _CLOUD_ENV_KEYS:
                 env.pop(key, None)
         return env
-
-    def run_script_subprocess(
-        self,
-        *,
-        module: str,
-        argv: Sequence[str],
-        strip_cloud_keys: bool,
-        timeout_sec: float = 60.0,
-        job_id: str | None = None,
-    ) -> dict[str, object]:
-        """Execute an allowlisted L4 script via python -B -m with isolated env & tree kill."""
-        if module not in _ALLOWED_SCRIPT_MODULES:
-            raise ValueError(f"Disallowed script module {module!r}")
-
-        cmd = [sys.executable, "-B", "-m", module, *argv]
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            env = self.build_isolated_script_env(
-                Path(tmp_dir) / "script_tmp",
-                strip_cloud_keys=strip_cloud_keys,
-            )
-            proc = subprocess.Popen(
-                cmd,
-                cwd=self._repo_root,
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                start_new_session=(os.name == "posix"),
-            )
-            if job_id is not None:
-                self.register_process(job_id, proc)
-            try:
-                stdout, stderr = proc.communicate(timeout=timeout_sec)
-            except subprocess.TimeoutExpired as exc:
-                terminate_process_tree(proc)
-                raise TimeoutError(f"Script {module} timed out after {timeout_sec}s") from exc
-            finally:
-                if job_id is not None:
-                    self.unregister_process(job_id)
-
-        if proc.returncode != 0:
-            clean_err = sanitize_text_for_api(stderr or stdout, repo_root=self._repo_root)
-            raise RuntimeError(f"Script {module} failed (rc={proc.returncode}): {clean_err}")
-        parsed = json.loads(stdout.strip().splitlines()[-1])
-        if not isinstance(parsed, dict):
-            raise ValueError(f"Script {module} returned non-object JSON")
-        return {str(k): v for k, v in parsed.items()}
 
     def _ensure_accepting_jobs(self) -> None:
         with self._lock:

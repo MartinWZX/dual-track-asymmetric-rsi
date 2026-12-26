@@ -429,23 +429,6 @@ def test_subprocess_isolation_for_poc_and_smoke_strips_tokens_and_cloud_keys(
         assert "RSI_API_TOKEN" not in live_env
         assert "OPENAI_API_KEY" in live_env
 
-        # Verify actual subprocess execution of scripts.smoke_live_check --dry-run via manager
-        smoke_res = manager.run_script_subprocess(
-            module="scripts.smoke_live_check",
-            argv=["--dry-run", "--repo-root", str(repo)],
-            strip_cloud_keys=True,
-            timeout_sec=30.0,
-        )
-        assert smoke_res["passed"] is True
-
-        # Reject arbitrary disallowed script modules
-        with pytest.raises(ValueError):
-            manager.run_script_subprocess(
-                module="scripts.audit_privacy",
-                argv=[],
-                strip_cloud_keys=True,
-            )
-
         # Verify subprocess never receives RSI_API_TOKEN even via os.environ
         probe = subprocess.run(
             [sys.executable, "-c", "import os; print('RSI_API_TOKEN' in os.environ)"],

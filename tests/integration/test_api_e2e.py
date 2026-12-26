@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -14,12 +11,6 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from scripts.run_e2e_stack import (
-    allocate_distinct_ports,
-    build_backend_env,
-    build_frontend_env,
-    prepare_isolated_stack_dir,
-)
 from src.api.app import create_app
 from src.api.config import ApiConfig
 
@@ -430,84 +421,3 @@ def test_reconcile_interrupted_jobs_on_startup_releases_locks(tmp_path: Path) ->
         assert new_b.status_code == 202
         _wait_for_job_terminal(client, new_a.json()["data"]["job_id"])
         _wait_for_job_terminal(client, new_b.json()["data"]["job_id"])
-
-
-def test_run_e2e_stack_helpers_and_isolated_backend_only_launch(tmp_path: Path) -> None:
-    """Verify R-E2E-1 stdlib launcher allocates distinct ports, isolates env, and exits 0."""
-    api_port, web_port = allocate_distinct_ports(2, host="localhost")
-    assert api_port != web_port
-    assert 1024 <= api_port <= 65535
-    assert 1024 <= web_port <= 65535
-
-    iso_repo, iso_ws = prepare_isolated_stack_dir(_REPO_ROOT, tmp_path)
-    assert (iso_repo / "configs" / "system.yaml").is_file()
-    sys_cfg_path = iso_repo / "configs" / "system.yaml"
-    sys_cfg_data = yaml.safe_load(sys_cfg_path.read_text(encoding="utf-8"))
-    assert sys_cfg_data["workspace_root"] == iso_ws.as_posix()
-    assert sys_cfg_data["ledger_db_path"] == (iso_ws / "ledger.sqlite").as_posix()
-
-    secret_openai = "sk-" + "proj-" + ("FakeKey1" * 3)
-    base_env = {
-        "PATH": os.environ.get("PATH", ""),
-        "OPENAI_API_KEY": secret_openai,
-        "ANTHROPIC_API_KEY": "sk-" + "ant-" + ("FakeKey2" * 3),
-        "RSI_API_BASE_URL": "https://proxy.example.com/v1",
-    }
-    b_env = build_backend_env(
-        base_env,
-        repo_root=_REPO_ROOT,
-        host="localhost",
-        api_port=api_port,
-        web_port=web_port,
-        token=_E2E_TOKEN,
-    )
-    assert "OPENAI_API_KEY" not in b_env
-    assert "ANTHROPIC_API_KEY" not in b_env
-    assert "RSI_API_BASE_URL" not in b_env
-    assert b_env["RSI_API_TOKEN"] == _E2E_TOKEN
-    assert b_env["RSI_PROVIDER"] == "mock"
-    assert b_env["RSI_API_CORS_ORIGINS"] == f"http://localhost:{web_port}"
-
-    f_env = build_frontend_env(
-        base_env,
-        host="localhost",
-        api_port=api_port,
-        web_port=web_port,
-        token=_E2E_TOKEN,
-    )
-    assert "OPENAI_API_KEY" not in f_env
-    assert f_env["VITE_DEV_PROXY_TARGET"] == f"http://localhost:{api_port}"
-    assert f_env["E2E_BASE_URL"] == f"http://localhost:{web_port}"
-    assert f_env["E2E_API_TOKEN"] == _E2E_TOKEN
-
-    # Execute real launcher in --backend-only mode and confirm zero repo workspace pollution
-    api_state_dir = _REPO_ROOT / "workspace" / "_api_state"
-    existed_before = api_state_dir.exists()
-    state_snapshot_before = (
-        {
-            p.relative_to(api_state_dir): p.stat().st_mtime_ns
-            for p in api_state_dir.rglob("*")
-            if p.is_file()
-        }
-        if existed_before
-        else None
-    )
-    proc = subprocess.run(
-        [sys.executable, "-B", "scripts/run_e2e_stack.py", "--backend-only"],
-        cwd=_REPO_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
-    assert "isolated workspace verified" in proc.stdout
-    if not existed_before:
-        assert not api_state_dir.exists()
-    else:
-        state_snapshot_after = {
-            p.relative_to(api_state_dir): p.stat().st_mtime_ns
-            for p in api_state_dir.rglob("*")
-            if p.is_file()
-        }
-        assert state_snapshot_after == state_snapshot_before
