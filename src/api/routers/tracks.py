@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import subprocess
 from typing import Annotated
 
@@ -25,6 +27,8 @@ from src.contracts.schemas.api import (
     TrackAxisFileResponse,
     TrackBaselineRequest,
     TrackDetailResponse,
+    TrackExportRequest,
+    TrackExportResponse,
     TrackListResponse,
     TrackRunRequest,
 )
@@ -324,6 +328,110 @@ def run_track_evolution(
             track_id=job.track_id,
             benchmark_id=job.benchmark_id,
             created_utc=job.created_utc,
+        ),
+    )
+
+
+@router.post(
+    "/{track_id}/export",
+    response_model=ApiResponse[TrackExportResponse],
+)
+def export_track_model(
+    track_id: str,
+    request: Request,
+    body: TrackExportRequest,
+    services: Annotated[ApiServices, Depends(get_services)],
+) -> ApiResponse[TrackExportResponse]:
+    """Directly export converged frontier artifacts for a track/benchmark (no optimization)."""
+    sys_cfg, benches, _, _ = services.load_effective_configs()
+    tid = services.resolve_track_id(track_id, sys_cfg)
+    _validate_track_benchmark(benches=benches, track_id=tid, benchmark_id=body.benchmark_id)
+    spec = sys_cfg.tracks[tid]
+    schedule = services.load_track_schedule(spec.schedule_path)
+    ws_root = services.get_workspace_root(sys_cfg)
+    track_repo = ws_root / tid.value / "track_repo"
+
+    commit_hash = "bootstrap"
+    if (track_repo / ".git").exists():
+        ref_proc = subprocess.run(
+            ["git", "rev-parse", "--verify", f"refs/heads/frontier-{body.benchmark_id}"],
+            cwd=track_repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if ref_proc.returncode == 0 and ref_proc.stdout.strip():
+            commit_hash = ref_proc.stdout.strip()
+
+    exports_root = (ws_root / "exports").resolve()
+    subdir = (
+        body.output_subdir.strip()
+        if (body.output_subdir and body.output_subdir.strip())
+        else commit_hash[:12]
+    )
+    export_dir = (exports_root / tid.value / body.benchmark_id / subdir).resolve()
+    if not export_dir.is_relative_to(exports_root):
+        raise ReadOnlyViolationError(f"Export output_subdir escaped exports root: {subdir!r}")
+    export_dir.mkdir(parents=True, exist_ok=True)
+
+    exported_files: list[str] = []
+    file_hashes: dict[str, str] = {}
+    for axis in schedule.axes:
+        for rel_file in axis.mutable_files:
+            content_bytes: bytes | None = None
+            if commit_hash != "bootstrap" and (track_repo / ".git").exists():
+                show_proc = subprocess.run(
+                    ["git", "show", f"{commit_hash}:{rel_file}"],
+                    cwd=track_repo,
+                    capture_output=True,
+                    check=False,
+                )
+                if show_proc.returncode == 0:
+                    content_bytes = show_proc.stdout
+            if content_bytes is None:
+                fallback = resolve_safe_subpath(
+                    services.config.repo_root, rel_file, must_exist=True
+                )
+                content_bytes = fallback.read_bytes()
+            dst = export_dir / rel_file
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(content_bytes)
+            rel_posix = dst.relative_to(export_dir).as_posix()
+            exported_files.append(rel_posix)
+            file_hashes[rel_posix] = hashlib.sha256(content_bytes).hexdigest()
+
+    ledger = services.get_ledger(sys_cfg)
+    frontier_groups = ledger.get_pareto_frontier(track_id=tid, benchmark_id=body.benchmark_id)
+    best_score: float | None = None
+    if frontier_groups and frontier_groups[0].frontier_experiments:
+        best_score = frontier_groups[0].frontier_experiments[0].primary_score
+
+    manifest_payload = {
+        "track_id": tid.value,
+        "benchmark_id": body.benchmark_id,
+        "commit_hash": commit_hash,
+        "export_format": body.export_format,
+        "primary_score": best_score,
+        "files": file_hashes,
+    }
+    manifest_bytes = (
+        json.dumps(manifest_payload, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
+    (export_dir / "export_manifest.json").write_bytes(manifest_bytes)
+    manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+
+    return make_api_response(
+        request,
+        TrackExportResponse(
+            track_id=tid,
+            benchmark_id=body.benchmark_id,
+            commit_hash=commit_hash,
+            export_format=body.export_format,
+            export_dir=export_dir.relative_to(ws_root.resolve()).as_posix(),
+            exported_files=tuple(exported_files),
+            manifest_sha256=manifest_sha,
+            primary_score=best_score,
+            notes="Direct export of converged frontier artifacts (outside optimization loop).",
         ),
     )
 

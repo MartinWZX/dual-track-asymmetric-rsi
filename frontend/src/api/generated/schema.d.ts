@@ -163,6 +163,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/external-repos/{repo_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export External Repo
+         * @description Directly export the converged external repository baseline model (no optimization).
+         */
+        post: operations["export_external_repo_api_v1_external_repos__repo_id__export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/external-repos/{repo_id}/holdout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run External Repo Holdout
+         * @description Run isolated sealed holdout evaluation strictly outside the optimization loop.
+         */
+        post: operations["run_external_repo_holdout_api_v1_external_repos__repo_id__holdout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/external-repos/{repo_id}/run": {
         parameters: {
             query?: never;
@@ -663,6 +703,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tracks/{track_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Track Model
+         * @description Directly export converged frontier artifacts for a track/benchmark (no optimization).
+         */
+        post: operations["export_track_model_api_v1_tracks__track_id__export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tracks/{track_id}/run": {
         parameters: {
             query?: never;
@@ -778,6 +838,28 @@ export interface components {
         /** ApiResponse[ExternalRepoDeleteResponse] */
         ApiResponse_ExternalRepoDeleteResponse_: {
             data?: components["schemas"]["ExternalRepoDeleteResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[ExternalRepoExportResponse] */
+        ApiResponse_ExternalRepoExportResponse_: {
+            data?: components["schemas"]["ExternalRepoExportResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[ExternalRepoHoldoutResponse] */
+        ApiResponse_ExternalRepoHoldoutResponse_: {
+            data?: components["schemas"]["ExternalRepoHoldoutResponse"] | null;
             error?: components["schemas"]["ApiErrorDetail"] | null;
             /** Ok */
             ok: boolean;
@@ -1028,6 +1110,17 @@ export interface components {
             /** Timestamp Utc */
             timestamp_utc: string;
         };
+        /** ApiResponse[TrackExportResponse] */
+        ApiResponse_TrackExportResponse_: {
+            data?: components["schemas"]["TrackExportResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
         /** ApiResponse[TrackListResponse] */
         ApiResponse_TrackListResponse_: {
             data?: components["schemas"]["TrackListResponse"] | null;
@@ -1129,10 +1222,16 @@ export interface components {
             description: string;
             /** Inputs Path */
             inputs_path: string;
+            /** Max Hallucination Rate */
+            max_hallucination_rate?: number | null;
             /** Max Vram Mb */
             max_vram_mb: number;
+            /** Min Format Compliance Rate */
+            min_format_compliance_rate?: number | null;
             /** Min Fps */
             min_fps: number;
+            /** Min General Retention Score */
+            min_general_retention_score?: number | null;
             /**
              * Tier
              * @enum {string}
@@ -1328,6 +1427,10 @@ export interface components {
              * @default []
              */
             aux_metric_keys: string[];
+            /** Concept Presence Acc Metric */
+            concept_presence_acc_metric?: string | null;
+            /** Dice Key */
+            dice_key?: string | null;
             /**
              * Effective Fps Key
              * @default effective_fps
@@ -1338,11 +1441,25 @@ export interface components {
              * @default error_buckets
              */
             error_buckets_key: string;
+            /** Format Compliance Key */
+            format_compliance_key?: string | null;
+            /** General Retention Key */
+            general_retention_key?: string | null;
+            /** Grounding Acc Metric */
+            grounding_acc_metric?: string | null;
+            /** Hallucination Rate Key */
+            hallucination_rate_key?: string | null;
             /**
              * Higher Is Better
              * @default true
              */
             higher_is_better: boolean;
+            /** Map50 95 Key */
+            map50_95_key?: string | null;
+            /** Map50 Key */
+            map50_key?: string | null;
+            /** Miou Key */
+            miou_key?: string | null;
             /**
              * Peak Vram Mb Key
              * @default peak_vram_mb
@@ -1353,6 +1470,12 @@ export interface components {
              * @default primary_score
              */
             primary_score_key: string;
+            /** Retrieval Recall At K Metric */
+            retrieval_recall_at_k_metric?: string | null;
+            /** Top1 Acc Key */
+            top1_acc_key?: string | null;
+            /** Top5 Acc Key */
+            top5_acc_key?: string | null;
             /**
              * Train Loss Key
              * @default train_loss
@@ -1429,6 +1552,11 @@ export interface components {
              * @default 0
              */
             run_budget_usd: number;
+            /**
+             * User Prompt
+             * @default
+             */
+            user_prompt: string;
         };
         /**
          * ExternalRepoAnalyzeResponse
@@ -1496,6 +1624,106 @@ export interface components {
              * @default false
              */
             restored_builtin: boolean;
+        };
+        /**
+         * ExternalRepoExportRequest
+         * @description Request to directly export the converged external repository baseline model.
+         */
+        ExternalRepoExportRequest: {
+            /**
+             * Confirm Live
+             * @default false
+             */
+            confirm_live: boolean;
+            /**
+             * Export Format
+             * @default native
+             * @enum {string}
+             */
+            export_format: "native" | "onnx" | "safetensors" | "gguf";
+            /**
+             * Mock
+             * @default true
+             */
+            mock: boolean;
+            /** Output Subdir */
+            output_subdir?: string | null;
+        };
+        /**
+         * ExternalRepoExportResponse
+         * @description Outcome of directly exporting converged external repository model artifacts.
+         */
+        ExternalRepoExportResponse: {
+            /** Commit Hash */
+            commit_hash: string;
+            /** Export Dir */
+            export_dir: string;
+            /**
+             * Export Format
+             * @enum {string}
+             */
+            export_format: "native" | "onnx" | "safetensors" | "gguf";
+            /**
+             * Exported Files
+             * @default []
+             */
+            exported_files: string[];
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /** Mock */
+            mock: boolean;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Repo Id */
+            repo_id: string;
+            track_id: components["schemas"]["TrackId"];
+        };
+        /**
+         * ExternalRepoHoldoutRequest
+         * @description Request to run isolated sealed holdout evaluation outside the optimization loop.
+         */
+        ExternalRepoHoldoutRequest: {
+            /**
+             * Confirm Live
+             * @default false
+             */
+            confirm_live: boolean;
+            /**
+             * Mock
+             * @default true
+             */
+            mock: boolean;
+        };
+        /**
+         * ExternalRepoHoldoutResponse
+         * @description Outcome of isolated sealed holdout verification on the converged baseline model.
+         */
+        ExternalRepoHoldoutResponse: {
+            /** Commit Hash */
+            commit_hash: string;
+            metrics: components["schemas"]["ExternalTrainingMetrics"];
+            /** Mock */
+            mock: boolean;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Passed */
+            passed: boolean;
+            /** Repo Id */
+            repo_id: string;
+            /** Report Path */
+            report_path: string;
+            track_id: components["schemas"]["TrackId"];
+            /**
+             * Veto Reasons
+             * @default []
+             */
+            veto_reasons: string[];
         };
         /**
          * ExternalRepoInspectionSummary
@@ -1589,6 +1817,15 @@ export interface components {
             enabled: boolean;
             /** Eval Entrypoint */
             eval_entrypoint?: string[] | null;
+            /** Eval Script Sha256 */
+            eval_script_sha256?: string | null;
+            /** Export Entrypoint */
+            export_entrypoint?: string[] | null;
+            /**
+             * Export Output Subdir
+             * @default exported_model
+             */
+            export_output_subdir: string;
             /**
              * Git Ref
              * @default main
@@ -1633,10 +1870,17 @@ export interface components {
             pipeline_status: "draft" | "analyzed" | "codified_locked";
             /** Repo Id */
             repo_id: string;
+            resource_constraints?: components["schemas"]["ExternalResourceConstraints"];
+            /** Sealed Holdout Entrypoint */
+            sealed_holdout_entrypoint?: string[] | null;
             /** Shared Cache Subdirs */
             shared_cache_subdirs?: {
                 [key: string]: string;
             };
+            /** Smoke Entrypoint */
+            smoke_entrypoint?: string[] | null;
+            /** Smoke Timeout Sec */
+            smoke_timeout_sec?: number | null;
             track_id: components["schemas"]["TrackId"];
             /** Train Entrypoint */
             train_entrypoint: string[];
@@ -1708,6 +1952,16 @@ export interface components {
              * @default 0
              */
             run_budget_usd: number;
+            /**
+             * Stop On Target
+             * @default true
+             */
+            stop_on_target: boolean;
+            /**
+             * User Prompt
+             * @default
+             */
+            user_prompt: string;
         };
         /**
          * ExternalRepoStatusItem
@@ -1758,6 +2012,100 @@ export interface components {
             repo_id: string;
             /** Valid */
             valid: boolean;
+        };
+        /**
+         * ExternalResourceConstraints
+         * @description Hard local compute/memory/quality constraints participating in promotion gates.
+         */
+        ExternalResourceConstraints: {
+            /**
+             * Confirm Seeds
+             * @default []
+             */
+            confirm_seeds: number[];
+            /** Max Hallucination Rate */
+            max_hallucination_rate?: number | null;
+            /**
+             * Max Oom Retries
+             * @default 2
+             */
+            max_oom_retries: number;
+            /** Max Train Time Sec */
+            max_train_time_sec?: number | null;
+            /** Max Vram Mb */
+            max_vram_mb?: number | null;
+            /** Min Effective Fps */
+            min_effective_fps?: number | null;
+            /** Min Format Compliance Rate */
+            min_format_compliance_rate?: number | null;
+            /** Min General Retention Score */
+            min_general_retention_score?: number | null;
+            /**
+             * Min Promotion Delta
+             * @default 0
+             */
+            min_promotion_delta: number;
+            /** Target Primary Score */
+            target_primary_score?: number | null;
+        };
+        /**
+         * ExternalTrainingMetrics
+         * @description Standardized objective training/evaluation metrics from an external repo.
+         */
+        ExternalTrainingMetrics: {
+            /** Aux Metrics */
+            aux_metrics?: {
+                [key: string]: number;
+            };
+            /** Concept Presence Acc */
+            concept_presence_acc?: number | null;
+            /** Dice */
+            dice?: number | null;
+            /**
+             * Effective Fps
+             * @default 0
+             */
+            effective_fps: number;
+            /**
+             * Elapsed Sec
+             * @default 0
+             */
+            elapsed_sec: number;
+            /** Error Buckets */
+            error_buckets?: {
+                [key: string]: number;
+            };
+            /** Format Compliance Rate */
+            format_compliance_rate?: number | null;
+            /** General Retention Score */
+            general_retention_score?: number | null;
+            /** Hallucination Rate */
+            hallucination_rate?: number | null;
+            /** Map 50 */
+            map_50?: number | null;
+            /** Map 50 95 */
+            map_50_95?: number | null;
+            /** Miou */
+            miou?: number | null;
+            /**
+             * Peak Vram Mb
+             * @default 0
+             */
+            peak_vram_mb: number;
+            /** Primary Score */
+            primary_score: number;
+            /** Retrieval Recall At K */
+            retrieval_recall_at_k?: number | null;
+            /** Top1 Accuracy */
+            top1_accuracy?: number | null;
+            /** Top5 Accuracy */
+            top5_accuracy?: number | null;
+            /** Train Loss */
+            train_loss?: number | null;
+            /** Val Loss */
+            val_loss?: number | null;
+            /** Visual Grounding Acc */
+            visual_grounding_acc?: number | null;
         };
         /**
          * FsmStateRecord
@@ -2453,6 +2801,54 @@ export interface components {
             spec: components["schemas"]["TrackSpec"];
         };
         /**
+         * TrackExportRequest
+         * @description Request to directly export the converged frontier model artifacts (no optimization).
+         */
+        TrackExportRequest: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            /**
+             * Export Format
+             * @default native
+             * @enum {string}
+             */
+            export_format: "native" | "onnx" | "safetensors" | "gguf";
+            /** Output Subdir */
+            output_subdir?: string | null;
+        };
+        /**
+         * TrackExportResponse
+         * @description Outcome of directly exporting converged built-in track artifacts.
+         */
+        TrackExportResponse: {
+            /** Benchmark Id */
+            benchmark_id: string;
+            /** Commit Hash */
+            commit_hash: string;
+            /** Export Dir */
+            export_dir: string;
+            /**
+             * Export Format
+             * @enum {string}
+             */
+            export_format: "native" | "onnx" | "safetensors" | "gguf";
+            /**
+             * Exported Files
+             * @default []
+             */
+            exported_files: string[];
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Primary Score */
+            primary_score?: number | null;
+            track_id: components["schemas"]["TrackId"];
+        };
+        /**
          * TrackId
          * @description Canonical track identifiers for the dual-track architecture.
          * @enum {string}
@@ -2512,6 +2908,11 @@ export interface components {
              * @default 0
              */
             run_budget_usd: number;
+            /**
+             * User Prompt
+             * @default
+             */
+            user_prompt: string;
         };
         /**
          * TrackScheduleConfig
@@ -2780,6 +3181,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ExternalRepoDeleteResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_external_repo_api_v1_external_repos__repo_id__export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRepoExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExternalRepoExportResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_external_repo_holdout_api_v1_external_repos__repo_id__holdout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRepoHoldoutRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExternalRepoHoldoutResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -3558,6 +4029,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_JobCreateResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_track_model_api_v1_tracks__track_id__export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TrackExportResponse_"];
                 };
             };
             /** @description Validation Error */

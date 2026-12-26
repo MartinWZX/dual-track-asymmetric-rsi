@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Code2,
+  Download,
   Edit3,
   GitBranch,
   Play,
@@ -21,6 +22,8 @@ import type {
   ExternalInputContract,
   ExternalOutputParserSpec,
   ExternalRepoMountSpec,
+  ExternalResourceConstraints,
+  HardCaseFeedbackSummary,
   TrackId,
   TrackRunRequest,
 } from "../api/types";
@@ -35,9 +38,21 @@ import {
 import { LiveDangerModal } from "../components/LiveDangerModal";
 import { EmptyState, ErrorBanner, LoadingState, StatusBadge } from "../components/UiPrimitives";
 
-const TRAINING_MODE_OPTIONS = ["full_ft", "peft_lora", "qlora", "adapter"] as const;
-const LEARNING_PARADIGM_OPTIONS = ["supervised", "rl_grpo", "rl_ppo", "rl_dpo", "unsupervised"] as const;
+const TRAINING_MODE_OPTIONS = ["full_ft", "peft_lora", "peft_qlora", "peft_adapter"] as const;
+const LEARNING_PARADIGM_OPTIONS = [
+  "supervised",
+  "rlhf",
+  "dpo",
+  "grpo",
+  "reinforcement",
+  "unsupervised",
+] as const;
 const ALLOWED_LICENSES = ["Apache-2.0", "MIT", "BSD-3-Clause", "ISC"] as const;
+const DEFAULT_RESOURCE_CONSTRAINTS: ExternalResourceConstraints = {
+  min_promotion_delta: 0,
+  max_oom_retries: 2,
+  confirm_seeds: [],
+};
 const DEFAULT_OUTPUT_PARSER: ExternalOutputParserSpec = {
   format: "json",
   source: "file",
@@ -102,7 +117,9 @@ export function TracksStudioPage({
   const [provider, setProvider] = useState<NonNullable<TrackRunRequest["provider"]>>("local_cli");
   const [cliAgent, setCliAgent] = useState<string>("agy");
   const [selectedModel, setSelectedModel] = useState<string>("");
+  const [userPrompt, setUserPrompt] = useState<string>("");
   const [mockDelayMs, setMockDelayMs] = useState<number>(0);
+  const [exportResultMsg, setExportResultMsg] = useState<string>("");
   const [showDiagnostics, setShowDiagnostics] = useState<boolean>(false);
   const [inspectedFile, setInspectedFile] = useState<string | null>(null);
 
@@ -118,6 +135,15 @@ export function TracksStudioPage({
   const [extEntrypoint, setExtEntrypoint] = useState<string>(
     "python train.py --metrics-out {metrics_path}"
   );
+  const [extSmokeEntrypoint, setExtSmokeEntrypoint] = useState<string>("");
+  const [extExportEntrypoint, setExtExportEntrypoint] = useState<string>("");
+  const [extMaxVramMb, setExtMaxVramMb] = useState<string>("");
+  const [extTargetScore, setExtTargetScore] = useState<string>("");
+  const [extMinPromotionDelta, setExtMinPromotionDelta] = useState<string>("0");
+  const [extMaxOomRetries, setExtMaxOomRetries] = useState<string>("2");
+  const [extConfirmSeeds, setExtConfirmSeeds] = useState<string>("");
+  const [extResourceConstraints, setExtResourceConstraints] =
+    useState<ExternalResourceConstraints>(DEFAULT_RESOURCE_CONSTRAINTS);
   const [extMetricsPath, setExtMetricsPath] = useState<string>("metrics.json");
   const [extPrimaryKey, setExtPrimaryKey] = useState<string>("primary_score");
   const [extHigherBetter, setExtHigherBetter] = useState<boolean>(true);
@@ -245,9 +271,41 @@ export function TracksStudioPage({
         confirm_live: !isMock && liveConfirmed,
         run_budget_usd: !isMock ? liveBudgetUsd : 0,
         mock_delay_ms: isMock ? mockDelayMs : 0,
+        user_prompt: userPrompt.trim(),
       }),
     onSuccess: (res) => handleJobSuccess(res.job_id),
     onError: handleJobError,
+  });
+
+  const exportTrackMutation = useMutation({
+    mutationFn: () =>
+      apiClient.exportTrackModel(selectedTrack, {
+        benchmark_id: selectedBenchmark,
+        export_format: "native",
+      }),
+    onSuccess: (res) => {
+      setSubmitError(null);
+      setExportResultMsg(
+        `Exported ${res.track_id}/${res.benchmark_id} (${res.exported_files.length} files) -> ${res.export_dir} (sha256=${res.manifest_sha256.slice(0, 12)})`
+      );
+    },
+    onError: (err) => setSubmitError(err),
+  });
+
+  const exportExternalMutation = useMutation({
+    mutationFn: (repoId: string) =>
+      apiClient.exportExternalRepo(repoId, {
+        export_format: "native",
+        mock: isMock,
+        confirm_live: !isMock && liveConfirmed,
+      }),
+    onSuccess: (res) => {
+      setSubmitError(null);
+      setExportResultMsg(
+        `Exported ${res.repo_id} (${res.exported_files.length} files) -> ${res.export_dir} (sha256=${res.manifest_sha256.slice(0, 12)})`
+      );
+    },
+    onError: (err) => setSubmitError(err),
   });
 
   const runExternalMutation = useMutation({
@@ -261,6 +319,8 @@ export function TracksStudioPage({
         confirm_live: !isMock && liveConfirmed,
         run_budget_usd: !isMock ? liveBudgetUsd : 0,
         mock_delay_ms: isMock ? mockDelayMs : 0,
+        user_prompt: userPrompt.trim(),
+        stop_on_target: true,
       }),
     onSuccess: (res) => handleJobSuccess(res.job_id),
     onError: handleJobError,
@@ -297,6 +357,14 @@ export function TracksStudioPage({
     setExtGitRef("main");
     setExtLicense("Apache-2.0");
     setExtEntrypoint("python train.py --metrics-out {metrics_path}");
+    setExtSmokeEntrypoint("");
+    setExtExportEntrypoint("");
+    setExtMaxVramMb("");
+    setExtTargetScore("");
+    setExtMinPromotionDelta("0");
+    setExtMaxOomRetries("2");
+    setExtConfirmSeeds("");
+    setExtResourceConstraints(DEFAULT_RESOURCE_CONSTRAINTS);
     setExtMetricsPath("metrics.json");
     setExtPrimaryKey("primary_score");
     setExtHigherBetter(true);
@@ -319,6 +387,34 @@ export function TracksStudioPage({
     setExtGitRef(spec.git_ref);
     setExtLicense(spec.license_spdx);
     setExtEntrypoint(spec.train_entrypoint.join(" "));
+    setExtSmokeEntrypoint(spec.smoke_entrypoint ? spec.smoke_entrypoint.join(" ") : "");
+    setExtExportEntrypoint(spec.export_entrypoint ? spec.export_entrypoint.join(" ") : "");
+    setExtMaxVramMb(
+      spec.resource_constraints?.max_vram_mb != null
+        ? String(spec.resource_constraints.max_vram_mb)
+        : ""
+    );
+    setExtTargetScore(
+      spec.resource_constraints?.target_primary_score != null
+        ? String(spec.resource_constraints.target_primary_score)
+        : ""
+    );
+    setExtMinPromotionDelta(
+      spec.resource_constraints?.min_promotion_delta != null
+        ? String(spec.resource_constraints.min_promotion_delta)
+        : "0"
+    );
+    setExtMaxOomRetries(
+      spec.resource_constraints?.max_oom_retries != null
+        ? String(spec.resource_constraints.max_oom_retries)
+        : "2"
+    );
+    setExtConfirmSeeds((spec.resource_constraints?.confirm_seeds ?? []).join(", "));
+    setExtResourceConstraints(
+      spec.resource_constraints
+        ? { ...DEFAULT_RESOURCE_CONSTRAINTS, ...spec.resource_constraints }
+        : DEFAULT_RESOURCE_CONSTRAINTS
+    );
     setExtMetricsPath(spec.metrics_output_path);
     setExtPrimaryKey(spec.metrics_mapping?.primary_score_key ?? "primary_score");
     setExtHigherBetter(spec.metrics_mapping?.higher_is_better ?? true);
@@ -338,6 +434,25 @@ export function TracksStudioPage({
       .trim()
       .split(/\s+/)
       .filter((part) => part.length > 0);
+    const smokeParts = extSmokeEntrypoint
+      .trim()
+      .split(/\s+/)
+      .filter((part) => part.length > 0);
+    const exportParts = extExportEntrypoint
+      .trim()
+      .split(/\s+/)
+      .filter((part) => part.length > 0);
+    const parsedMaxVram = extMaxVramMb.trim() ? Number(extMaxVramMb.trim()) : null;
+    const parsedTarget = extTargetScore.trim() ? Number(extTargetScore.trim()) : null;
+    const parsedMinDelta = extMinPromotionDelta.trim() ? Number(extMinPromotionDelta.trim()) : 0;
+    const parsedOomRetries = extMaxOomRetries.trim() ? Number(extMaxOomRetries.trim()) : 2;
+    const parsedSeeds = extConfirmSeeds
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+      .map((s) => Number(s))
+      .filter((n) => Number.isInteger(n) && n >= 0)
+      .slice(0, 5);
     return {
       repo_id: extRepoId.trim(),
       track_id: selectedTrack,
@@ -351,7 +466,28 @@ export function TracksStudioPage({
         entrypointParts.length > 0
           ? entrypointParts
           : ["python", "train.py", "--metrics-out", "{metrics_path}"],
+      smoke_entrypoint: smokeParts.length > 0 ? smokeParts : null,
+      smoke_timeout_sec: null,
       eval_entrypoint: null,
+      sealed_holdout_entrypoint: null,
+      export_entrypoint: exportParts.length > 0 ? exportParts : null,
+      export_output_subdir: "exported_model",
+      resource_constraints: {
+        ...extResourceConstraints,
+        max_vram_mb:
+          parsedMaxVram !== null && Number.isFinite(parsedMaxVram) && parsedMaxVram > 0
+            ? parsedMaxVram
+            : null,
+        target_primary_score:
+          parsedTarget !== null && Number.isFinite(parsedTarget) ? parsedTarget : null,
+        min_promotion_delta:
+          Number.isFinite(parsedMinDelta) && parsedMinDelta >= 0 ? parsedMinDelta : 0,
+        max_oom_retries:
+          Number.isInteger(parsedOomRetries) && parsedOomRetries >= 0 && parsedOomRetries <= 5
+            ? parsedOomRetries
+            : 2,
+        confirm_seeds: parsedSeeds,
+      },
       metrics_output_path: extMetricsPath.trim() || "metrics.json",
       metrics_mapping: {
         primary_score_key: extPrimaryKey.trim() || "primary_score",
@@ -433,6 +569,7 @@ export function TracksStudioPage({
         mock: true,
         confirm_live: false,
         run_budget_usd: 0,
+        user_prompt: userPrompt.trim(),
       }),
     onSuccess: (res) => {
       const s = res.plan.suggested_spec;
@@ -441,6 +578,7 @@ export function TracksStudioPage({
       setExtModelFamily(s.model_family);
       setExtLicense(s.license_spdx);
       setExtEntrypoint(s.train_entrypoint.join(" "));
+      setExtSmokeEntrypoint(s.smoke_entrypoint ? s.smoke_entrypoint.join(" ") : "");
       setExtMetricsPath(s.metrics_output_path);
       setExtPrimaryKey(s.metrics_mapping?.primary_score_key ?? "primary_score");
       setExtHigherBetter(s.metrics_mapping?.higher_is_better ?? true);
@@ -546,8 +684,8 @@ export function TracksStudioPage({
               )}
             >
               {tid === "track_a"
-                ? "Track A · LLM (Qwen · 3 Layers)"
-                : "Track B · Vision (DETR/SAM · 2 Layers · No Prompt)"}
+                ? "Track A · LLM / VLM (Text & Multimodal · 3 Layers)"
+                : "Track B · Vision (DETR / SAM 3 / SigLIP / ViT / YOLOX · 2 Layers · No Prompt)"}
             </button>
           ))}
         </div>
@@ -829,30 +967,79 @@ export function TracksStudioPage({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2.5 pt-1">
-            <button
-              type="button"
-              data-testid="btn-run-baseline"
-              aria-label="Run Frozen Baseline"
-              disabled={!selectedBenchmark || baselineMutation.isPending}
-              onClick={() => baselineMutation.mutate()}
-              className="btn-secondary-soft inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold"
-            >
-              <Play className="h-3.5 w-3.5 text-[var(--accent-valid)]" aria-hidden="true" />
-              <span>{baselineMutation.isPending ? "Enqueuing..." : "Baseline"}</span>
-            </button>
+          <div className="space-y-2.5 pt-1">
+            <div>
+              <label
+                htmlFor="track-user-prompt-input"
+                className="mb-1 block font-medium text-[var(--text-secondary)]"
+              >
+                {t(
+                  "User Optimization Prompt (optional, passed to fixed outer brain)",
+                  "用户输入优化提示（可选，安全透传给固定外循环控制大脑）"
+                )}
+              </label>
+              <textarea
+                id="track-user-prompt-input"
+                data-testid="track-user-prompt-input"
+                aria-label="User Optimization Prompt"
+                rows={2}
+                maxLength={2000}
+                value={userPrompt}
+                onChange={(e) => setUserPrompt(e.target.value)}
+                placeholder={t(
+                  "e.g. Prioritize reducing hallucination and keep VRAM under 12 GB",
+                  "例如：优先降低幻觉率与显存占用，保持通用能力不退化"
+                )}
+                className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+              />
+            </div>
 
-            <button
-              type="button"
-              data-testid="btn-run-evolution"
-              aria-label="Run Evolution Cycle"
-              disabled={!selectedBenchmark || !isIslandIdValid || runMutation.isPending}
-              onClick={() => runMutation.mutate()}
-              className="btn-primary-soft inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold"
-            >
-              <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{runMutation.isPending ? "Enqueuing..." : "Run Evolution"}</span>
-            </button>
+            {exportResultMsg ? (
+              <div
+                data-testid="export-result-banner"
+                className="surface-inset border border-[var(--accent-valid)]/40 px-2.5 py-1.5 font-mono-tech text-[11px] text-[var(--accent-valid)]"
+              >
+                {exportResultMsg}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                data-testid="btn-run-baseline"
+                aria-label="Run Frozen Baseline"
+                disabled={!selectedBenchmark || baselineMutation.isPending}
+                onClick={() => baselineMutation.mutate()}
+                className="btn-secondary-soft inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold"
+              >
+                <Play className="h-3.5 w-3.5 text-[var(--accent-valid)]" aria-hidden="true" />
+                <span>{baselineMutation.isPending ? "Enqueuing..." : "Baseline"}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="btn-run-evolution"
+                aria-label="Run Evolution Cycle"
+                disabled={!selectedBenchmark || !isIslandIdValid || runMutation.isPending}
+                onClick={() => runMutation.mutate()}
+                className="btn-primary-soft inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold"
+              >
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{runMutation.isPending ? "Enqueuing..." : "Run Evolution"}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="btn-export-track-model"
+                aria-label="Export Converged Model"
+                disabled={!selectedBenchmark || exportTrackMutation.isPending}
+                onClick={() => exportTrackMutation.mutate()}
+                className="btn-secondary-soft inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold"
+              >
+                <Download className="h-3.5 w-3.5 text-[var(--accent-track-a)]" aria-hidden="true" />
+                <span>{exportTrackMutation.isPending ? "Exporting..." : t("Export", "直接导出")}</span>
+              </button>
+            </div>
           </div>
 
           {/* Collapsible Diagnostics & Reconciliation Info */}
@@ -1044,6 +1231,9 @@ export function TracksStudioPage({
                             value={(item.spec.output_parser?.format ?? "json").toUpperCase()}
                             variant="neutral"
                           />
+                          {item.spec.smoke_entrypoint && item.spec.smoke_entrypoint.length > 0 ? (
+                            <StatusBadge value="SMOKE" variant="track_a" />
+                          ) : null}
                           <StatusBadge
                             value={item.spec.license_spdx}
                             variant={
@@ -1136,6 +1326,16 @@ export function TracksStudioPage({
                         ) : null}
                         <button
                           type="button"
+                          data-testid={`btn-export-ext-${item.spec.repo_id}`}
+                          disabled={exportExternalMutation.isPending}
+                          onClick={() => exportExternalMutation.mutate(item.spec.repo_id)}
+                          className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)] disabled:opacity-40"
+                        >
+                          <Download className="h-3 w-3" aria-hidden="true" />
+                          <span>{t("Export", "导出")}</span>
+                        </button>
+                        <button
+                          type="button"
                           data-testid={`btn-run-ext-${item.spec.repo_id}`}
                           disabled={runExternalMutation.isPending}
                           onClick={() => runExternalMutation.mutate(item.spec.repo_id)}
@@ -1161,6 +1361,12 @@ export function TracksStudioPage({
           )}
           subtitle={`${latestComparison.job.kind} · job ${latestComparison.job.job_id.slice(0, 12)}`}
           rows={latestComparison.rows}
+          hardCaseFeedback={
+            (latestComparison.job.result_payload?.hard_case_feedback as
+              | HardCaseFeedbackSummary
+              | null
+              | undefined) ?? null
+          }
         />
       ) : null}
 
@@ -1395,6 +1601,109 @@ export function TracksStudioPage({
                   onChange={(e) => setExtEntrypoint(e.target.value)}
                   className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
                 />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[var(--text-secondary)]">
+                  Smoke Dry-Run Entrypoint (optional pre-flight)
+                </label>
+                <input
+                  type="text"
+                  data-testid="ext-smoke-entrypoint-input"
+                  value={extSmokeEntrypoint}
+                  onChange={(e) => setExtSmokeEntrypoint(e.target.value)}
+                  placeholder="python train.py --max-steps 2"
+                  className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Min Promotion Delta
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.001"
+                    data-testid="ext-min-delta-input"
+                    value={extMinPromotionDelta}
+                    onChange={(e) => setExtMinPromotionDelta(e.target.value)}
+                    placeholder="0.002"
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Max Local OOM Retries (0–5)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    data-testid="ext-max-oom-retries-input"
+                    value={extMaxOomRetries}
+                    onChange={(e) => setExtMaxOomRetries(e.target.value)}
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Confirm Seeds (comma-separated)
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="ext-confirm-seeds-input"
+                    value={extConfirmSeeds}
+                    onChange={(e) => setExtConfirmSeeds(e.target.value)}
+                    placeholder="42, 1337"
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Max VRAM (MB, optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    data-testid="ext-max-vram-input"
+                    value={extMaxVramMb}
+                    onChange={(e) => setExtMaxVramMb(e.target.value)}
+                    placeholder="16000"
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Target Score (optional)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    data-testid="ext-target-score-input"
+                    value={extTargetScore}
+                    onChange={(e) => setExtTargetScore(e.target.value)}
+                    placeholder="0.90"
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Export Entrypoint (optional)
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="ext-export-entrypoint-input"
+                    value={extExportEntrypoint}
+                    onChange={(e) => setExtExportEntrypoint(e.target.value)}
+                    placeholder="python export.py --out {export_dir}"
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">

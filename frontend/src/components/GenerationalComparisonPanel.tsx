@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import type { EChartsCoreOption } from "echarts";
 import { ArrowDownRight, ArrowUpRight, CheckCircle2, RotateCcw } from "lucide-react";
+import type { HardCaseFeedbackSummary } from "../api/types";
 import { useLocale } from "../state/i18n";
 import { StatusBadge, SvgEChart } from "./UiPrimitives";
 
@@ -78,13 +79,29 @@ export function extractGenerationalRows(
     for (const raw of resultPayload.generations) {
       const rec = asRecord(raw);
       if (!rec) continue;
-      const candMetrics = asRecord(rec.candidate_metrics);
+      const candMetrics = asRecord(rec.metrics) ?? asRecord(rec.candidate_metrics);
       const gen = asNumber(rec.generation) ?? rows.length + 1;
       const cand = asNumber(rec.candidate_score) ?? 0;
       const base = asNumber(rec.baseline_score) ?? cand;
       const delta = asNumber(rec.score_delta) ?? cand - base;
       const promoted = Boolean(rec.promoted);
       const rolledBack = Boolean(rec.rolled_back);
+      const tags: string[] = [];
+      if (rec.smoke_passed === true) tags.push("SMOKE_OK");
+      if (rec.smoke_passed === false) tags.push("SMOKE_FAIL");
+      if (typeof rec.oom_backoff_attempts === "number" && rec.oom_backoff_attempts > 0) {
+        tags.push(`OOM_BACKOFF(${rec.oom_backoff_attempts})`);
+      }
+      if (Array.isArray(rec.seed_scores) && rec.seed_scores.length > 1) {
+        tags.push(`SEEDS(${rec.seed_scores.length})`);
+      }
+      if (rec.recovered_from_error) tags.push("RECOVERED");
+      if (rec.target_reached) tags.push("TARGET_MET");
+      if (Array.isArray(rec.veto_reasons) && rec.veto_reasons.length > 0) {
+        tags.push(`VETO:${rec.veto_reasons.map(String).join(",")}`);
+      }
+      const baseNote = asString(rec.reason, "");
+      const combinedNotes = tags.length > 0 ? `[${tags.join(" · ")}] ${baseNote}`.trim() : baseNote;
       rows.push({
         gen,
         axisId: asString(rec.axis_id, "—"),
@@ -97,8 +114,8 @@ export function extractGenerationalRows(
         peakVramMb: candMetrics ? asNumber(candMetrics.peak_vram_mb) : null,
         trainLoss: candMetrics ? asNumber(candMetrics.train_loss) : null,
         valLoss: candMetrics ? asNumber(candMetrics.val_loss) : null,
-        commitHash: asString(rec.candidate_commit, ""),
-        notes: asString(rec.reason, ""),
+        commitHash: asString(rec.commit_hash, asString(rec.candidate_commit, "")),
+        notes: combinedNotes,
       });
     }
     return rows;
@@ -111,12 +128,14 @@ export function GenerationalComparisonPanel({
   title,
   subtitle,
   rows,
+  hardCaseFeedback,
   testId = "generational-comparison-panel",
   chartHeight = 200,
 }: {
   title: string;
   subtitle?: string;
   rows: UnifiedGenerationRow[];
+  hardCaseFeedback?: HardCaseFeedbackSummary | null;
   testId?: string;
   chartHeight?: number;
 }): React.JSX.Element | null {
@@ -372,6 +391,46 @@ export function GenerationalComparisonPanel({
           </tbody>
         </table>
       </div>
+
+      {hardCaseFeedback && hardCaseFeedback.top_buckets.length > 0 ? (
+        <div
+          data-testid={`${testId}-hard-case-feedback`}
+          className="surface-inset space-y-2 p-3 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[var(--text-primary)]">
+              {t(
+                "Active-Learning Hard-Case Feedback",
+                "主动学习难例反馈（人工补采指引）"
+              )}
+            </span>
+            <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">
+              total_errors={hardCaseFeedback.total_errors}
+              {hardCaseFeedback.export_path ? ` · ${hardCaseFeedback.export_path}` : ""}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {hardCaseFeedback.top_buckets.map((item) => (
+              <div
+                key={item.bucket}
+                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5"
+              >
+                <div className="flex items-center justify-between font-mono-tech text-[11px]">
+                  <span className="font-semibold text-[var(--accent-track-b)]">
+                    {item.bucket}
+                  </span>
+                  <span className="text-[var(--text-muted)]">
+                    {item.count} ({(item.share * 100).toFixed(1)}%)
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                  {item.recommendation}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

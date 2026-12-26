@@ -273,6 +273,9 @@ function buildRedteamApiClient(overrides: Partial<RsiApiClient> = {}): RsiApiCli
     registerExternalRepo: vi.fn(),
     deleteExternalRepo: vi.fn(),
     runExternalRepo: vi.fn(),
+    exportTrackModel: vi.fn(),
+    exportExternalRepo: vi.fn(),
+    runExternalRepoHoldout: vi.fn(),
     ...overrides,
   };
 }

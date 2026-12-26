@@ -339,6 +339,98 @@
         "title": "ApiResponse[ExternalRepoDeleteResponse]",
         "type": "object"
       },
+      "ApiResponse_ExternalRepoExportResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalRepoExportResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ExternalRepoExportResponse]",
+        "type": "object"
+      },
+      "ApiResponse_ExternalRepoHoldoutResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalRepoHoldoutResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ExternalRepoHoldoutResponse]",
+        "type": "object"
+      },
       "ApiResponse_ExternalRepoListResponse_": {
         "additionalProperties": false,
         "properties": {
@@ -1351,6 +1443,52 @@
         "title": "ApiResponse[TrackDetailResponse]",
         "type": "object"
       },
+      "ApiResponse_TrackExportResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackExportResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[TrackExportResponse]",
+        "type": "object"
+      },
       "ApiResponse_TrackListResponse_": {
         "additionalProperties": false,
         "properties": {
@@ -1612,15 +1750,54 @@
             "title": "Inputs Path",
             "type": "string"
           },
+          "max_hallucination_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Hallucination Rate"
+          },
           "max_vram_mb": {
             "exclusiveMinimum": 0.0,
             "title": "Max Vram Mb",
             "type": "number"
           },
+          "min_format_compliance_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Format Compliance Rate"
+          },
           "min_fps": {
             "exclusiveMinimum": 0.0,
             "title": "Min Fps",
             "type": "number"
+          },
+          "min_general_retention_score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min General Retention Score"
           },
           "tier": {
             "enum": [
@@ -2112,6 +2289,28 @@
             "title": "Aux Metric Keys",
             "type": "array"
           },
+          "concept_presence_acc_metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Presence Acc Metric"
+          },
+          "dice_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dice Key"
+          },
           "effective_fps_key": {
             "anyOf": [
               {
@@ -2130,10 +2329,87 @@
             "title": "Error Buckets Key",
             "type": "string"
           },
+          "format_compliance_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format Compliance Key"
+          },
+          "general_retention_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "General Retention Key"
+          },
+          "grounding_acc_metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grounding Acc Metric"
+          },
+          "hallucination_rate_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hallucination Rate Key"
+          },
           "higher_is_better": {
             "default": true,
             "title": "Higher Is Better",
             "type": "boolean"
+          },
+          "map50_95_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map50 95 Key"
+          },
+          "map50_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map50 Key"
+          },
+          "miou_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Miou Key"
           },
           "peak_vram_mb_key": {
             "anyOf": [
@@ -2152,6 +2428,39 @@
             "minLength": 1,
             "title": "Primary Score Key",
             "type": "string"
+          },
+          "retrieval_recall_at_k_metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval Recall At K Metric"
+          },
+          "top1_acc_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top1 Acc Key"
+          },
+          "top5_acc_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top5 Acc Key"
           },
           "train_loss_key": {
             "default": "train_loss",
@@ -2310,6 +2619,12 @@
             "minimum": 0.0,
             "title": "Run Budget Usd",
             "type": "number"
+          },
+          "user_prompt": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "User Prompt",
+            "type": "string"
           }
         },
         "required": [
@@ -2438,6 +2753,190 @@
           "deleted"
         ],
         "title": "ExternalRepoDeleteResponse",
+        "type": "object"
+      },
+      "ExternalRepoExportRequest": {
+        "additionalProperties": false,
+        "description": "Request to directly export the converged external repository baseline model.",
+        "properties": {
+          "confirm_live": {
+            "default": false,
+            "title": "Confirm Live",
+            "type": "boolean"
+          },
+          "export_format": {
+            "default": "native",
+            "enum": [
+              "native",
+              "onnx",
+              "safetensors",
+              "gguf"
+            ],
+            "title": "Export Format",
+            "type": "string"
+          },
+          "mock": {
+            "default": true,
+            "title": "Mock",
+            "type": "boolean"
+          },
+          "output_subdir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Subdir"
+          }
+        },
+        "title": "ExternalRepoExportRequest",
+        "type": "object"
+      },
+      "ExternalRepoExportResponse": {
+        "additionalProperties": false,
+        "description": "Outcome of directly exporting converged external repository model artifacts.",
+        "properties": {
+          "commit_hash": {
+            "minLength": 1,
+            "title": "Commit Hash",
+            "type": "string"
+          },
+          "export_dir": {
+            "minLength": 1,
+            "title": "Export Dir",
+            "type": "string"
+          },
+          "export_format": {
+            "enum": [
+              "native",
+              "onnx",
+              "safetensors",
+              "gguf"
+            ],
+            "title": "Export Format",
+            "type": "string"
+          },
+          "exported_files": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Exported Files",
+            "type": "array"
+          },
+          "manifest_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Manifest Sha256",
+            "type": "string"
+          },
+          "mock": {
+            "title": "Mock",
+            "type": "boolean"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "repo_id": {
+            "minLength": 1,
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "repo_id",
+          "track_id",
+          "commit_hash",
+          "export_format",
+          "export_dir",
+          "manifest_sha256",
+          "mock"
+        ],
+        "title": "ExternalRepoExportResponse",
+        "type": "object"
+      },
+      "ExternalRepoHoldoutRequest": {
+        "additionalProperties": false,
+        "description": "Request to run isolated sealed holdout evaluation outside the optimization loop.",
+        "properties": {
+          "confirm_live": {
+            "default": false,
+            "title": "Confirm Live",
+            "type": "boolean"
+          },
+          "mock": {
+            "default": true,
+            "title": "Mock",
+            "type": "boolean"
+          }
+        },
+        "title": "ExternalRepoHoldoutRequest",
+        "type": "object"
+      },
+      "ExternalRepoHoldoutResponse": {
+        "additionalProperties": false,
+        "description": "Outcome of isolated sealed holdout verification on the converged baseline model.",
+        "properties": {
+          "commit_hash": {
+            "minLength": 1,
+            "title": "Commit Hash",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/ExternalTrainingMetrics"
+          },
+          "mock": {
+            "title": "Mock",
+            "type": "boolean"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "repo_id": {
+            "minLength": 1,
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "report_path": {
+            "minLength": 1,
+            "title": "Report Path",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          },
+          "veto_reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Veto Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "repo_id",
+          "track_id",
+          "commit_hash",
+          "metrics",
+          "passed",
+          "report_path",
+          "mock"
+        ],
+        "title": "ExternalRepoHoldoutResponse",
         "type": "object"
       },
       "ExternalRepoInspectionSummary": {
@@ -2607,6 +3106,38 @@
             ],
             "title": "Eval Entrypoint"
           },
+          "eval_script_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eval Script Sha256"
+          },
+          "export_entrypoint": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Export Entrypoint"
+          },
+          "export_output_subdir": {
+            "default": "exported_model",
+            "minLength": 1,
+            "title": "Export Output Subdir",
+            "type": "string"
+          },
           "git_ref": {
             "default": "main",
             "minLength": 1,
@@ -2690,12 +3221,56 @@
             "title": "Repo Id",
             "type": "string"
           },
+          "resource_constraints": {
+            "$ref": "#/components/schemas/ExternalResourceConstraints"
+          },
+          "sealed_holdout_entrypoint": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sealed Holdout Entrypoint"
+          },
           "shared_cache_subdirs": {
             "additionalProperties": {
               "type": "string"
             },
             "title": "Shared Cache Subdirs",
             "type": "object"
+          },
+          "smoke_entrypoint": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smoke Entrypoint"
+          },
+          "smoke_timeout_sec": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 600.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smoke Timeout Sec"
           },
           "track_id": {
             "$ref": "#/components/schemas/TrackId"
@@ -2712,7 +3287,7 @@
             "anyOf": [
               {
                 "exclusiveMinimum": 0.0,
-                "maximum": 3600.0,
+                "maximum": 86400.0,
                 "type": "number"
               },
               {
@@ -2866,6 +3441,17 @@
             "minimum": 0.0,
             "title": "Run Budget Usd",
             "type": "number"
+          },
+          "stop_on_target": {
+            "default": true,
+            "title": "Stop On Target",
+            "type": "boolean"
+          },
+          "user_prompt": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "User Prompt",
+            "type": "string"
           }
         },
         "title": "ExternalRepoRunRequest",
@@ -2959,6 +3545,346 @@
           "valid"
         ],
         "title": "ExternalRepoValidateResponse",
+        "type": "object"
+      },
+      "ExternalResourceConstraints": {
+        "additionalProperties": false,
+        "description": "Hard local compute/memory/quality constraints participating in promotion gates.",
+        "properties": {
+          "confirm_seeds": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Confirm Seeds",
+            "type": "array"
+          },
+          "max_hallucination_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Hallucination Rate"
+          },
+          "max_oom_retries": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Max Oom Retries",
+            "type": "integer"
+          },
+          "max_train_time_sec": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Train Time Sec"
+          },
+          "max_vram_mb": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Vram Mb"
+          },
+          "min_effective_fps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Effective Fps"
+          },
+          "min_format_compliance_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Format Compliance Rate"
+          },
+          "min_general_retention_score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min General Retention Score"
+          },
+          "min_promotion_delta": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Min Promotion Delta",
+            "type": "number"
+          },
+          "target_primary_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Primary Score"
+          }
+        },
+        "title": "ExternalResourceConstraints",
+        "type": "object"
+      },
+      "ExternalTrainingMetrics": {
+        "additionalProperties": false,
+        "description": "Standardized objective training/evaluation metrics from an external repo.",
+        "properties": {
+          "aux_metrics": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Aux Metrics",
+            "type": "object"
+          },
+          "concept_presence_acc": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Presence Acc"
+          },
+          "dice": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dice"
+          },
+          "effective_fps": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Effective Fps",
+            "type": "number"
+          },
+          "elapsed_sec": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Elapsed Sec",
+            "type": "number"
+          },
+          "error_buckets": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Error Buckets",
+            "type": "object"
+          },
+          "format_compliance_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format Compliance Rate"
+          },
+          "general_retention_score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "General Retention Score"
+          },
+          "hallucination_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hallucination Rate"
+          },
+          "map_50": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map 50"
+          },
+          "map_50_95": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map 50 95"
+          },
+          "miou": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Miou"
+          },
+          "peak_vram_mb": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Peak Vram Mb",
+            "type": "number"
+          },
+          "primary_score": {
+            "title": "Primary Score",
+            "type": "number"
+          },
+          "retrieval_recall_at_k": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval Recall At K"
+          },
+          "top1_accuracy": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top1 Accuracy"
+          },
+          "top5_accuracy": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top5 Accuracy"
+          },
+          "train_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Train Loss"
+          },
+          "val_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Val Loss"
+          },
+          "visual_grounding_acc": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visual Grounding Acc"
+          }
+        },
+        "required": [
+          "primary_score"
+        ],
+        "title": "ExternalTrainingMetrics",
         "type": "object"
       },
       "FsmStateRecord": {
@@ -4572,6 +5498,119 @@
         "title": "TrackDetailResponse",
         "type": "object"
       },
+      "TrackExportRequest": {
+        "additionalProperties": false,
+        "description": "Request to directly export the converged frontier model artifacts (no optimization).",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "export_format": {
+            "default": "native",
+            "enum": [
+              "native",
+              "onnx",
+              "safetensors",
+              "gguf"
+            ],
+            "title": "Export Format",
+            "type": "string"
+          },
+          "output_subdir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Subdir"
+          }
+        },
+        "required": [
+          "benchmark_id"
+        ],
+        "title": "TrackExportRequest",
+        "type": "object"
+      },
+      "TrackExportResponse": {
+        "additionalProperties": false,
+        "description": "Outcome of directly exporting converged built-in track artifacts.",
+        "properties": {
+          "benchmark_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "commit_hash": {
+            "minLength": 1,
+            "title": "Commit Hash",
+            "type": "string"
+          },
+          "export_dir": {
+            "minLength": 1,
+            "title": "Export Dir",
+            "type": "string"
+          },
+          "export_format": {
+            "enum": [
+              "native",
+              "onnx",
+              "safetensors",
+              "gguf"
+            ],
+            "title": "Export Format",
+            "type": "string"
+          },
+          "exported_files": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Exported Files",
+            "type": "array"
+          },
+          "manifest_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Manifest Sha256",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "primary_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Score"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "track_id",
+          "benchmark_id",
+          "commit_hash",
+          "export_format",
+          "export_dir",
+          "manifest_sha256"
+        ],
+        "title": "TrackExportResponse",
+        "type": "object"
+      },
       "TrackId": {
         "description": "Canonical track identifiers for the dual-track architecture.",
         "enum": [
@@ -4682,6 +5721,12 @@
             "minimum": 0.0,
             "title": "Run Budget Usd",
             "type": "number"
+          },
+          "user_prompt": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "User Prompt",
+            "type": "string"
           }
         },
         "required": [
@@ -5101,6 +6146,112 @@
           }
         },
         "summary": "Delete External Repo",
+        "tags": [
+          "external-repos"
+        ]
+      }
+    },
+    "/api/v1/external-repos/{repo_id}/export": {
+      "post": {
+        "description": "Directly export the converged external repository baseline model (no optimization).",
+        "operationId": "export_external_repo_api_v1_external_repos__repo_id__export_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repo_id",
+            "required": true,
+            "schema": {
+              "title": "Repo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalRepoExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExternalRepoExportResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export External Repo",
+        "tags": [
+          "external-repos"
+        ]
+      }
+    },
+    "/api/v1/external-repos/{repo_id}/holdout": {
+      "post": {
+        "description": "Run isolated sealed holdout evaluation strictly outside the optimization loop.",
+        "operationId": "run_external_repo_holdout_api_v1_external_repos__repo_id__holdout_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repo_id",
+            "required": true,
+            "schema": {
+              "title": "Repo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalRepoHoldoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExternalRepoHoldoutResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run External Repo Holdout",
         "tags": [
           "external-repos"
         ]
@@ -6533,6 +7684,59 @@
           }
         },
         "summary": "Run Track Baseline",
+        "tags": [
+          "tracks"
+        ]
+      }
+    },
+    "/api/v1/tracks/{track_id}/export": {
+      "post": {
+        "description": "Directly export converged frontier artifacts for a track/benchmark (no optimization).",
+        "operationId": "export_track_model_api_v1_tracks__track_id__export_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TrackExportResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Track Model",
         "tags": [
           "tracks"
         ]

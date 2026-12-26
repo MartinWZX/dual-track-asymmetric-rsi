@@ -8,22 +8,22 @@
 
 ## 1. 需求说明与核心设计原则
 
-- **第一部分（稳定的外层高智商协调者，保持完全不变）**：直接以命令行（CLI）调用 **Claude Code**、**Antigravity (`agy`)**、**Codex** 等大厂智能体（同时兼容 Web API），搭配面向 Track A 与 Track B 各自固化的系统性提示词工程，默认由 `outer_coordinator_frozen: true` 锁死，避免外层与内层双变量耦合干扰优化效果。
-- **第二部分（内层双轨非对称训练优化框架，纯聚焦训练指标）**：仅围绕模型训练与客观训练/评测指标闭环迭代，不耦合下游导出与部署环节；支持**全量训练（Full FT）**、**参数高效微调（PEFT：LoRA / QLoRA / Adapter）**以及**监督学习 / 强化学习 / 无监督·自监督学习**。
-- **外部自有 GitHub 训练仓库统一接入接口**：通过标准化适配器直接挂载企业或官方 GitHub 训练仓库（如 Qwen 微调/RL 仓库、DETR / SAM 官方仓库），无需重写训练代码即可纳入代际对比与晋升/回退循环。
-- **客观代际对比与许可合规**：每代训练指标与上一代基线客观对比——更优则晋升为新一代基线，否则回退并将完整指标回传给第一部分；视觉轨道默认仅面向 DETR、SAM 等宽松开源协议模型（严格禁用内置 AGPL `ultralytics` YOLO）。
+- **第一部分（稳定的外层高智商协调者，保持完全不变）**：直接以命令行（CLI）调用 **Claude Code**、**Antigravity (`agy`)**、**Codex**、**Pi** 等大厂智能体（同时兼容 Web API，并对固定系统提示词启用 Anthropic Prompt Caching），搭配面向 Track A 与 Track B 各自固化的系统性提示词工程，默认由 `outer_coordinator_frozen: true` 锁死，避免外层与内层双变量耦合干扰优化效果。
+- **第二部分（内层双轨非对称训练优化框架，纯聚焦训练、零知识蒸馏）**：仅围绕模型训练与客观训练/评测指标闭环迭代，不耦合下游导出与部署环节，且**两条轨道均不包含知识蒸馏**；支持**全量训练（Full FT，0.5B–3B 适配单卡 24–48GB；7B+ 约 88GB 显存需优先 PEFT）**、**参数高效微调（PEFT：LoRA / QLoRA / Adapter）**以及**监督学习 / 强化学习（RLHF / DPO / GRPO） / 无监督·自监督学习**。
+- **外部自有 GitHub 训练仓库统一接入接口**：通过标准化适配器直接挂载企业或官方 GitHub 训练仓库（内置 **LLaMA-Factory** 纯文本/多模态 VLM、**Axolotl/TRL**、**Unsloth/TRL** 固定封装模板、Qwen、DETR、**SAM 3**（`SAM-License`）、**SigLIP**、ViT、Apache-2.0 YOLOX 与 **MMDetection** 模板），并在挂载/注册/运行期拦截 copyleft 许可证与禁用依赖，无需重写训练代码即可纳入代际对比与晋升/回退循环。
+- **单卡独占互斥、冒烟 OOM 自动退避、封存终检与主动学习回流**：所有非 mock 实机运行（Track A / Track B / 外部仓库）共享全局 `gpu:exclusive` 互斥锁，确保单次仅激活一条轨道独占显卡；候选代际在冒烟预检（`smoke_entrypoint`）及训练阶段捕获 CUDA OOM 后均先在本地执行有界退避（批次减半、梯度累积翻倍、多模态/视觉像素收敛），不白烧外部 API；外部评估脚本支持 `eval_script_sha256` 只读哈希锁定与可写路径隔离；晋升须超过显著性噪声门槛（`min_promotion_delta`）、支持多种子复验（`confirm_seeds`）及本地显存/时间/幻觉率/防遗忘硬约束，封存留出测试集（`POST /api/v1/external-repos/{repo_id}/holdout`）严格隔离在闭环之外；结束后自动输出脱敏聚合的 `hard_case_feedback.json` 指导人工补采难例，达标后直接导出模型。视觉轨道默认严格禁用内置 AGPL `ultralytics` YOLO。
 
 ---
 
 ## 2. 系统两大部分与双轨非对称分层
 
-- **Track A：本地大语言模型轨道（如 Qwen）—— 3 层优化**：
-  - `local_prompt_harness`（`tracks/track_a_llm/local_prompt.md`、`tracks/track_a_llm/local_harness.py`）：本地系统提示词、任务模板与本地交互 Harness（上下文与视觉 Token 剪枝、工具调用容错与重试）。
-  - `data_and_training`（`tracks/track_a_llm/data_flywheel.py`、`tracks/track_a_llm/train_lora.py`）：数据清洗、困难样本挖掘与数据飞轮、样本配比与增强，结合全量/PEFT（LoRA/QLoRA/Adapter）与 SFT/RL（GRPO/PPO/DPO）/无监督范式。
-  - `model_arch_loss_optim`（`tracks/track_a_llm/proxy_arch.py`、`tracks/track_a_llm/loss_and_optim.py`）：模型微架构、多目标损失函数与权重配比、优化器选型、学习率调度与正则化。
-- **Track B：本地基础视觉模型轨道（如 DETR / SAM）—— 无提示词的 2 层优化**：
-  - `data_and_training`（`tracks/track_b_vision/data_augment.py`、`tracks/track_b_vision/train_vision.py`）：数据清洗去噪、困难样本挖掘与视觉增强（小目标裁剪拼接、低光照/雨雾增强），配合全量/PEFT 与监督/强化/无监督·自监督训练。
-  - `model_arch_loss_optim`（`tracks/track_b_vision/model_blocks.py`、`tracks/track_b_vision/loss_and_optim.py`）：Backbone / Neck / Head 微架构、分类/回归/分割多任务损失与权重配比、优化器与学习率调度。
+- **Track A：本地轻量级大模型与多模态 VLM 轨道（如 Qwen / Qwen-VL / InternVL / LLaVA）—— 3 层优化**：
+  - `local_prompt_harness`（`tracks/track_a_llm/local_prompt.md`、`tracks/track_a_llm/local_harness.py`）：本地系统提示词、任务模板（含图文防幻觉与拒答边界）与本地交互 Harness（上下文与视觉 Token 剪枝、工具调用容错与重试）。
+  - `data_and_training`（`tracks/track_a_llm/data_flywheel.py`、`tracks/track_a_llm/train_lora.py`）：人工采集语料与图文样本清洗、困难样本挖掘与数据飞轮、纯文本/多模态配比与图像分辨率/动态切图预算（`max_image_pixels`、`max_visual_tiles`），结合全量/PEFT（LoRA/QLoRA/Adapter）、视觉编码器冻结策略与 SFT/RL（GRPO/PPO/DPO/RLHF）/无监督范式。
+  - `model_arch_loss_optim`（`tracks/track_a_llm/proxy_arch.py`、`tracks/track_a_llm/loss_and_optim.py`）：模型微架构、视觉编码器/投影层选型、提示/视觉占位符 Token Loss 掩码、差异化学习率（`vision_encoder_lr_mult`）、优化器选型、学习率调度与正则化。
+- **Track B：本地基础视觉模型轨道（DETR / SAM 3 / SigLIP / ViT / Apache-2.0 YOLOX / MMDetection）—— 无提示词的 2 层优化**：
+  - `data_and_training`（`tracks/track_b_vision/data_augment.py`、`tracks/track_b_vision/train_vision.py`）：人工标注清洗去噪、困难样本挖掘与视觉增强（Mosaic/MixUp/CutMix、小目标裁剪拼接、低光照/雨雾增强），并对 **SAM 3 / SigLIP 少量原子名词短语标签**做数据层规范化与正负概念配对（不设对话式提示词或 Harness 层），配合全量/PEFT、主干/文本编码器分阶段冻结解冻与监督/强化/无监督·自监督训练。
+  - `model_arch_loss_optim`（`tracks/track_b_vision/model_blocks.py`、`tracks/track_b_vision/loss_and_optim.py`）：Backbone / Neck / Head 与轻量文本分支/Presence Head 微架构、CIoU/GIoU/Focal/Dice/Cross-Entropy、**SigLIP 成对 Sigmoid 对比损失**（小批次友好）与 SAM 3 存在性损失配比、优化器与学习率调度。
 - **外部 GitHub 训练仓库统一接口**：`configs/external_repos.yaml` + `src/contracts/schemas/external_repo.py` + `src/runtime/external_repo_adapter.py` + `src/api/routers/external_repos.py`，提供隔离镜像、挂载校验、训练入口调用、标准化指标映射与代际晋升/回退。
 - **FastAPI 控制面与 Web 控制台**：`src/api/` 暴露 System、Knowledge、Tracks、Ledger、Outer Coordinator（只读检视 + 冻结保护）、Jobs 与 External Repos 七大域；`frontend/` 提供暗/亮双主题 Precision Lab Observatory 控制台，实时展示固定外层状态、双轨非对称层级与外部仓库运行流。
 

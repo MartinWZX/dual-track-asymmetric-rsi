@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
-from pydantic import Field
+import re
 
+from pydantic import Field, field_validator
+
+from src.contracts.redactor import contains_sensitive_data
 from src.contracts.schemas.common import BenchmarkId, StrictContractModel, TrackId
+
+_USER_PROMPT_FORBIDDEN_RE = re.compile(
+    r"(?i)(?:\b(?:ground_truth|truth_path|expected_answer|raw_sample|sample_text|sample_id)\b"
+    r"|_truth\.jsonl|eval_readonly)"
+)
 
 
 class FailureSliceSummary(StrictContractModel):
@@ -16,6 +24,24 @@ class FailureSliceSummary(StrictContractModel):
     error_buckets: dict[str, int]
     avg_primary_score: float
     notes: str = ""
+    user_prompt: str = Field(default="", max_length=2000)
+
+    @field_validator("user_prompt")
+    @classmethod
+    def _validate_user_prompt(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("NUL byte is forbidden in user_prompt")
+        stripped = value.strip()
+        if not stripped:
+            return ""
+        hits = contains_sensitive_data(stripped)
+        if hits:
+            raise ValueError(f"user_prompt contains sensitive data categories: {hits}")
+        if _USER_PROMPT_FORBIDDEN_RE.search(stripped):
+            raise ValueError(
+                "user_prompt cannot reference raw sample/truth fields or eval_readonly"
+            )
+        return stripped
 
 
 class FileEditProposal(StrictContractModel):

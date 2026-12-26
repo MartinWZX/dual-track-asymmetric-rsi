@@ -26,6 +26,13 @@ class AugmentRecipe:
     horizontal_flip_prob: float = DEFAULT_HORIZONTAL_FLIP_PROB
     denoise_score_floor: float = DEFAULT_DENOISE_SCORE_FLOOR
     low_light_rain_fog_prob: float = DEFAULT_LOW_LIGHT_RAIN_FOG_PROB
+    mosaic_prob: float = 0.25
+    mixup_prob: float = 0.15
+    cutmix_prob: float = 0.15
+    multi_scale_min_ratio: float = 0.80
+    class_balance_power: float = 0.50
+    concept_phrase_max_words: int = 4
+    neg_concept_ratio: float = 0.30
 
 
 def build_augment_recipe(slice_weights: dict[str, float] | None = None) -> AugmentRecipe:

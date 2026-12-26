@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import time
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from typer.testing import CliRunner
@@ -55,13 +57,35 @@ _AUTH_TOKEN = "local-" + "unit-test-" + "tok"
 
 
 def _make_api_client(tmp_path: Path) -> TestClient:
+    iso_repo = tmp_path / "_iso_api_repo"
+    iso_ws = tmp_path / "_iso_api_ws"
+    iso_ws.mkdir(parents=True, exist_ok=True)
+    if not (iso_repo / "configs" / "system.yaml").is_file():
+        for subdir in ("configs", "harnesses"):
+            src_dir = _REPO_ROOT / subdir
+            dst_dir = iso_repo / subdir
+            for item in sorted(src_dir.rglob("*")):
+                if "__pycache__" in item.parts or item.suffix == ".pyc":
+                    continue
+                rel = item.relative_to(src_dir)
+                target = dst_dir / rel
+                if item.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(item.read_bytes())
+        sys_yaml = iso_repo / "configs" / "system.yaml"
+        data = yaml.safe_load(sys_yaml.read_text(encoding="utf-8"))
+        data["workspace_root"] = str(iso_ws)
+        data["ledger_db_path"] = str(iso_ws / "ledger.sqlite")
+        sys_yaml.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8", newline="\n")
     cfg = ApiConfig(
-        repo_root=_REPO_ROOT,
+        repo_root=iso_repo,
         host="127.0.0.1",
         port=8000,
         api_token=_AUTH_TOKEN,
         enable_docs=False,
-        jobs_db_path=tmp_path / "api_jobs.sqlite",
+        jobs_db_path=iso_ws / "_api_state" / "api_jobs.sqlite",
     )
     return TestClient(create_app(cfg))
 
@@ -1101,3 +1125,1130 @@ def test_universal_framework_schema_guards_and_onboarding(tmp_path: Path) -> Non
                 f"/api/v1/external-repos/{spec_dict['repo_id']}/delete",
                 headers=_auth_headers(),
             )
+
+
+def test_e2e_alignment_constraints_recovery_siglip_export_and_user_prompt(
+    tmp_path: Path,
+) -> None:
+    """Verify resource vetoes, anomaly recovery, SigLIP routing, user_prompt, and export."""
+    import json as _json
+
+    from src.contracts.schemas.api import ExternalRepoRunRequest
+    from src.contracts.schemas.common import TrackId
+    from src.contracts.schemas.config import AxisSpec
+    from src.contracts.schemas.external_repo import (
+        ExternalMetricsMapping,
+        ExternalRepoInspectionSummary,
+        ExternalRepoMountSpec,
+        ExternalResourceConstraints,
+        ExternalTrainingMetrics,
+        load_external_repos_config,
+    )
+    from src.contracts.schemas.hypothesis import FailureSliceSummary
+    from src.outer.planner import CloudPlanner, build_heuristic_onboarding_plan
+    from src.runtime.external_repo_adapter import (
+        ExternalRepoAdapter,
+        ExternalTrainingFailure,
+        _map_metrics_dict,
+    )
+
+    # 1. Built-in permissive Track B templates include SigLIP, ViT, YOLOX (2 layers, no prompt)
+    repos_cfg = load_external_repos_config(_REPO_ROOT / "configs" / "external_repos.yaml")
+    for tid in ("siglip_official_vision", "vit_timm_vision", "yolox_apache_vision"):
+        assert tid in repos_cfg.repos
+        tpl = repos_cfg.repos[tid]
+        assert tpl.track_id == TrackId.TRACK_B
+        assert len(tpl.mutable_axes) == 2
+        assert tpl.license_spdx == "Apache-2.0"
+
+    # 2. SigLIP repo routes to Track B even when transformers is a dependency
+    siglip_info = ExternalRepoInspectionSummary(
+        repo_id_hint="my_siglip_repo",
+        local_path="workspace/mounted_repos/my_siglip_repo",
+        github_url="https://github.com/google-research/big_vision",
+        top_level_entries=("train.py", "siglip_model.py"),
+        dependency_hints=("transformers", "torch"),
+        detected_license="Apache-2.0",
+    )
+    siglip_plan = build_heuristic_onboarding_plan(
+        siglip_info,
+        user_prompt="Keep VRAM under 12GB",
+    )
+    assert siglip_plan.recommended_track == TrackId.TRACK_B
+    assert siglip_plan.model_family == "siglip"
+    assert len(siglip_plan.suggested_spec.mutable_axes) == 2
+    assert "12GB" in siglip_plan.suggested_spec.constraints_hint
+
+    # 3. Specialized Track A & B metrics parsing
+    parsed_a = _map_metrics_dict(
+        {
+            "primary_score": 0.88,
+            "format_compliance": 0.96,
+            "hallucination_rate": 0.04,
+            "general_retention": 0.91,
+        },
+        ExternalMetricsMapping(
+            format_compliance_key="format_compliance",
+            hallucination_rate_key="hallucination_rate",
+            general_retention_key="general_retention",
+        ),
+    )
+    assert parsed_a.format_compliance_rate == pytest.approx(0.96)
+    assert parsed_a.hallucination_rate == pytest.approx(0.04)
+    assert parsed_a.general_retention_score == pytest.approx(0.91)
+
+    parsed_b = _map_metrics_dict(
+        {
+            "primary_score": 0.77,
+            "map_50": 0.81,
+            "map_50_95": 0.56,
+            "miou": 0.74,
+            "dice": 0.85,
+            "top1_accuracy": 0.89,
+            "top5_accuracy": 0.97,
+        },
+        ExternalMetricsMapping(
+            map50_key="map_50",
+            map50_95_key="map_50_95",
+            miou_key="miou",
+            dice_key="dice",
+            top1_acc_key="top1_accuracy",
+            top5_acc_key="top5_accuracy",
+        ),
+    )
+    assert parsed_b.map_50 == pytest.approx(0.81)
+    assert parsed_b.map_50_95 == pytest.approx(0.56)
+    assert parsed_b.miou == pytest.approx(0.74)
+    assert parsed_b.dice == pytest.approx(0.85)
+    assert parsed_b.top1_accuracy == pytest.approx(0.89)
+    assert parsed_b.top5_accuracy == pytest.approx(0.97)
+
+    # 4. user_prompt validation & CloudPlanner passthrough
+    with pytest.raises(ValueError, match="eval_readonly"):
+        ExternalRepoRunRequest(user_prompt="read eval_readonly/datasets/secret")
+    captured_prompts: list[str] = []
+
+    class _FakeRouter:
+        def complete_json(
+            self,
+            *,
+            model: str,
+            system_prompt: str,
+            user_prompt: str,
+            max_output_tokens: int | None = None,
+            call_kind: str = "planner",
+            json_schema: object = None,
+        ) -> dict[str, object]:
+            assert model and system_prompt and call_kind
+            captured_prompts.append(user_prompt)
+            return {
+                "hypothesis_id": "h-1",
+                "track_id": "track_a",
+                "benchmark_id": "ci_mock_a",
+                "axis_id": "data_and_training",
+                "parent_commit": "abc123",
+                "summary": "Reduce LR",
+                "expected_primary_delta": 0.01,
+                "edit": {
+                    "target_file": "recipes/train.py",
+                    "evolve_block_content": "LR = 0.0001\n",
+                    "rationale": "Stability",
+                },
+            }
+
+        def get_run_spent_usd(self) -> float:
+            return 0.0
+
+    planner = CloudPlanner(_FakeRouter(), model="mock-coding")
+    planner.propose_edit(
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        axis_id="data_and_training",
+        parent_commit="abc123",
+        allowed_files=("recipes/train.py",),
+        file_contents={
+            "recipes/train.py": "# EVOLVE-BLOCK-START\nLR = 0.001\n# EVOLVE-BLOCK-END\n"
+        },
+        slice_summary=FailureSliceSummary(
+            track_id=TrackId.TRACK_A,
+            benchmark_id="ci_mock_a",
+            total_samples=10,
+            error_buckets={"hallucination": 2},
+            avg_primary_score=0.70,
+            user_prompt="Minimize hallucination rate",
+        ),
+        retrieved_triplets=(),
+        harness_files={},
+    )
+    assert "Minimize hallucination rate" in captured_prompts[0]
+    assert _json.loads(captured_prompts[0])["user_guidance"] == "Minimize hallucination rate"
+
+    # 5. Hard local VRAM/hallucination/time constraint gate rolls back higher-score candidate
+    adapter = ExternalRepoAdapter()
+    ws = tmp_path / "ws"
+    repo_dir = tmp_path / "mounted_ext"
+    (repo_dir / "recipes").mkdir(parents=True)
+    (repo_dir / "recipes" / "train.py").write_text(
+        "# EVOLVE-BLOCK-START\nLR = 0.001\n# EVOLVE-BLOCK-END\n",
+        encoding="utf-8",
+    )
+    spec = ExternalRepoMountSpec(
+        repo_id="constrained_repo",
+        track_id=TrackId.TRACK_A,
+        display_name="Constrained Repo",
+        local_path=str(repo_dir),
+        train_entrypoint=("python", "train.py", "--metrics-out", "{metrics_path}"),
+        mutable_axes=(
+            AxisSpec(axis_id="data_and_training", mutable_files=("recipes/train.py",)),
+        ),
+        resource_constraints=ExternalResourceConstraints(
+            max_vram_mb=8000.0,
+            max_hallucination_rate=0.10,
+            target_primary_score=0.85,
+        ),
+    )
+    base_sha = adapter.init_or_mirror_repo(spec, ws, tmp_path)
+    base_m = ExternalTrainingMetrics(
+        primary_score=0.70, peak_vram_mb=6000.0, hallucination_rate=0.08
+    )
+    vetoed_m = ExternalTrainingMetrics(
+        primary_score=0.92, peak_vram_mb=12000.0, hallucination_rate=0.20
+    )
+    vetoed_cmp = adapter.compare_and_ratchet(
+        spec,
+        ws,
+        generation=1,
+        axis_id="data_and_training",
+        candidate_commit=base_sha,
+        candidate_metrics=vetoed_m,
+        baseline_metrics=base_m,
+        valid=True,
+    )
+    assert vetoed_cmp.promoted is False
+    assert vetoed_cmp.rolled_back is True
+    assert any("vram_exceeded" in r for r in vetoed_cmp.veto_reasons)
+    assert any("hallucination_exceeded" in r for r in vetoed_cmp.veto_reasons)
+    assert vetoed_cmp.target_reached is False
+
+    # Passing candidate meeting target promotes & marks target_reached=True + recovered_from_error
+    ok_m = ExternalTrainingMetrics(
+        primary_score=0.88, peak_vram_mb=7200.0, hallucination_rate=0.05
+    )
+    ok_cmp = adapter.compare_and_ratchet(
+        spec,
+        ws,
+        generation=2,
+        axis_id="data_and_training",
+        candidate_commit=base_sha,
+        candidate_metrics=ok_m,
+        baseline_metrics=base_m,
+        valid=True,
+        recovered_from_error=True,
+    )
+    assert ok_cmp.promoted is True
+    assert ok_cmp.target_reached is True
+    assert ok_cmp.recovered_from_error is True
+
+    # 6. Anomaly recovery via ExternalTrainingFailure inside run_training_entrypoint
+    (repo_dir / "train_oom.py").write_text(
+        "import sys\nsys.stderr.write('RuntimeError: CUDA out of memory\\n')\nsys.exit(1)\n",
+        encoding="utf-8",
+    )
+    oom_spec = spec.model_copy(
+        update={"repo_id": "oom_repo", "train_entrypoint": ("python", "train_oom.py")}
+    )
+    oom_sha = adapter.init_or_mirror_repo(oom_spec, ws, tmp_path)
+    oom_wt = adapter.prepare_generation_worktree(oom_spec, ws, 1, oom_sha)
+    with pytest.raises(ExternalTrainingFailure) as exc_info:
+        adapter.run_training_entrypoint(
+            oom_spec,
+            oom_wt,
+            ws / "external_repos" / "oom_repo" / "runs" / "gen-1",
+            mock=False,
+        )
+    assert exc_info.value.category == "oom"
+    assert "gradient_checkpointing" in exc_info.value.recovery_hint
+
+    # 7. Direct export (mock + live API endpoint)
+    export_res = adapter.export_baseline_model(spec, ws, tmp_path, mock=True)
+    assert export_res["export_dir"] == "exports/constrained_repo/exported_model"
+    assert len(str(export_res["manifest_sha256"])) == 64
+    exported_files = export_res["exported_files"]
+    assert isinstance(exported_files, tuple)
+    assert "recipes/recipes/train.py" in exported_files
+
+    with _make_api_client(tmp_path) as client:
+        reg = client.post(
+            "/api/v1/external-repos/register",
+            headers=_auth_headers(),
+            json={"spec": spec.model_dump(mode="json")},
+        )
+        assert reg.status_code == 200
+        exp = client.post(
+            "/api/v1/external-repos/constrained_repo/export",
+            headers=_auth_headers(),
+            json={"export_format": "native", "mock": True},
+        )
+        assert exp.status_code == 200
+        assert exp.json()["data"]["export_dir"] == "exports/constrained_repo/exported_model"
+
+
+def test_external_repo_job_oom_recovery_and_early_stop(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify live job loop recovers from gen-1 OOM, feeds logs to planner, and stops on target."""
+    import threading
+    import time
+
+    from src.api.job_manager import ApiJobManager
+    from src.api.job_store import ApiJobStore
+    from src.contracts.schemas.api import ExternalRepoRunRequest
+    from src.contracts.schemas.common import TrackId
+    from src.contracts.schemas.config import AxisSpec
+    from src.contracts.schemas.external_repo import (
+        ExternalRepoMountSpec,
+        ExternalResourceConstraints,
+    )
+    from src.contracts.schemas.hypothesis import EvolutionHypothesis, FileEditProposal
+
+    (tmp_path / "configs").mkdir(parents=True, exist_ok=True)
+    for cfg_name in ("system.yaml", "pricing.yaml"):
+        src_cfg = _REPO_ROOT / "configs" / cfg_name
+        (tmp_path / "configs" / cfg_name).write_bytes(src_cfg.read_bytes())
+    (tmp_path / "harnesses" / "shared").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harnesses" / "track_a_llm").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harnesses" / "track_b_vision").mkdir(parents=True, exist_ok=True)
+    for rel in (
+        "harnesses/shared/constitution.md",
+        "harnesses/shared/output_contract.md",
+        "harnesses/track_a_llm/system_prompt.md",
+        "harnesses/track_b_vision/system_prompt.md",
+    ):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("# harness\n", encoding="utf-8")
+
+    repo_dir = tmp_path / "recover_repo"
+    (repo_dir / "recipes").mkdir(parents=True)
+    (repo_dir / "recipes" / "cfg.py").write_text(
+        "# EVOLVE-BLOCK-START\nBATCH_SIZE = 16\n# EVOLVE-BLOCK-END\n",
+        encoding="utf-8",
+    )
+    (repo_dir / "train.py").write_text(
+        "import argparse, json, sys\n"
+        "from pathlib import Path\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('--metrics-out', required=True)\n"
+        "args = p.parse_args()\n"
+        "txt = Path('recipes/cfg.py').read_text(encoding='utf-8')\n"
+        "if 'BATCH_SIZE = 64' in txt:\n"
+        "    sys.stderr.write('RuntimeError: CUDA out of memory\\n')\n"
+        "    sys.exit(1)\n"
+        "score = 0.90 if 'BATCH_SIZE = 8' in txt else 0.70\n"
+        "Path(args.metrics_out).write_text(json.dumps({\n"
+        "    'primary_score': score, 'train_loss': 0.2, 'val_loss': 0.25,\n"
+        "    'effective_fps': 50.0, 'peak_vram_mb': 4000.0, 'error_buckets': {}\n"
+        "}), encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+
+    spec = ExternalRepoMountSpec(
+        repo_id="recover_repo",
+        track_id=TrackId.TRACK_A,
+        display_name="Recover Repo",
+        local_path=str(repo_dir),
+        train_entrypoint=(sys.executable, "train.py", "--metrics-out", "{metrics_path}"),
+        mutable_axes=(
+            AxisSpec(axis_id="data_and_training", mutable_files=("recipes/cfg.py",)),
+        ),
+        resource_constraints=ExternalResourceConstraints(
+            max_vram_mb=8000.0,
+            target_primary_score=0.85,
+        ),
+    )
+
+    seen_notes: list[str] = []
+    seen_prompts: list[str] = []
+    calls = 0
+
+    def _fake_propose_edit(
+        self: object,
+        *,
+        track_id: TrackId,
+        benchmark_id: str,
+        axis_id: str,
+        parent_commit: str,
+        allowed_files: tuple[str, ...],
+        file_contents: dict[str, str],
+        slice_summary: object,
+        retrieved_triplets: object,
+        harness_files: object,
+    ) -> EvolutionHypothesis:
+        nonlocal calls
+        assert self is not None and file_contents and retrieved_triplets is not None
+        assert harness_files is not None
+        calls += 1
+        seen_notes.append(str(getattr(slice_summary, "notes", "")))
+        seen_prompts.append(str(getattr(slice_summary, "user_prompt", "")))
+        batch_val = 64 if calls == 1 else 8
+        return EvolutionHypothesis(
+            hypothesis_id=f"h-{calls}",
+            track_id=track_id,
+            benchmark_id=benchmark_id,
+            axis_id=axis_id,
+            parent_commit=parent_commit,
+            summary=f"Try batch={batch_val}",
+            expected_primary_delta=0.05,
+            edit=FileEditProposal(
+                target_file=allowed_files[0],
+                evolve_block_content=f"BATCH_SIZE = {batch_val}\n",
+                rationale=f"Batch {batch_val}",
+            ),
+        )
+
+    monkeypatch.setattr("src.outer.planner.CloudPlanner.propose_edit", _fake_propose_edit)
+
+    store = ApiJobStore(tmp_path / "workspace" / "jobs.sqlite")
+    mgr = ApiJobManager(repo_root=tmp_path, job_store=store, max_workers=1)
+    try:
+        req = ExternalRepoRunRequest(
+            rounds=3,
+            mock=False,
+            provider="local_cli",
+            cli_agent="agy",
+            confirm_live=True,
+            run_budget_usd=1.0,
+            user_prompt="Keep memory safe and stop once target hit",
+            stop_on_target=True,
+        )
+        job = store.create_job(
+            kind="external_repo_run",
+            track_id=spec.track_id,
+            benchmark_id=spec.repo_id,
+            lock_key=f"ext:{spec.repo_id}",
+            request_payload=req.model_dump(mode="json"),
+        )
+        mgr._run_external_repo_evolution(job.job_id, spec, req, threading.Event())
+        deadline = time.monotonic() + 2.0
+        final = store.get_job(job.job_id)
+        while final is not None and final.status not in ("succeeded", "failed") and (
+            time.monotonic() < deadline
+        ):
+            time.sleep(0.05)
+            final = store.get_job(job.job_id)
+        assert final is not None
+        assert final.status == "succeeded", final.error
+        assert final.result_payload is not None
+        gens = final.result_payload["generations"]
+        assert isinstance(gens, list)
+        assert len(gens) == 2
+        assert final.result_payload["target_reached"] is True
+        assert gens[0]["promoted"] is False
+        assert gens[0]["rolled_back"] is True
+        assert "oom" in gens[0]["reason"].lower()
+        assert gens[1]["promoted"] is True
+        assert gens[1]["recovered_from_error"] is True
+        assert gens[1]["target_reached"] is True
+        assert seen_prompts == [
+            "Keep memory safe and stop once target hit",
+            "Keep memory safe and stop once target hit",
+        ]
+        assert "last_failure=" in seen_notes[1]
+        assert "oom" in seen_notes[1].lower()
+        assert "gradient_checkpointing" in seen_notes[1]
+    finally:
+        mgr.shutdown()
+
+
+def test_smoke_dry_run_oom_backoff_noise_guard_multiseed_and_hard_case_feedback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify smoke pre-flight, local OOM backoff, min_promotion_delta, multi-seed & feedback."""
+    import json
+    import sys
+    import threading
+    import time
+
+    from src.api.job_manager import ApiJobManager
+    from src.api.job_store import ApiJobStore
+    from src.contracts.schemas.api import ExternalRepoRunRequest
+    from src.contracts.schemas.config import AxisSpec
+    from src.contracts.schemas.external_repo import (
+        ExternalMetricsMapping,
+        ExternalRepoInspectionSummary,
+        ExternalRepoMountSpec,
+        ExternalResourceConstraints,
+        ExternalTrainingMetrics,
+        load_external_repos_config,
+    )
+    from src.contracts.schemas.hypothesis import EvolutionHypothesis, FileEditProposal
+    from src.outer.planner import build_heuristic_onboarding_plan
+    from src.runtime.external_repo_adapter import (
+        ExternalRepoAdapter,
+        ExternalTrainingFailure,
+        _map_metrics_dict,
+    )
+
+    # 1. New built-in permissive templates & Track A VLM vs Track B SAM3/MMDet routing
+    repos_cfg = load_external_repos_config(_REPO_ROOT / "configs" / "external_repos.yaml")
+    for tid in (
+        "llamafactory_llm_vlm",
+        "axolotl_trl_llm",
+        "sam3_concept_vision",
+        "mmdet_apache_vision",
+        "unsloth_trl_llm",
+    ):
+        assert tid in repos_cfg.repos
+        expected_lic = "SAM-License" if tid == "sam3_concept_vision" else "Apache-2.0"
+        assert repos_cfg.repos[tid].license_spdx == expected_lic
+    assert repos_cfg.repos["llamafactory_llm_vlm"].track_id == TrackId.TRACK_A
+    assert repos_cfg.repos["llamafactory_llm_vlm"].smoke_entrypoint is not None
+    assert repos_cfg.repos["axolotl_trl_llm"].train_timeout_sec == 43200.0
+    assert repos_cfg.repos["sam3_concept_vision"].track_id == TrackId.TRACK_B
+    assert len(repos_cfg.repos["sam3_concept_vision"].mutable_axes) == 2
+    assert repos_cfg.repos["mmdet_apache_vision"].track_id == TrackId.TRACK_B
+
+    vlm_plan = build_heuristic_onboarding_plan(
+        ExternalRepoInspectionSummary(
+            repo_id_hint="qwen2_5_vl_app",
+            local_path="workspace/mounted_repos/qwen2_5_vl_app",
+            github_url="https://github.com/QwenLM/Qwen2.5-VL",
+            top_level_entries=("train.py", "vision_encoder.py"),
+            dependency_hints=("torch", "torchvision", "opencv", "transformers"),
+            detected_license="Apache-2.0",
+        )
+    )
+    assert vlm_plan.recommended_track == TrackId.TRACK_A
+    assert vlm_plan.model_family == "qwen_vl"
+    assert len(vlm_plan.suggested_spec.mutable_axes) == 3
+    assert vlm_plan.suggested_spec.metrics_mapping.grounding_acc_metric == (
+        "visual_grounding_acc"
+    )
+
+    mmdet_plan = build_heuristic_onboarding_plan(
+        ExternalRepoInspectionSummary(
+            repo_id_hint="mmdet_custom",
+            local_path="workspace/mounted_repos/mmdet_custom",
+            github_url="https://github.com/open-mmlab/mmdetection",
+            top_level_entries=("tools", "configs"),
+            training_candidates=("tools/train.py",),
+            config_candidates=("configs/faster_rcnn.py",),
+            detected_license="Apache-2.0",
+        )
+    )
+    assert mmdet_plan.recommended_track == TrackId.TRACK_B
+    assert len(mmdet_plan.suggested_spec.mutable_axes) == 2
+
+    sam3_plan = build_heuristic_onboarding_plan(
+        ExternalRepoInspectionSummary(
+            repo_id_hint="sam3_seg",
+            local_path="workspace/mounted_repos/sam3_seg",
+            github_url="https://github.com/facebookresearch/sam3",
+            top_level_entries=("sam3", "train.py"),
+            dependency_hints=("torch", "transformers"),
+            detected_license="Apache-2.0",
+        )
+    )
+    assert sam3_plan.recommended_track == TrackId.TRACK_B
+    assert sam3_plan.suggested_spec.metrics_mapping.concept_presence_acc_metric == (
+        "concept_presence_acc"
+    )
+
+    # 2. New multimodal / SAM 3 / SigLIP metrics extracted cleanly
+    parsed_new = _map_metrics_dict(
+        {
+            "primary_score": 0.88,
+            "aux_metrics": {
+                "visual_grounding_acc": 0.81,
+                "concept_presence_acc": 0.92,
+                "retrieval_recall_at_k": 0.77,
+            },
+        },
+        ExternalMetricsMapping(
+            grounding_acc_metric="visual_grounding_acc",
+            concept_presence_acc_metric="concept_presence_acc",
+            retrieval_recall_at_k_metric="retrieval_recall_at_k",
+        ),
+    )
+    assert parsed_new.visual_grounding_acc == pytest.approx(0.81)
+    assert parsed_new.concept_presence_acc == pytest.approx(0.92)
+    assert parsed_new.retrieval_recall_at_k == pytest.approx(0.77)
+
+    # 3. Smoke failure blocks full training entrypoint
+    smoke_repo = tmp_path / "smoke_repo"
+    smoke_repo.mkdir(parents=True)
+    (smoke_repo / "cfg.py").write_text(
+        "# EVOLVE-BLOCK-START\nbatch_size = 8\n# EVOLVE-BLOCK-END\n",
+        encoding="utf-8",
+    )
+    train_marker = tmp_path / "train_was_called.txt"
+    (smoke_repo / "smoke.py").write_text(
+        "import sys; sys.stderr.write('smoke config error\\n'); sys.exit(2)\n",
+        encoding="utf-8",
+    )
+    (smoke_repo / "train.py").write_text(
+        f"from pathlib import Path; Path({str(train_marker)!r}).write_text('yes')\n",
+        encoding="utf-8",
+    )
+    smoke_spec = ExternalRepoMountSpec(
+        repo_id="smoke_fail_repo",
+        track_id=TrackId.TRACK_B,
+        display_name="Smoke Fail Repo",
+        local_path=str(smoke_repo),
+        smoke_entrypoint=(sys.executable, "smoke.py"),
+        train_entrypoint=(sys.executable, "train.py", "--metrics-out", "{metrics_path}"),
+        mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("cfg.py",)),),
+    )
+    adapter = ExternalRepoAdapter(train_timeout_sec=15.0)
+    ws = tmp_path / "ws"
+    base_sha = adapter.init_or_mirror_repo(smoke_spec, ws, tmp_path)
+    wt = adapter.prepare_generation_worktree(smoke_spec, ws, 1, base_sha)
+    with pytest.raises(ExternalTrainingFailure) as exc_info:
+        adapter.run_training_with_oom_backoff(
+            smoke_spec,
+            wt,
+            ws / "external_repos" / "smoke_fail_repo" / "runs" / "gen-1",
+            active_mutable_files=("cfg.py",),
+            mock=False,
+        )
+    assert exc_info.value.category == "smoke_failed"
+    assert not train_marker.exists()
+
+    # 4. Local automatic CUDA OOM backoff halves batch_size & doubles grad_accum_steps
+    oom_repo = tmp_path / "oom_backoff_repo"
+    oom_repo.mkdir(parents=True)
+    (oom_repo / "cfg.py").write_text(
+        "# EVOLVE-BLOCK-START\n"
+        "batch_size = 8\n"
+        "grad_accum_steps = 2\n"
+        "max_image_pixels = 589824\n"
+        "# EVOLVE-BLOCK-END\n",
+        encoding="utf-8",
+    )
+    (oom_repo / "smoke_ok.py").write_text("print('smoke ok')\n", encoding="utf-8")
+    (oom_repo / "train_oom.py").write_text(
+        "import argparse, json, sys\n"
+        "from pathlib import Path\n"
+        "import cfg\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('--metrics-out', required=True)\n"
+        "p.add_argument('--seed', type=int, default=42)\n"
+        "args = p.parse_args()\n"
+        "if cfg.batch_size >= 8:\n"
+        "    sys.stderr.write('RuntimeError: CUDA out of memory\\n')\n"
+        "    sys.exit(1)\n"
+        "bonus = 0.05 if args.seed == 42 else 0.07\n"
+        "Path(args.metrics_out).write_text(json.dumps({\n"
+        "    'primary_score': round(0.75 + bonus, 6),\n"
+        "    'error_buckets': {'small_object_mask': 3, 'occlusion_boundary': 1},\n"
+        "}))\n",
+        encoding="utf-8",
+    )
+    backoff_spec = ExternalRepoMountSpec(
+        repo_id="oom_backoff_repo",
+        track_id=TrackId.TRACK_B,
+        display_name="OOM Backoff Repo",
+        local_path=str(oom_repo),
+        smoke_entrypoint=(sys.executable, "smoke_ok.py"),
+        train_entrypoint=(
+            sys.executable,
+            "train_oom.py",
+            "--metrics-out",
+            "{metrics_path}",
+            "--seed",
+            "{seed}",
+        ),
+        resource_constraints=ExternalResourceConstraints(
+            min_promotion_delta=0.01,
+            max_oom_retries=2,
+            confirm_seeds=(42, 1337),
+        ),
+        mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("cfg.py",)),),
+    )
+
+    # 5. Noise floor guard rejects tiny positive delta <= min_promotion_delta
+    b_sha = adapter.init_or_mirror_repo(backoff_spec, ws, tmp_path)
+    noise_res = adapter.compare_and_ratchet(
+        backoff_spec,
+        ws,
+        generation=1,
+        axis_id="data_and_training",
+        candidate_commit=b_sha,
+        candidate_metrics=ExternalTrainingMetrics(primary_score=0.705),
+        baseline_metrics=ExternalTrainingMetrics(primary_score=0.700),
+        valid=True,
+    )
+    assert noise_res.promoted is False
+    assert noise_res.rolled_back is True
+    assert "min_promotion_delta" in noise_res.reason
+
+    # 6. Full job-manager run exercises smoke -> local OOM backoff -> multi-seed -> feedback
+    (tmp_path / "configs").mkdir(parents=True, exist_ok=True)
+    for fname in ("system.yaml", "pricing.yaml"):
+        (tmp_path / "configs" / fname).write_text(
+            (_REPO_ROOT / "configs" / fname).read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+    (tmp_path / "harnesses" / "shared").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harnesses" / "track_b_vision" / "skills").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "harnesses" / "shared" / "constitution.md").write_text("# C\n", encoding="utf-8")
+    (tmp_path / "harnesses" / "track_b_vision" / "system_prompt.md").write_text(
+        "# B\n", encoding="utf-8"
+    )
+    (tmp_path / "harnesses" / "track_b_vision" / "skills" / "data_training_tuning.md").write_text(
+        "# S\n", encoding="utf-8"
+    )
+
+    # Start baseline with batch_size=4 so gen-0 succeeds; gen-1 tries batch_size=8 -> OOM -> 4.
+    (oom_repo / "cfg.py").write_text(
+        "# EVOLVE-BLOCK-START\n"
+        "batch_size = 4\n"
+        "grad_accum_steps = 4\n"
+        "max_image_pixels = 589824\n"
+        "# EVOLVE-BLOCK-END\n",
+        encoding="utf-8",
+    )
+    # Give gen-1 a higher baseline delta by making seed 42 score 0.78 on batch_size=4 and 0.85
+    # once grad_accum_steps >= 8 (which local OOM backoff creates automatically!).
+    (oom_repo / "train_oom.py").write_text(
+        "import argparse, json, sys\n"
+        "from pathlib import Path\n"
+        "import cfg\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('--metrics-out', required=True)\n"
+        "p.add_argument('--seed', type=int, default=42)\n"
+        "args = p.parse_args()\n"
+        "if cfg.batch_size >= 8:\n"
+        "    sys.stderr.write('RuntimeError: CUDA out of memory\\n')\n"
+        "    sys.exit(1)\n"
+        "base = 0.84 if cfg.grad_accum_steps >= 8 else 0.72\n"
+        "seed_adj = 0.01 if args.seed == 42 else 0.03\n"
+        "Path(args.metrics_out).write_text(json.dumps({\n"
+        "    'primary_score': round(base + seed_adj, 6),\n"
+        "    'error_buckets': {'small_object_mask': 3, 'occlusion_boundary': 1},\n"
+        "}))\n",
+        encoding="utf-8",
+    )
+
+    # Fresh mirror with updated cfg.py & train_oom.py
+    import shutil
+
+    shutil.rmtree(ws, ignore_errors=True)
+    ws_job = tmp_path / "workspace"
+
+    def _fake_propose_oom(
+        self: object,
+        *,
+        track_id: TrackId,
+        benchmark_id: str,
+        axis_id: str,
+        parent_commit: str,
+        allowed_files: list[str],
+        **kwargs: object,
+    ) -> EvolutionHypothesis:
+        del self, kwargs
+        return EvolutionHypothesis(
+            hypothesis_id="h-oom-1",
+            track_id=track_id,
+            benchmark_id=benchmark_id,
+            axis_id=axis_id,
+            parent_commit=parent_commit,
+            summary="Try batch=8 to test local OOM backoff",
+            expected_primary_delta=0.1,
+            edit=FileEditProposal(
+                target_file=allowed_files[0],
+                evolve_block_content=(
+                    "batch_size = 8\n"
+                    "grad_accum_steps = 4\n"
+                    "max_image_pixels = 589824\n"
+                ),
+                rationale="Triggers local CUDA OOM backoff without external API retry",
+            ),
+        )
+
+    monkeypatch.setattr("src.outer.planner.CloudPlanner.propose_edit", _fake_propose_oom)
+
+    store = ApiJobStore(ws_job / "jobs.sqlite")
+    mgr = ApiJobManager(repo_root=tmp_path, job_store=store, max_workers=1)
+    try:
+        req = ExternalRepoRunRequest(
+            rounds=1,
+            mock=False,
+            provider="local_cli",
+            cli_agent="agy",
+            confirm_live=True,
+            run_budget_usd=1.0,
+        )
+        job = store.create_job(
+            kind="external_repo_run",
+            track_id=backoff_spec.track_id,
+            benchmark_id=backoff_spec.repo_id,
+            lock_key=f"ext:{backoff_spec.repo_id}",
+            request_payload=req.model_dump(mode="json"),
+        )
+        mgr._run_external_repo_evolution(job.job_id, backoff_spec, req, threading.Event())
+        deadline = time.monotonic() + 5.0
+        final = store.get_job(job.job_id)
+        while final is not None and final.status not in ("succeeded", "failed") and (
+            time.monotonic() < deadline
+        ):
+            time.sleep(0.05)
+            final = store.get_job(job.job_id)
+        assert final is not None
+        assert final.status == "succeeded", final.error
+        assert final.result_payload is not None
+        gens_raw = final.result_payload["generations"]
+        assert isinstance(gens_raw, list)
+        gen1 = gens_raw[0]
+        assert isinstance(gen1, dict)
+        assert gen1["smoke_passed"] is True
+        assert gen1["oom_backoff_attempts"] == 1
+        assert gen1["seed_scores"] == [0.85, 0.87]
+        assert gen1["candidate_score"] == pytest.approx(0.86)
+        assert gen1["promoted"] is True
+
+        feedback = final.result_payload["hard_case_feedback"]
+        assert isinstance(feedback, dict)
+        assert feedback["total_errors"] == 4
+        top_buckets = feedback["top_buckets"]
+        assert isinstance(top_buckets, list)
+        assert top_buckets[0]["bucket"] == "small_object_mask"
+        export_rel = feedback["export_path"]
+        assert isinstance(export_rel, str)
+        fb_file = ws_job / export_rel
+        assert fb_file.is_file()
+        loaded_fb = json.loads(fb_file.read_text(encoding="utf-8"))
+        assert loaded_fb["total_errors"] == 4
+    finally:
+        mgr.shutdown()
+
+
+def test_constitution_alignment_configs_copyleft_smoke_oom_holdout_and_gpu_lock(
+    tmp_path: Path,
+) -> None:
+    """Verify vit_timm fix, copyleft blocks, smoke OOM backoff, eval hash, holdout & GPU lock."""
+    from src.api.job_manager import ApiJobManager
+    from src.api.job_store import ApiJobStore, JobConflictError
+    from src.contracts.exceptions import IntegrityViolationError
+    from src.contracts.schemas.api import (
+        ExternalRepoRunRequest,
+        TrackBaselineRequest,
+        TrackRunRequest,
+    )
+    from src.contracts.schemas.external_repo import ExternalRepoInspectionSummary
+    from src.outer.planner import build_heuristic_onboarding_plan
+
+    # 1. vit_timm_vision paste error fixed + unsloth_trl_llm + smoke_entrypoint coverage
+    repos_cfg = load_external_repos_config(_REPO_ROOT / "configs" / "external_repos.yaml")
+    vit = repos_cfg.repos["vit_timm_vision"]
+    assert vit.metrics_mapping.retrieval_recall_at_k_metric is None
+    assert "siglip" not in vit.constraints_hint.lower()
+    for repo_id, spec in repos_cfg.repos.items():
+        assert spec.smoke_entrypoint is not None, f"{repo_id} missing smoke_entrypoint"
+        assert spec.resource_constraints.confirm_seeds == (42, 1337)
+    unsloth = repos_cfg.repos["unsloth_trl_llm"]
+    assert unsloth.track_id == TrackId.TRACK_A
+    assert unsloth.license_spdx == "Apache-2.0"
+    assert len(unsloth.mutable_axes) == 3
+
+    # 2. Copyleft license & ultralytics blocked in schema, planner, validate_mount, and API
+    with pytest.raises(ValidationError):
+        ExternalRepoMountSpec(
+            repo_id="copyleft_bad",
+            track_id=TrackId.TRACK_B,
+            display_name="Bad",
+            local_path="workspace/mounted_repos/bad",
+            license_spdx="AGPL-3.0",
+            train_entrypoint=("python", "train.py"),
+            mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("cfg.py",)),),
+        )
+    with pytest.raises(ValidationError):
+        ExternalRepoMountSpec(
+            repo_id="ultra_url_bad",
+            track_id=TrackId.TRACK_B,
+            display_name="Bad URL",
+            github_url="https://github.com/ultralytics/ultralytics",
+            local_path="workspace/mounted_repos/bad",
+            train_entrypoint=("python", "train.py"),
+            mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("cfg.py",)),),
+        )
+    with pytest.raises(ValidationError):
+        ExternalRepoMountSpec(
+            repo_id="ultra_env_bad",
+            track_id=TrackId.TRACK_B,
+            display_name="Bad Env",
+            local_path="workspace/mounted_repos/bad",
+            train_entrypoint=("python", "train.py"),
+            shared_cache_subdirs={"ULTRALYTICS_CONFIG_DIR": "ultra"},
+            mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("cfg.py",)),),
+        )
+    with pytest.raises(ReadOnlyViolationError):
+        build_heuristic_onboarding_plan(
+            ExternalRepoInspectionSummary(
+                repo_id_hint="agpl_repo",
+                local_path="workspace/mounted_repos/agpl_repo",
+                detected_license="AGPL-3.0",
+            )
+        )
+    with pytest.raises(ReadOnlyViolationError):
+        build_heuristic_onboarding_plan(
+            ExternalRepoInspectionSummary(
+                repo_id_hint="ultra_dep_repo",
+                local_path="workspace/mounted_repos/ultra_dep_repo",
+                dependency_hints=("torch", "ultralytics"),
+                detected_license="MIT",
+            )
+        )
+
+    copyleft_dir = tmp_path / "copyleft_disk"
+    copyleft_dir.mkdir()
+    (copyleft_dir / "LICENSE").write_text(
+        "GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3\n", encoding="utf-8"
+    )
+    (copyleft_dir / "cfg.py").write_text("X = 1\n", encoding="utf-8")
+    spoof_spec = ExternalRepoMountSpec(
+        repo_id="spoofed_copyleft",
+        track_id=TrackId.TRACK_B,
+        display_name="Spoofed",
+        local_path=str(copyleft_dir),
+        license_spdx="Apache-2.0",
+        train_entrypoint=(sys.executable, "train.py"),
+        mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("cfg.py",)),),
+    )
+    adapter = ExternalRepoAdapter(train_timeout_sec=15.0)
+    mounted, valid, issues = adapter.validate_mount(spoof_spec, tmp_path)
+    assert mounted is True and valid is False
+    assert any("copyleft" in msg.lower() for msg in issues)
+
+    iso_ws = tmp_path / "_iso_api_ws"
+    iso_ws.mkdir(parents=True, exist_ok=True)
+    (iso_ws / "external_repos_registry.json").write_text(
+        json.dumps(
+            {
+                "ultralytics_yolo": {
+                    "repo_id": "ultralytics_yolo",
+                    "track_id": "track_b",
+                    "display_name": "Legacy Blocked Entry",
+                    "license_spdx": "AGPL-3.0",
+                    "github_url": "https://github.com/ultralytics/ultralytics",
+                    "local_path": "workspace/mounted_repos/ultralytics_yolo",
+                    "train_entrypoint": ["python", "train.py"],
+                    "mutable_axes": [
+                        {
+                            "axis_id": "data_and_training",
+                            "mutable_files": ["cfg.py"],
+                        }
+                    ],
+                }
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    with _make_api_client(tmp_path) as client:
+        # Legacy policy-invalid entries in registry must be skipped, not crash list/register
+        list_ok = client.get("/api/v1/external-repos", headers=_auth_headers())
+        assert list_ok.status_code == 200
+        listed_ids = {item["spec"]["repo_id"] for item in list_ok.json()["data"]["repos"]}
+        assert "ultralytics_yolo" not in listed_ids
+
+        reg_bad = client.post(
+            "/api/v1/external-repos/register",
+            headers=_auth_headers(),
+            json={"spec": spoof_spec.model_dump(mode="json")},
+        )
+        assert reg_bad.status_code == 403
+        assert reg_bad.json()["error"]["code"] == "READ_ONLY_VIOLATION"
+
+    # 3. Smoke-stage CUDA OOM triggers automatic local backoff before succeeding
+    smoke_oom_dir = tmp_path / "smoke_oom_repo"
+    smoke_oom_dir.mkdir()
+    (smoke_oom_dir / "cfg.py").write_text(
+        "# EVOLVE-BLOCK-START\nbatch_size = 8\ngrad_accum_steps = 2\n# EVOLVE-BLOCK-END\n",
+        encoding="utf-8",
+    )
+    (smoke_oom_dir / "smoke.py").write_text(
+        "import sys, cfg\n"
+        "if cfg.batch_size >= 8:\n"
+        "    sys.stderr.write('RuntimeError: CUDA out of memory\\n')\n"
+        "    sys.exit(1)\n"
+        "print('smoke ok')\n",
+        encoding="utf-8",
+    )
+    (smoke_oom_dir / "train.py").write_text(
+        "import argparse, json, sys, cfg\n"
+        "from pathlib import Path\n"
+        "p = argparse.ArgumentParser(); p.add_argument('--metrics-out', required=True)\n"
+        "a = p.parse_args()\n"
+        "Path(a.metrics_out).write_text(json.dumps({\n"
+        "    'primary_score': 0.91 if cfg.batch_size == 4 else 0.50,\n"
+        "    'error_buckets': {},\n"
+        "}))\n",
+        encoding="utf-8",
+    )
+    smoke_oom_spec = ExternalRepoMountSpec(
+        repo_id="smoke_oom_repo",
+        track_id=TrackId.TRACK_B,
+        display_name="Smoke OOM Repo",
+        local_path=str(smoke_oom_dir),
+        smoke_entrypoint=(sys.executable, "smoke.py"),
+        train_entrypoint=(sys.executable, "train.py", "--metrics-out", "{metrics_path}"),
+        mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("cfg.py",)),),
+    )
+    ws = tmp_path / "ws_align"
+    b_sha = adapter.init_or_mirror_repo(smoke_oom_spec, ws, tmp_path)
+    wt = adapter.prepare_generation_worktree(smoke_oom_spec, ws, 1, b_sha)
+    _tel, metrics, smoke_passed, attempts = adapter.run_training_with_oom_backoff(
+        smoke_oom_spec,
+        wt,
+        ws / "external_repos" / "smoke_oom_repo" / "runs" / "gen-1",
+        active_mutable_files=("cfg.py",),
+        mock=False,
+    )
+    assert smoke_passed is True
+    assert attempts == 1
+    assert metrics.primary_score == pytest.approx(0.91)
+
+    # 4. eval_script_sha256 auto-pinning, tamper rejection, and overlap validation
+    eval_dir = tmp_path / "eval_hash_repo"
+    eval_dir.mkdir()
+    (eval_dir / "cfg.py").write_text("# EVOLVE-BLOCK-START\nX = 1\n# EVOLVE-BLOCK-END\n")
+    (eval_dir / "train.py").write_text("print('train')\n", encoding="utf-8")
+    (eval_dir / "eval.py").write_text(
+        "import argparse, json\n"
+        "from pathlib import Path\n"
+        "p = argparse.ArgumentParser(); p.add_argument('--metrics-out', required=True)\n"
+        "a = p.parse_args()\n"
+        "Path(a.metrics_out).write_text(json.dumps({'primary_score': 0.80}))\n",
+        encoding="utf-8",
+    )
+    (eval_dir / "holdout.py").write_text(
+        "import argparse, json\n"
+        "from pathlib import Path\n"
+        "p = argparse.ArgumentParser(); p.add_argument('--metrics-out', required=True)\n"
+        "a = p.parse_args()\n"
+        "Path(a.metrics_out).write_text(\n"
+        "    json.dumps({'primary_score': 0.84, 'peak_vram_mb': 100.0})\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    overlap_spec = ExternalRepoMountSpec(
+        repo_id="overlap_bad",
+        track_id=TrackId.TRACK_B,
+        display_name="Overlap Bad",
+        local_path=str(eval_dir),
+        train_entrypoint=(sys.executable, "train.py"),
+        eval_entrypoint=(sys.executable, "eval.py", "--metrics-out", "{metrics_path}"),
+        mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("eval.py",)),),
+    )
+    o_mounted, o_valid, o_issues = adapter.validate_mount(overlap_spec, tmp_path)
+    assert o_mounted is True and o_valid is False
+    assert any("overlaps read-only" in msg for msg in o_issues)
+
+    eval_spec = ExternalRepoMountSpec(
+        repo_id="eval_hash_repo",
+        track_id=TrackId.TRACK_B,
+        display_name="Eval Hash Repo",
+        local_path=str(eval_dir),
+        train_entrypoint=(sys.executable, "train.py"),
+        eval_entrypoint=(sys.executable, "eval.py", "--metrics-out", "{metrics_path}"),
+        sealed_holdout_entrypoint=(
+            sys.executable,
+            "holdout.py",
+            "--metrics-out",
+            "{metrics_path}",
+        ),
+        mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("cfg.py",)),),
+    )
+    locked_spec, _ = adapter.codify_repo_pipeline(eval_spec, tmp_path)
+    assert locked_spec.eval_script_sha256 is not None
+    assert len(locked_spec.eval_script_sha256) == 64
+
+    e_sha = adapter.init_or_mirror_repo(locked_spec, ws, tmp_path)
+    e_wt = adapter.prepare_generation_worktree(locked_spec, ws, 1, e_sha)
+    # Tamper with eval.py inside worktree -> must raise IntegrityViolationError before exec
+    (e_wt / "eval.py").write_text("print('tampered')\n", encoding="utf-8")
+    with pytest.raises(IntegrityViolationError):
+        adapter.run_training_entrypoint(
+            locked_spec,
+            e_wt,
+            ws / "external_repos" / "eval_hash_repo" / "runs" / "gen-1",
+            mock=False,
+        )
+
+    # 5. Sealed holdout execution (real subprocess + API mock endpoint) leaves baseline untouched
+    holdout_res = adapter.run_sealed_holdout_eval(locked_spec, ws, tmp_path, mock=False)
+    assert holdout_res["passed"] is True
+    assert holdout_res["commit_hash"] == e_sha
+    assert adapter.get_baseline_commit(locked_spec, ws) == e_sha
+    holdout_metrics = holdout_res["metrics"]
+    assert isinstance(holdout_metrics, ExternalTrainingMetrics)
+    assert holdout_metrics.primary_score == pytest.approx(0.84)
+    assert (ws / str(holdout_res["report_path"])).is_file()
+
+    with _make_api_client(tmp_path) as client:
+        api_holdout = client.post(
+            "/api/v1/external-repos/detr_official_vision/holdout",
+            headers=_auth_headers(),
+            json={"mock": True},
+        )
+        assert api_holdout.status_code == 200
+        assert api_holdout.json()["data"]["mock"] is True
+        assert api_holdout.json()["data"]["repo_id"] == "detr_official_vision"
+
+    # 6. Single-GPU mutual exclusion for live (mock=False) jobs across Track A / Track B / external
+    store = ApiJobStore(tmp_path / "gpu_lock_jobs.sqlite")
+    mgr = ApiJobManager(repo_root=tmp_path, job_store=store, max_workers=1)
+    try:
+        j_live = store.create_job(
+            kind="track_baseline",
+            track_id=TrackId.TRACK_B,
+            benchmark_id="ci_mock_b",
+            lock_key="gpu:exclusive",
+            request_payload={"benchmark_id": "ci_mock_b", "mock": False},
+        )
+        with pytest.raises(JobConflictError) as exc_b:
+            mgr.submit_track_baseline(
+                TrackId.TRACK_B,
+                TrackBaselineRequest(
+                    benchmark_id="ci_mock_b",
+                    mock=False,
+                    run_budget_usd=1.0,
+                ),
+            )
+        assert exc_b.value.lock_key == "gpu:exclusive"
+        assert exc_b.value.active_job_id == j_live.job_id
+
+        with pytest.raises(JobConflictError) as exc_a:
+            mgr.submit_track_run(
+                TrackId.TRACK_A,
+                TrackRunRequest(
+                    benchmark_id="ci_mock_a",
+                    mock=False,
+                    confirm_live=True,
+                    run_budget_usd=1.0,
+                ),
+            )
+        assert exc_a.value.lock_key == "gpu:exclusive"
+        assert exc_a.value.active_job_id == j_live.job_id
+
+        with pytest.raises(JobConflictError) as exc_ext:
+            mgr.submit_external_repo_run(
+                smoke_oom_spec,
+                ExternalRepoRunRequest(
+                    rounds=1,
+                    mock=False,
+                    confirm_live=True,
+                    run_budget_usd=1.0,
+                ),
+            )
+        assert exc_ext.value.lock_key == "gpu:exclusive"
+        assert exc_ext.value.active_job_id == j_live.job_id
+        mgr.cancel_job(j_live.job_id)
+    finally:
+        mgr.shutdown()

@@ -18,12 +18,29 @@ export type ExternalRepoAnalyzeResponse = SchemaComponents["ExternalRepoAnalyzeR
 export type ExternalRepoCodifyRequest = SchemaComponents["ExternalRepoCodifyRequest"];
 export type ExternalRepoCodifyResponse = SchemaComponents["ExternalRepoCodifyResponse"];
 export type ExternalRepoDeleteResponse = SchemaComponents["ExternalRepoDeleteResponse"];
+export type ExternalRepoExportRequest = SchemaComponents["ExternalRepoExportRequest"];
+export type ExternalRepoExportResponse = SchemaComponents["ExternalRepoExportResponse"];
+export type ExternalRepoHoldoutRequest = SchemaComponents["ExternalRepoHoldoutRequest"];
+export type ExternalRepoHoldoutResponse = SchemaComponents["ExternalRepoHoldoutResponse"];
 export type ExternalRepoListResponse = SchemaComponents["ExternalRepoListResponse"];
 export type ExternalRepoMountSpec = SchemaComponents["ExternalRepoMountSpec"];
 export type ExternalRepoRunRequest = SchemaComponents["ExternalRepoRunRequest"];
 export type ExternalRepoStatusItem = SchemaComponents["ExternalRepoStatusItem"];
 export type ExternalRepoValidateRequest = SchemaComponents["ExternalRepoValidateRequest"];
 export type ExternalRepoValidateResponse = SchemaComponents["ExternalRepoValidateResponse"];
+export type ExternalResourceConstraints = SchemaComponents["ExternalResourceConstraints"];
+export interface HardCaseFeedbackItem {
+  bucket: string;
+  count: number;
+  share: number;
+  recommendation: string;
+}
+export interface HardCaseFeedbackSummary {
+  total_errors: number;
+  top_buckets: HardCaseFeedbackItem[];
+  export_path?: string | null;
+  notes?: string;
+}
 export type FsmStateRecord = SchemaComponents["FsmStateRecord"];
 export type HealthResponse = SchemaComponents["HealthResponse"];
 export type JobCreateResponse = SchemaComponents["JobCreateResponse"];
@@ -48,6 +65,8 @@ export type SystemConfigSummaryResponse = SchemaComponents["SystemConfigSummaryR
 export type TrackAxisFileResponse = SchemaComponents["TrackAxisFileResponse"];
 export type TrackBaselineRequest = SchemaComponents["TrackBaselineRequest"];
 export type TrackDetailResponse = SchemaComponents["TrackDetailResponse"];
+export type TrackExportRequest = SchemaComponents["TrackExportRequest"];
+export type TrackExportResponse = SchemaComponents["TrackExportResponse"];
 export type TrackId = SchemaComponents["TrackId"];
 export type TrackListResponse = SchemaComponents["TrackListResponse"];
 export type TrackRunRequest = SchemaComponents["TrackRunRequest"];

@@ -76,6 +76,9 @@ def _mean_box_iou(
     return iou_sum / total_slots
 
 
+_MAP_IOU_THRESHOLDS: tuple[float, ...] = tuple(0.50 + 0.05 * i for i in range(10))
+
+
 def evaluate_track_b(
     *,
     predictions_path: Path,
@@ -98,6 +101,9 @@ def evaluate_track_b(
     label_scores: list[float] = []
     iou_scores: list[float] = []
     sample_scores: list[float] = []
+    map50_scores: list[float] = []
+    map50_95_scores: list[float] = []
+    dice_scores: list[float] = []
 
     for truth_row in truth_rows:
         sid = str(truth_row["sample_id"])
@@ -112,6 +118,9 @@ def evaluate_track_b(
             label_scores.append(0.0)
             iou_scores.append(0.0)
             sample_scores.append(0.0)
+            map50_scores.append(0.0)
+            map50_95_scores.append(0.0)
+            dice_scores.append(0.0)
             error_buckets["missing_prediction"] = error_buckets.get("missing_prediction", 0) + 1
             continue
 
@@ -123,10 +132,18 @@ def evaluate_track_b(
         label_acc = 1.0 if pred_label == truth_label and truth_label != "" else 0.0
         iou = _mean_box_iou(pred_boxes, truth_boxes)
         score = 0.5 * label_acc + 0.5 * iou
+        ap_50 = 1.0 if (label_acc >= 1.0 and iou >= 0.50) else 0.0
+        ap_50_95 = sum(
+            1.0 if (label_acc >= 1.0 and iou >= thr) else 0.0 for thr in _MAP_IOU_THRESHOLDS
+        ) / len(_MAP_IOU_THRESHOLDS)
+        dice = (2.0 * iou / (1.0 + iou)) if iou > 0.0 else 0.0
 
         label_scores.append(label_acc)
         iou_scores.append(iou)
         sample_scores.append(score)
+        map50_scores.append(ap_50)
+        map50_95_scores.append(ap_50_95)
+        dice_scores.append(dice)
 
         if label_acc < 1.0:
             key = bucket_tag if bucket_tag else "label_mismatch"
@@ -139,10 +156,16 @@ def evaluate_track_b(
         primary_score = sum(sample_scores) / count
         avg_label = sum(label_scores) / count
         avg_iou = sum(iou_scores) / count
+        avg_map50 = sum(map50_scores) / count
+        avg_map50_95 = sum(map50_95_scores) / count
+        avg_dice = sum(dice_scores) / count
     else:
         primary_score = 0.0
         avg_label = 0.0
         avg_iou = 0.0
+        avg_map50 = 0.0
+        avg_map50_95 = 0.0
+        avg_dice = 0.0
 
     return build_judge_output_dict(
         primary_score=primary_score,
@@ -150,7 +173,14 @@ def evaluate_track_b(
         error_buckets=error_buckets,
         applied_constraints_sha256=constraints_sha,
         sample_ids=pred_sample_ids,
-        details={"label_accuracy": avg_label, "mean_iou": avg_iou},
+        details={
+            "label_accuracy": avg_label,
+            "mean_iou": avg_iou,
+            "map_50": avg_map50,
+            "map_50_95": avg_map50_95,
+            "mean_dice": avg_dice,
+            "top1_accuracy": avg_label,
+        },
     )
 
 

@@ -24,6 +24,10 @@ class LoraTrainRecipe:
     grad_clip_norm: float = DEFAULT_GRAD_CLIP_NORM
     epochs: int = 3
     base_lr: float = 0.0005
+    grad_accum_steps: int = 4
+    mixed_precision: str = "bf16"
+    gradient_checkpointing: bool = True
+    vision_encoder_freeze_policy: str = "frozen"
 
 
 def run_lora_training_loop(
@@ -61,7 +65,7 @@ def run_lora_training_loop(
     mode_bonus = 0.02 if recipe.training_mode == "full_ft" else 0.0
     paradigm_bonus = (
         0.04
-        if recipe.learning_paradigm in {"grpo", "ppo", "dpo"}
+        if recipe.learning_paradigm in {"grpo", "ppo", "dpo", "rlhf"}
         else (0.02 if recipe.learning_paradigm in {"unsupervised", "self_supervised"} else 0.0)
     )
     adapter_scale = max(

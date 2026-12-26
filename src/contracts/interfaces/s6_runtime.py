@@ -255,6 +255,11 @@ class ExternalRepoAdapterProtocol(Protocol):
         candidate_metrics: ExternalTrainingMetrics,
         baseline_metrics: ExternalTrainingMetrics,
         valid: bool,
+        failure_summary: str = "",
+        recovered_from_error: bool = False,
+        smoke_passed: bool | None = None,
+        oom_backoff_attempts: int = 0,
+        seed_scores: tuple[float, ...] = (),
     ) -> GenerationComparisonResult: ...
 
 

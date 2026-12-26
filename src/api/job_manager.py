@@ -66,7 +66,7 @@ from src.orchestrator.scheduler import OrchestratorScheduler
 from src.outer.api_router import ApiRouter
 from src.outer.harness_registry import HarnessRegistry
 from src.outer.planner import CloudPlanner
-from src.runtime.external_repo_adapter import ExternalRepoAdapter
+from src.runtime.external_repo_adapter import ExternalRepoAdapter, ExternalTrainingFailure
 from src.runtime.hardware_monitor import build_sanitized_env
 from src.runtime.judge_adapter import JudgeAdapter
 from src.runtime.ledger import SqliteLedger
@@ -75,6 +75,7 @@ from src.runtime.sandbox_runner import SandboxRunner, verify_eval_manifest
 _ALLOWED_SCRIPT_MODULES: frozenset[str] = frozenset(
     {"scripts.poc_vertical_slice", "scripts.smoke_live_check"}
 )
+_LIVE_GPU_LOCK_KEY: str = "gpu:exclusive"
 _CLOUD_ENV_KEYS: tuple[str, ...] = (
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
@@ -433,7 +434,9 @@ class ApiJobManager:
     def submit_track_baseline(self, track_id: TrackId, req: TrackBaselineRequest) -> JobRecord:
         """Enqueue an async track_baseline job guarded by single-writer lock_key."""
         self._ensure_accepting_jobs()
-        lock_key = f"track:{track_id.value}:{req.benchmark_id}"
+        lock_key = (
+            f"track:{track_id.value}:{req.benchmark_id}" if req.mock else _LIVE_GPU_LOCK_KEY
+        )
         job = self._store.create_job(
             kind="track_baseline",
             track_id=track_id,
@@ -448,7 +451,9 @@ class ApiJobManager:
     def submit_track_run(self, track_id: TrackId, req: TrackRunRequest) -> JobRecord:
         """Enqueue an async track_run job guarded by single-writer lock_key."""
         self._ensure_accepting_jobs()
-        lock_key = f"track:{track_id.value}:{req.benchmark_id}"
+        lock_key = (
+            f"track:{track_id.value}:{req.benchmark_id}" if req.mock else _LIVE_GPU_LOCK_KEY
+        )
         job = self._store.create_job(
             kind="track_run",
             track_id=track_id,
@@ -467,7 +472,7 @@ class ApiJobManager:
     ) -> JobRecord:
         """Enqueue an async external_repo_run job guarded by per-repo single-writer lock."""
         self._ensure_accepting_jobs()
-        lock_key = f"external:{spec.repo_id}"
+        lock_key = f"external:{spec.repo_id}" if req.mock else _LIVE_GPU_LOCK_KEY
         job = self._store.create_job(
             kind="external_repo_run",
             track_id=spec.track_id,
@@ -853,7 +858,12 @@ class ApiJobManager:
             for idx in range(1, req.rounds + 1):
                 self._check_cancelled(job_id, cancel_ev)
                 self.apply_mock_delay(req, cancel_event=cancel_ev)
-                rep = scheduler.run_cycle(track_id, req.benchmark_id, island_id=req.island_id)
+                rep = scheduler.run_cycle(
+                    track_id,
+                    req.benchmark_id,
+                    island_id=req.island_id,
+                    user_prompt=req.user_prompt,
+                )
                 assert rep.experiment_id is not None
                 axis_id, base_score, delta, promoted, rolled_back = (
                     scheduler.get_last_round_comparison(track_id, req.benchmark_id)
@@ -961,6 +971,8 @@ class ApiJobManager:
                 train_timeout_sec=resolved_cfg.sandbox_train_timeout_sec,
                 poll_interval_sec=resolved_cfg.hardware_poll_interval_sec,
             )
+            confirm_seeds = spec.resource_constraints.confirm_seeds
+            primary_seed = confirm_seeds[0] if confirm_seeds else None
             baseline_commit = adapter.init_or_mirror_repo(spec, workspace_root, self._repo_root)
             base_wt = adapter.prepare_generation_worktree(spec, workspace_root, 0, baseline_commit)
             base_run_dir = workspace_root / "external_repos" / spec.repo_id / "runs" / "gen-0"
@@ -971,6 +983,7 @@ class ApiJobManager:
                 mock=req.mock,
                 workspace_root=workspace_root,
                 repo_root=self._repo_root,
+                seed=primary_seed,
             )
 
             ledger = SqliteLedger(ledger_path)
@@ -1018,6 +1031,9 @@ class ApiJobManager:
 
             generations: list[GenerationComparisonResult] = []
             generation_history: list[str] = []
+            last_failure_context = ""
+            pending_recovery = False
+            any_target_reached = False
             for gen_idx in range(1, req.rounds + 1):
                 self._check_cancelled(job_id, cancel_ev)
                 self.apply_mock_delay(req, cancel_event=cancel_ev)
@@ -1053,6 +1069,48 @@ class ApiJobManager:
                         notes_parts.append(f"train_loss={baseline_metrics.train_loss:.6f}")
                     if baseline_metrics.val_loss is not None:
                         notes_parts.append(f"val_loss={baseline_metrics.val_loss:.6f}")
+                    if baseline_metrics.peak_vram_mb > 0.0:
+                        notes_parts.append(f"peak_vram_mb={baseline_metrics.peak_vram_mb:.1f}")
+                    if baseline_metrics.elapsed_sec > 0.0:
+                        notes_parts.append(f"elapsed_sec={baseline_metrics.elapsed_sec:.2f}")
+                    for metric_label, metric_val in (
+                        ("format_compliance", baseline_metrics.format_compliance_rate),
+                        ("hallucination_rate", baseline_metrics.hallucination_rate),
+                        ("general_retention", baseline_metrics.general_retention_score),
+                        ("visual_grounding_acc", baseline_metrics.visual_grounding_acc),
+                        ("concept_presence_acc", baseline_metrics.concept_presence_acc),
+                        ("retrieval_recall_at_k", baseline_metrics.retrieval_recall_at_k),
+                        ("map_50", baseline_metrics.map_50),
+                        ("map_50_95", baseline_metrics.map_50_95),
+                        ("miou", baseline_metrics.miou),
+                        ("dice", baseline_metrics.dice),
+                        ("top1_acc", baseline_metrics.top1_accuracy),
+                        ("top5_acc", baseline_metrics.top5_accuracy),
+                    ):
+                        if metric_val is not None:
+                            notes_parts.append(f"{metric_label}={metric_val:.4f}")
+                    rc = spec.resource_constraints
+                    rc_parts: list[str] = []
+                    if rc.max_vram_mb is not None:
+                        rc_parts.append(f"max_vram_mb={rc.max_vram_mb:.1f}")
+                    if rc.max_train_time_sec is not None:
+                        rc_parts.append(f"max_train_time_sec={rc.max_train_time_sec:.1f}")
+                    if rc.min_effective_fps is not None:
+                        rc_parts.append(f"min_fps={rc.min_effective_fps:.1f}")
+                    if rc.max_hallucination_rate is not None:
+                        rc_parts.append(f"max_hallucination={rc.max_hallucination_rate:.3f}")
+                    if rc.min_format_compliance_rate is not None:
+                        rc_parts.append(f"min_format={rc.min_format_compliance_rate:.3f}")
+                    if rc.min_general_retention_score is not None:
+                        rc_parts.append(f"min_retention={rc.min_general_retention_score:.3f}")
+                    if rc.target_primary_score is not None:
+                        rc_parts.append(f"target={rc.target_primary_score:.4f}")
+                    if rc.min_promotion_delta > 0.0:
+                        rc_parts.append(f"min_delta={rc.min_promotion_delta:.4f}")
+                    if rc.max_oom_retries > 0:
+                        rc_parts.append(f"max_oom_retries={rc.max_oom_retries}")
+                    if rc_parts:
+                        notes_parts.append(f"resource_limits={{{','.join(rc_parts)}}}")
                     if baseline_metrics.aux_metrics:
                         aux_str = ",".join(
                             f"{k}={v:.4f}"
@@ -1061,6 +1119,8 @@ class ApiJobManager:
                         notes_parts.append(f"aux={{{aux_str}}}")
                     if spec.constraints_hint:
                         notes_parts.append(f"constraints={spec.constraints_hint}")
+                    if last_failure_context:
+                        notes_parts.append(f"last_failure={last_failure_context}")
                     if generation_history:
                         notes_parts.append(f"history=[{'; '.join(generation_history[-3:])}]")
 
@@ -1087,6 +1147,7 @@ class ApiJobManager:
                         error_buckets=dict(baseline_metrics.error_buckets),
                         avg_primary_score=baseline_metrics.primary_score,
                         notes=";".join(notes_parts),
+                        user_prompt=req.user_prompt,
                     )
                     hyp = planner.propose_edit(
                         track_id=spec.track_id,
@@ -1106,18 +1167,101 @@ class ApiJobManager:
                     workspace_root / "external_repos" / spec.repo_id / "runs" / f"gen-{gen_idx}"
                 )
                 valid = True
+                failure_summary = ""
+                smoke_passed: bool | None = None
+                oom_backoff_attempts = 0
+                seed_scores: tuple[float, ...] = ()
                 try:
-                    _tel, cand_metrics = adapter.run_training_entrypoint(
-                        spec,
-                        cand_wt,
-                        run_dir,
-                        mock=req.mock,
-                        workspace_root=workspace_root,
-                        repo_root=self._repo_root,
+                    _tel, cand_metrics, smoke_passed, oom_backoff_attempts = (
+                        adapter.run_training_with_oom_backoff(
+                            spec,
+                            cand_wt,
+                            run_dir,
+                            active_mutable_files=axis.mutable_files,
+                            mock=req.mock,
+                            workspace_root=workspace_root,
+                            repo_root=self._repo_root,
+                            seed=primary_seed,
+                        )
                     )
-                except (RuntimeError, ValueError, OSError):
+                    if oom_backoff_attempts > 0 and (cand_wt / ".git").exists():
+                        rev_proc = subprocess.run(
+                            ["git", "rev-parse", "HEAD"],
+                            cwd=cand_wt,
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        if rev_proc.returncode == 0 and rev_proc.stdout.strip():
+                            cand_commit = rev_proc.stdout.strip()
+                    if primary_seed is not None:
+                        seed_scores = (cand_metrics.primary_score,)
+                except ExternalTrainingFailure as exc:
                     valid = False
-                    cand_metrics = baseline_metrics
+                    if exc.category == "smoke_failed":
+                        smoke_passed = False
+                    failure_summary = (
+                        f"category={exc.category};hint={exc.recovery_hint}"
+                        + (f";tail={exc.redacted_log_tail[:240]}" if exc.redacted_log_tail else "")
+                    )
+                    cand_metrics = baseline_metrics.model_copy(
+                        update={
+                            "peak_vram_mb": exc.peak_vram_mb,
+                            "elapsed_sec": exc.elapsed_sec,
+                            "error_buckets": {f"train_{exc.category}": 1},
+                        }
+                    )
+                except (RuntimeError, ValueError, OSError) as exc:
+                    valid = False
+                    safe_msg = sanitize_text_for_api(str(exc), repo_root=self._repo_root)[:240]
+                    failure_summary = f"category=runtime_error;detail={safe_msg}"
+                    cand_metrics = baseline_metrics.model_copy(
+                        update={"error_buckets": {"train_runtime_error": 1}}
+                    )
+
+                if valid and not req.mock and len(confirm_seeds) >= 2:
+                    raw_d = cand_metrics.primary_score - baseline_metrics.primary_score
+                    eff_d = raw_d if spec.metrics_mapping.higher_is_better else -raw_d
+                    seed0_vetoes = adapter._evaluate_resource_vetoes(spec, cand_metrics)
+                    if (
+                        not seed0_vetoes
+                        and eff_d > spec.resource_constraints.min_promotion_delta
+                    ):
+                        collected: list[float] = [cand_metrics.primary_score]
+                        for extra_seed in confirm_seeds[1:]:
+                            self._check_cancelled(job_id, cancel_ev)
+                            try:
+                                _s_tel, s_metrics, _s_smoke, _s_oom = (
+                                    adapter.run_training_with_oom_backoff(
+                                        spec,
+                                        cand_wt,
+                                        run_dir / f"seed_{extra_seed}",
+                                        active_mutable_files=axis.mutable_files,
+                                        mock=False,
+                                        workspace_root=workspace_root,
+                                        repo_root=self._repo_root,
+                                        seed=extra_seed,
+                                        run_smoke=False,
+                                    )
+                                )
+                                collected.append(s_metrics.primary_score)
+                            except ExternalTrainingFailure as exc:
+                                valid = False
+                                failure_summary = (
+                                    f"category=confirm_seed_{extra_seed}_{exc.category}"
+                                    + (
+                                        f";tail={exc.redacted_log_tail[:180]}"
+                                        if exc.redacted_log_tail
+                                        else ""
+                                    )
+                                )
+                                break
+                        seed_scores = tuple(collected)
+                        if valid and len(collected) == len(confirm_seeds):
+                            mean_score = sum(collected) / float(len(collected))
+                            cand_metrics = cand_metrics.model_copy(
+                                update={"primary_score": round(mean_score, 6)}
+                            )
 
                 cmp_res = adapter.compare_and_ratchet(
                     spec,
@@ -1128,10 +1272,27 @@ class ApiJobManager:
                     candidate_metrics=cand_metrics,
                     baseline_metrics=baseline_metrics,
                     valid=valid,
+                    failure_summary=failure_summary,
+                    recovered_from_error=(valid and pending_recovery),
+                    smoke_passed=smoke_passed,
+                    oom_backoff_attempts=oom_backoff_attempts,
+                    seed_scores=seed_scores,
                 )
+                if not valid:
+                    last_failure_context = failure_summary
+                    pending_recovery = True
+                elif cmp_res.veto_reasons:
+                    last_failure_context = f"veto={','.join(cmp_res.veto_reasons)}"
+                    pending_recovery = True
+                else:
+                    last_failure_context = ""
+                    pending_recovery = False
+
                 if cmp_res.promoted:
                     baseline_metrics = cand_metrics
                     baseline_commit = cand_commit
+                if cmp_res.target_reached:
+                    any_target_reached = True
                 outcome_tag = "promoted" if cmp_res.promoted else "rolled_back"
                 generation_history.append(
                     f"gen{gen_idx}:{axis.axis_id}:{outcome_tag}({cmp_res.score_delta:+.6f})"
@@ -1146,15 +1307,37 @@ class ApiJobManager:
                         "axis_id": axis.axis_id,
                         "promoted": cmp_res.promoted,
                         "rolled_back": cmp_res.rolled_back,
+                        "veto_reasons": list(cmp_res.veto_reasons),
+                        "target_reached": cmp_res.target_reached,
+                        "recovered_from_error": cmp_res.recovered_from_error,
+                        "smoke_passed": cmp_res.smoke_passed,
+                        "oom_backoff_attempts": cmp_res.oom_backoff_attempts,
+                        "seed_scores": list(cmp_res.seed_scores),
                     },
                 )
+                if req.stop_on_target and cmp_res.target_reached:
+                    self._store.append_progress(
+                        job_id,
+                        1.0,
+                        f"Target metric reached at generation {gen_idx}; stopping early for export",
+                        payload={"generation": gen_idx, "target_reached": True},
+                    )
+                    break
 
+            hard_case_feedback = adapter.build_hard_case_feedback(
+                spec,
+                workspace_root,
+                generations,
+                baseline_metrics,
+            )
             result = ExternalRepoRunResult(
                 repo_id=spec.repo_id,
                 track_id=spec.track_id,
                 generations=tuple(generations),
                 final_baseline_score=baseline_metrics.primary_score,
                 final_baseline_commit=baseline_commit,
+                target_reached=any_target_reached,
+                hard_case_feedback=hard_case_feedback,
             )
             # Auto-codify & lock once a live external repo pipeline completes successfully.
             if not req.mock and spec.pipeline_status != "codified_locked":

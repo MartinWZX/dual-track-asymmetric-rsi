@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import math
+import re
+from pathlib import PurePosixPath
 from typing import Generic, Literal, TypeVar
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
+from src.contracts.redactor import contains_sensitive_data
 from src.contracts.schemas.common import (
     AbArm,
     BenchmarkId,
@@ -25,7 +28,10 @@ from src.contracts.schemas.external_repo import (
     ExternalRepoInspectionSummary,
     ExternalRepoMountSpec,
     ExternalRepoOnboardingPlan,
+    ExternalTrainingMetrics,
     GenerationComparisonResult,
+    HardCaseFeedbackItem,
+    HardCaseFeedbackSummary,
     PipelineStatus,
 )
 from src.contracts.schemas.meta_review import FsmStateRecord, MetaDecisionKind
@@ -34,6 +40,43 @@ T = TypeVar("T")
 
 JobKind = Literal["knowledge_ingest", "track_baseline", "track_run", "external_repo_run"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+ExportFormat = Literal["native", "onnx", "safetensors", "gguf"]
+_API_USER_PROMPT_FORBIDDEN_RE = re.compile(
+    r"(?i)(?:\b(?:ground_truth|truth_path|expected_answer|raw_sample|sample_text|sample_id)\b"
+    r"|_truth\.jsonl|eval_readonly)"
+)
+
+
+def _validate_user_prompt(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("NUL byte is forbidden in user_prompt")
+    stripped = value.strip()
+    if not stripped:
+        return ""
+    hits = contains_sensitive_data(stripped)
+    if hits:
+        raise ValueError(f"user_prompt contains sensitive data categories: {hits}")
+    if _API_USER_PROMPT_FORBIDDEN_RE.search(stripped):
+        raise ValueError("user_prompt cannot reference raw sample/truth fields or eval_readonly")
+    return stripped
+
+
+def _validate_optional_export_subdir(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if "\x00" in value:
+        raise ValueError("NUL byte is forbidden in output_subdir")
+    stripped = value.strip()
+    if not stripped:
+        return None
+    if "\\" in stripped:
+        raise ValueError(f"Backslashes are forbidden in output_subdir: {value!r}")
+    posix = PurePosixPath(stripped)
+    if posix.is_absolute() or ".." in posix.parts:
+        raise ValueError(f"output_subdir must be a safe relative path: {value!r}")
+    if "eval_readonly" in posix.parts:
+        raise ValueError(f"output_subdir cannot reference eval_readonly: {value!r}")
+    return posix.as_posix()
 JobEventType = Literal[
     "queued",
     "started",
@@ -292,6 +335,39 @@ class TrackRunRequest(StrictContractModel):
     confirm_live: bool = False
     run_budget_usd: float = Field(default=0.0, ge=0.0)
     mock_delay_ms: int = Field(default=0, ge=0, le=2000)
+    user_prompt: str = Field(default="", max_length=2000)
+
+    @field_validator("user_prompt")
+    @classmethod
+    def _check_user_prompt(cls, value: str) -> str:
+        return _validate_user_prompt(value)
+
+
+class TrackExportRequest(StrictContractModel):
+    """Request to directly export the converged frontier model artifacts (no optimization)."""
+
+    benchmark_id: BenchmarkId
+    export_format: ExportFormat = "native"
+    output_subdir: str | None = None
+
+    @field_validator("output_subdir")
+    @classmethod
+    def _check_output_subdir(cls, value: str | None) -> str | None:
+        return _validate_optional_export_subdir(value)
+
+
+class TrackExportResponse(StrictContractModel):
+    """Outcome of directly exporting converged built-in track artifacts."""
+
+    track_id: TrackId
+    benchmark_id: BenchmarkId
+    commit_hash: str = Field(min_length=1)
+    export_format: ExportFormat
+    export_dir: str = Field(min_length=1)
+    exported_files: tuple[str, ...] = ()
+    manifest_sha256: Sha256Hex
+    primary_score: float | None = None
+    notes: str = ""
 
 
 class TrackRunRoundSummary(StrictContractModel):
@@ -581,6 +657,12 @@ class ExternalRepoAnalyzeRequest(StrictContractModel):
     model: str | None = None
     confirm_live: bool = False
     run_budget_usd: float = Field(default=0.0, ge=0.0)
+    user_prompt: str = Field(default="", max_length=2000)
+
+    @field_validator("user_prompt")
+    @classmethod
+    def _check_user_prompt(cls, value: str) -> str:
+        return _validate_user_prompt(value)
 
 
 class ExternalRepoAnalyzeResponse(StrictContractModel):
@@ -629,6 +711,62 @@ class ExternalRepoRunRequest(StrictContractModel):
     confirm_live: bool = False
     run_budget_usd: float = Field(default=0.0, ge=0.0)
     mock_delay_ms: int = Field(default=0, ge=0, le=2000)
+    user_prompt: str = Field(default="", max_length=2000)
+    stop_on_target: bool = True
+
+    @field_validator("user_prompt")
+    @classmethod
+    def _check_user_prompt(cls, value: str) -> str:
+        return _validate_user_prompt(value)
+
+
+class ExternalRepoExportRequest(StrictContractModel):
+    """Request to directly export the converged external repository baseline model."""
+
+    export_format: ExportFormat = "native"
+    mock: bool = True
+    confirm_live: bool = False
+    output_subdir: str | None = None
+
+    @field_validator("output_subdir")
+    @classmethod
+    def _check_output_subdir(cls, value: str | None) -> str | None:
+        return _validate_optional_export_subdir(value)
+
+
+class ExternalRepoExportResponse(StrictContractModel):
+    """Outcome of directly exporting converged external repository model artifacts."""
+
+    repo_id: str = Field(min_length=1)
+    track_id: TrackId
+    commit_hash: str = Field(min_length=1)
+    export_format: ExportFormat
+    export_dir: str = Field(min_length=1)
+    exported_files: tuple[str, ...] = ()
+    manifest_sha256: Sha256Hex
+    mock: bool
+    notes: str = ""
+
+
+class ExternalRepoHoldoutRequest(StrictContractModel):
+    """Request to run isolated sealed holdout evaluation outside the optimization loop."""
+
+    mock: bool = True
+    confirm_live: bool = False
+
+
+class ExternalRepoHoldoutResponse(StrictContractModel):
+    """Outcome of isolated sealed holdout verification on the converged baseline model."""
+
+    repo_id: str = Field(min_length=1)
+    track_id: TrackId
+    commit_hash: str = Field(min_length=1)
+    metrics: ExternalTrainingMetrics
+    veto_reasons: tuple[str, ...] = ()
+    passed: bool
+    report_path: str = Field(min_length=1)
+    mock: bool
+    notes: str = ""
 
 
 class ExternalRepoRunResult(StrictContractModel):
@@ -639,6 +777,8 @@ class ExternalRepoRunResult(StrictContractModel):
     generations: tuple[GenerationComparisonResult, ...] = ()
     final_baseline_score: float
     final_baseline_commit: str = Field(min_length=1)
+    target_reached: bool = False
+    hard_case_feedback: HardCaseFeedbackSummary | None = None
 
 
 __all__ = [
@@ -653,12 +793,18 @@ __all__ = [
     "ExternalRepoCodifyRequest",
     "ExternalRepoCodifyResponse",
     "ExternalRepoDeleteResponse",
+    "ExternalRepoExportRequest",
+    "ExternalRepoExportResponse",
+    "ExternalRepoHoldoutRequest",
+    "ExternalRepoHoldoutResponse",
     "ExternalRepoListResponse",
     "ExternalRepoRunRequest",
     "ExternalRepoRunResult",
     "ExternalRepoStatusItem",
     "ExternalRepoValidateRequest",
     "ExternalRepoValidateResponse",
+    "HardCaseFeedbackItem",
+    "HardCaseFeedbackSummary",
     "HealthResponse",
     "JobCreateResponse",
     "JobEventRecord",
@@ -688,6 +834,8 @@ __all__ = [
     "TrackBaselineResult",
     "TrackAxisFileResponse",
     "TrackDetailResponse",
+    "TrackExportRequest",
+    "TrackExportResponse",
     "TrackListResponse",
     "TrackRunRequest",
     "TrackRunResult",

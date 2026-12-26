@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import ValidationError
 
 from src.api.dependencies import (
     ApiServices,
@@ -23,6 +25,10 @@ from src.contracts.schemas.api import (
     ExternalRepoCodifyRequest,
     ExternalRepoCodifyResponse,
     ExternalRepoDeleteResponse,
+    ExternalRepoExportRequest,
+    ExternalRepoExportResponse,
+    ExternalRepoHoldoutRequest,
+    ExternalRepoHoldoutResponse,
     ExternalRepoListResponse,
     ExternalRepoRunRequest,
     ExternalRepoStatusItem,
@@ -48,6 +54,7 @@ router = APIRouter(
 )
 
 _REGISTRY_FILENAME: str = "external_repos_registry.json"
+_logger = logging.getLogger(__name__)
 
 
 def _load_builtin_external_repos(services: ApiServices) -> dict[str, ExternalRepoMountSpec]:
@@ -64,7 +71,14 @@ def _load_user_external_repos_registry(services: ApiServices) -> dict[str, Exter
         raw = json.loads(registry_path.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
             for key, item in raw.items():
-                registry[str(key)] = ExternalRepoMountSpec.model_validate(item)
+                try:
+                    registry[str(key)] = ExternalRepoMountSpec.model_validate(item)
+                except ValidationError:
+                    _logger.warning(
+                        "Skipping policy-invalid legacy external repo entry %r",
+                        str(key),
+                    )
+                    continue
     return registry
 
 
@@ -239,6 +253,7 @@ def analyze_external_repo(
         inspection=inspection,
         harness_files=harness_files,
         mock=body.mock,
+        user_prompt=body.user_prompt,
     )
     return make_api_response(
         request,
@@ -268,10 +283,21 @@ def register_external_repo(
             f"External repo {body.spec.repo_id!r} pipeline is codified_locked "
             f"(sha256={existing.codified_profile_sha256}); pass unlock_codified=True to overwrite"
         )
-    _save_registered_external_repo(services, body.spec)
-    builtins = _load_builtin_external_repos(services)
     adapter = ExternalRepoAdapter()
     mounted, valid, issues = adapter.validate_mount(body.spec, services.config.repo_root)
+    if mounted:
+        policy_issues = [
+            msg
+            for msg in issues
+            if "copyleft" in msg.lower() or "ultralytics" in msg.lower()
+        ]
+        if policy_issues:
+            raise ReadOnlyViolationError(
+                f"External repo {body.spec.repo_id!r} rejected by license policy: "
+                f"{'; '.join(policy_issues)}"
+            )
+    _save_registered_external_repo(services, body.spec)
+    builtins = _load_builtin_external_repos(services)
     return make_api_response(
         request,
         ExternalRepoStatusItem(
@@ -389,6 +415,21 @@ def run_external_repo(
         confirm_live=body.confirm_live,
         run_budget_usd=body.run_budget_usd,
     )
+    if not body.mock:
+        adapter = ExternalRepoAdapter()
+        mounted, _valid, issues = adapter.validate_mount(spec, services.config.repo_root)
+        if mounted:
+            blocking = [
+                msg
+                for msg in issues
+                if "copyleft" in msg.lower()
+                or "ultralytics" in msg.lower()
+                or "overlaps read-only" in msg.lower()
+            ]
+            if blocking:
+                raise ReadOnlyViolationError(
+                    f"External repo {repo_id!r} blocked from live run: {'; '.join(blocking)}"
+                )
     job = services.job_manager.submit_external_repo_run(spec, body)
     return make_api_response(
         request,
@@ -400,6 +441,92 @@ def run_external_repo(
             benchmark_id=job.benchmark_id,
             created_utc=job.created_utc,
         ),
+    )
+
+
+@router.post(
+    "/{repo_id}/export",
+    response_model=ApiResponse[ExternalRepoExportResponse],
+)
+def export_external_repo(
+    repo_id: str,
+    request: Request,
+    body: ExternalRepoExportRequest,
+    services: Annotated[ApiServices, Depends(get_services)],
+) -> ApiResponse[ExternalRepoExportResponse]:
+    """Directly export the converged external repository baseline model (no optimization)."""
+    merged = _load_merged_external_repos(services)
+    if repo_id not in merged:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "NOT_FOUND", "message": f"Unknown external repo {repo_id!r}"},
+        )
+    spec = merged[repo_id]
+    if not body.mock:
+        validate_live_execution_gate(
+            mock=False,
+            confirm_live=body.confirm_live,
+            run_budget_usd=0.0,
+        )
+    sys_cfg, _, _, _ = services.load_effective_configs()
+    ws_root = services.get_workspace_root(sys_cfg)
+    adapter = ExternalRepoAdapter(
+        train_timeout_sec=sys_cfg.sandbox_train_timeout_sec,
+        poll_interval_sec=sys_cfg.hardware_poll_interval_sec,
+    )
+    exported = adapter.export_baseline_model(
+        spec,
+        ws_root,
+        services.config.repo_root,
+        export_format=body.export_format,
+        output_subdir=body.output_subdir,
+        mock=body.mock,
+    )
+    return make_api_response(
+        request,
+        ExternalRepoExportResponse.model_validate(exported),
+    )
+
+
+@router.post(
+    "/{repo_id}/holdout",
+    response_model=ApiResponse[ExternalRepoHoldoutResponse],
+)
+def run_external_repo_holdout(
+    repo_id: str,
+    request: Request,
+    body: ExternalRepoHoldoutRequest,
+    services: Annotated[ApiServices, Depends(get_services)],
+) -> ApiResponse[ExternalRepoHoldoutResponse]:
+    """Run isolated sealed holdout evaluation strictly outside the optimization loop."""
+    merged = _load_merged_external_repos(services)
+    if repo_id not in merged:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "NOT_FOUND", "message": f"Unknown external repo {repo_id!r}"},
+        )
+    spec = merged[repo_id]
+    if not body.mock:
+        validate_live_execution_gate(
+            mock=False,
+            confirm_live=body.confirm_live,
+            run_budget_usd=0.0,
+        )
+    sys_cfg, _, _, _ = services.load_effective_configs()
+    ws_root = services.get_workspace_root(sys_cfg)
+    adapter = ExternalRepoAdapter(
+        train_timeout_sec=sys_cfg.sandbox_train_timeout_sec,
+        poll_interval_sec=sys_cfg.hardware_poll_interval_sec,
+    )
+    holdout_result = adapter.run_sealed_holdout_eval(
+        spec,
+        ws_root,
+        services.config.repo_root,
+        mock=body.mock,
+    )
+    return make_api_response(
+        request,
+        ExternalRepoHoldoutResponse.model_validate(holdout_result),
     )
 
 

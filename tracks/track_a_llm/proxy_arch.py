@@ -34,6 +34,8 @@ class ProxyArchConfig:
     hidden_dim: int = 64
     num_proxy_layers: int = 2
     sliding_window_tokens: int = 256
+    vision_encoder_type: str = "vit_l"
+    projector_type: str = "mlp_2x"
 
 
 class ProxyAttentionMixer:

@@ -196,6 +196,9 @@ class BenchmarkSpec(StrictContractModel):
     truth_path: str = Field(min_length=1)
     max_vram_mb: float = Field(gt=0.0)
     min_fps: float = Field(gt=0.0)
+    max_hallucination_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_format_compliance_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_general_retention_score: float | None = Field(default=None, ge=0.0, le=1.0)
     description: str = ""
 
 

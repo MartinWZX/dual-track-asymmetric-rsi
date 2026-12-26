@@ -28,11 +28,14 @@ _ALLOWED_CACHE_ENV_KEYS: frozenset[str] = frozenset(
         "TORCH_HOME",
         "PADDLE_HOME",
         "YOLO_CONFIG_DIR",
-        "ULTRALYTICS_CONFIG_DIR",
         "XDG_CACHE_HOME",
         "MPLCONFIGDIR",
     }
 )
+_FORBIDDEN_COPYLEFT_LICENSE_RE = re.compile(
+    r"(?i)(?:^|\b)(?:a?gpl|lgpl|sspl|busl)(?:\b|[-_\d])"
+)
+_FORBIDDEN_COPYLEFT_URL_RE = re.compile(r"(?i)\bultralytics\b")
 _ALLOWED_TRAINING_ENV_KEYS: frozenset[str] = frozenset(
     {
         "OMP_NUM_THREADS",
@@ -75,6 +78,49 @@ def _validate_relative_path(raw_path: str, field_name: str) -> str:
     return posix.as_posix()
 
 
+class HardCaseFeedbackItem(StrictContractModel):
+    """Aggregated error-bucket recommendation for human active-learning annotation."""
+
+    bucket: str = Field(min_length=1)
+    count: int = Field(ge=0)
+    share: float = Field(ge=0.0, le=1.0)
+    recommendation: str = Field(min_length=1)
+
+
+class HardCaseFeedbackSummary(StrictContractModel):
+    """Privacy-safe hard-case feedback exported for targeted human data collection."""
+
+    total_errors: int = Field(ge=0)
+    top_buckets: tuple[HardCaseFeedbackItem, ...] = ()
+    export_path: str | None = None
+    notes: str = ""
+
+
+class ExternalResourceConstraints(StrictContractModel):
+    """Hard local compute/memory/quality constraints participating in promotion gates."""
+
+    max_vram_mb: float | None = Field(default=None, gt=0.0)
+    max_train_time_sec: float | None = Field(default=None, gt=0.0)
+    min_effective_fps: float | None = Field(default=None, gt=0.0)
+    max_hallucination_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_format_compliance_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_general_retention_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    target_primary_score: float | None = None
+    min_promotion_delta: float = Field(default=0.0, ge=0.0)
+    max_oom_retries: int = Field(default=2, ge=0, le=5)
+    confirm_seeds: tuple[int, ...] = ()
+
+    @field_validator("confirm_seeds")
+    @classmethod
+    def _validate_confirm_seeds(cls, value: tuple[int, ...]) -> tuple[int, ...]:
+        if len(value) > 5:
+            raise ValueError("confirm_seeds accepts at most 5 seeds")
+        for seed in value:
+            if seed < 0:
+                raise ValueError(f"confirm_seeds values must be non-negative, got {seed}")
+        return value
+
+
 class ExternalMetricsMapping(StrictContractModel):
     """Maps parsed metric keys emitted by an external training repo into standardized metrics."""
 
@@ -85,6 +131,18 @@ class ExternalMetricsMapping(StrictContractModel):
     peak_vram_mb_key: str | None = "peak_vram_mb"
     error_buckets_key: str = Field(default="error_buckets", min_length=1)
     aux_metric_keys: tuple[str, ...] = ()
+    format_compliance_key: str | None = None
+    hallucination_rate_key: str | None = None
+    general_retention_key: str | None = None
+    grounding_acc_metric: str | None = None
+    concept_presence_acc_metric: str | None = None
+    retrieval_recall_at_k_metric: str | None = None
+    map50_key: str | None = None
+    map50_95_key: str | None = None
+    miou_key: str | None = None
+    dice_key: str | None = None
+    top1_acc_key: str | None = None
+    top5_acc_key: str | None = None
     higher_is_better: bool = True
 
 
@@ -247,7 +305,16 @@ class ExternalRepoMountSpec(StrictContractModel):
     git_ref: str = Field(default="main", min_length=1)
     license_spdx: str = Field(default="Apache-2.0", min_length=1)
     train_entrypoint: tuple[str, ...] = Field(min_length=1)
+    smoke_entrypoint: tuple[str, ...] | None = None
+    smoke_timeout_sec: float | None = Field(default=None, gt=0.0, le=600.0)
     eval_entrypoint: tuple[str, ...] | None = None
+    eval_script_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    sealed_holdout_entrypoint: tuple[str, ...] | None = None
+    export_entrypoint: tuple[str, ...] | None = None
+    export_output_subdir: str = Field(default="exported_model", min_length=1)
+    resource_constraints: ExternalResourceConstraints = Field(
+        default_factory=ExternalResourceConstraints
+    )
     metrics_output_path: str = Field(default="metrics.json", min_length=1)
     metrics_mapping: ExternalMetricsMapping = Field(default_factory=ExternalMetricsMapping)
     input_contract: ExternalInputContract = Field(default_factory=ExternalInputContract)
@@ -255,7 +322,7 @@ class ExternalRepoMountSpec(StrictContractModel):
     mutable_axes: tuple[AxisSpec, ...] = Field(min_length=1)
     training_modes: tuple[str, ...] = ("full_ft", "peft_lora")
     learning_paradigms: tuple[str, ...] = ("supervised",)
-    train_timeout_sec: float | None = Field(default=None, gt=0.0, le=3600.0)
+    train_timeout_sec: float | None = Field(default=None, gt=0.0, le=86400.0)
     shared_cache_subdirs: dict[str, str] = Field(default_factory=dict)
     constraints_hint: str = Field(default="", max_length=1000)
     pipeline_status: PipelineStatus = "draft"
@@ -278,6 +345,21 @@ class ExternalRepoMountSpec(StrictContractModel):
             raise ValueError("github_url must not contain embedded credentials")
         if parts.query or parts.fragment:
             raise ValueError("github_url must not contain query or fragment components")
+        if _FORBIDDEN_COPYLEFT_URL_RE.search(stripped):
+            raise ValueError("github_url referencing forbidden package 'ultralytics' is blocked")
+        return stripped
+
+    @field_validator("license_spdx")
+    @classmethod
+    def _validate_license_spdx(cls, value: str) -> str:
+        _reject_nul(value, "license_spdx")
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("license_spdx must be non-empty")
+        if _FORBIDDEN_COPYLEFT_LICENSE_RE.search(stripped):
+            raise ValueError(
+                "Copyleft licenses (AGPL/GPL/LGPL/SSPL/BUSL) are forbidden by repository policy"
+            )
         return stripped
 
     @field_validator("local_path")
@@ -312,20 +394,30 @@ class ExternalRepoMountSpec(StrictContractModel):
             cleaned.append(token)
         return tuple(cleaned)
 
-    @field_validator("eval_entrypoint")
+    @field_validator(
+        "smoke_entrypoint",
+        "eval_entrypoint",
+        "sealed_holdout_entrypoint",
+        "export_entrypoint",
+    )
     @classmethod
-    def _validate_eval_entrypoint(cls, value: tuple[str, ...] | None) -> tuple[str, ...] | None:
+    def _validate_optional_entrypoint(cls, value: tuple[str, ...] | None) -> tuple[str, ...] | None:
         if value is None:
             return None
         if not value:
             return None
         cleaned: list[str] = []
         for token in value:
-            _reject_nul(token, "eval_entrypoint")
+            _reject_nul(token, "entrypoint")
             if not token.strip():
-                raise ValueError("eval_entrypoint tokens must be non-empty")
+                raise ValueError("entrypoint tokens must be non-empty")
             cleaned.append(token)
         return tuple(cleaned)
+
+    @field_validator("export_output_subdir")
+    @classmethod
+    def _validate_export_output_subdir(cls, value: str) -> str:
+        return _validate_relative_path(value, "export_output_subdir")
 
     @field_validator("metrics_output_path")
     @classmethod
@@ -404,7 +496,16 @@ class ExternalRepoMountSpec(StrictContractModel):
             "track_id": self.track_id.value,
             "model_family": self.model_family,
             "train_entrypoint": list(self.train_entrypoint),
+            "smoke_entrypoint": list(self.smoke_entrypoint) if self.smoke_entrypoint else None,
+            "smoke_timeout_sec": self.smoke_timeout_sec,
             "eval_entrypoint": list(self.eval_entrypoint) if self.eval_entrypoint else None,
+            "eval_script_sha256": self.eval_script_sha256,
+            "sealed_holdout_entrypoint": (
+                list(self.sealed_holdout_entrypoint) if self.sealed_holdout_entrypoint else None
+            ),
+            "export_entrypoint": list(self.export_entrypoint) if self.export_entrypoint else None,
+            "export_output_subdir": self.export_output_subdir,
+            "resource_constraints": self.resource_constraints.model_dump(mode="json"),
             "metrics_output_path": self.metrics_output_path,
             "metrics_mapping": self.metrics_mapping.model_dump(mode="json"),
             "input_contract": self.input_contract.model_dump(mode="json"),
@@ -482,6 +583,19 @@ class ExternalTrainingMetrics(StrictContractModel):
     val_loss: float | None = None
     effective_fps: float = Field(default=0.0, ge=0.0)
     peak_vram_mb: float = Field(default=0.0, ge=0.0)
+    elapsed_sec: float = Field(default=0.0, ge=0.0)
+    format_compliance_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    hallucination_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    general_retention_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    visual_grounding_acc: float | None = Field(default=None, ge=0.0, le=1.0)
+    concept_presence_acc: float | None = Field(default=None, ge=0.0, le=1.0)
+    retrieval_recall_at_k: float | None = Field(default=None, ge=0.0, le=1.0)
+    map_50: float | None = Field(default=None, ge=0.0, le=1.0)
+    map_50_95: float | None = Field(default=None, ge=0.0, le=1.0)
+    miou: float | None = Field(default=None, ge=0.0, le=1.0)
+    dice: float | None = Field(default=None, ge=0.0, le=1.0)
+    top1_accuracy: float | None = Field(default=None, ge=0.0, le=1.0)
+    top5_accuracy: float | None = Field(default=None, ge=0.0, le=1.0)
     error_buckets: dict[str, int] = Field(default_factory=dict)
     aux_metrics: dict[str, float] = Field(default_factory=dict)
 
@@ -501,6 +615,12 @@ class GenerationComparisonResult(StrictContractModel):
     commit_hash: str = Field(min_length=1)
     metrics: ExternalTrainingMetrics
     reason: str = ""
+    veto_reasons: tuple[str, ...] = ()
+    target_reached: bool = False
+    recovered_from_error: bool = False
+    smoke_passed: bool | None = None
+    oom_backoff_attempts: int = Field(default=0, ge=0)
+    seed_scores: tuple[float, ...] = ()
 
 
 def load_external_repos_config(path: Path) -> ExternalReposConfig:
@@ -523,8 +643,11 @@ __all__ = [
     "ExternalRepoMountSpec",
     "ExternalRepoOnboardingPlan",
     "ExternalReposConfig",
+    "ExternalResourceConstraints",
     "ExternalTrainingMetrics",
     "GenerationComparisonResult",
+    "HardCaseFeedbackItem",
+    "HardCaseFeedbackSummary",
     "OutputParserFormat",
     "OutputSource",
     "PipelineStatus",

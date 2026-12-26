@@ -679,6 +679,9 @@ def test_track_a_judge_cli_exact_match_and_f1(tmp_path: Path) -> None:
     assert out_ok.sample_count == 2
     assert out_ok.sample_ids == ("s1", "s2")
     assert out_ok.applied_constraints_sha256 == expected_sha
+    assert out_ok.details["format_compliance_rate"] == pytest.approx(1.0)
+    assert out_ok.details["hallucination_rate"] == pytest.approx(0.0)
+    assert out_ok.details["general_retention_score"] == pytest.approx(1.0)
 
     proc_part = subprocess.run(
         [
@@ -771,6 +774,10 @@ def test_track_b_judge_cli_iou_and_label_accuracy(tmp_path: Path) -> None:
     assert out_ok.sample_count == 2
     assert out_ok.sample_ids == ("b1", "b2")
     assert out_ok.applied_constraints_sha256 == expected_sha
+    assert out_ok.details["map_50"] == pytest.approx(1.0)
+    assert out_ok.details["map_50_95"] == pytest.approx(1.0)
+    assert out_ok.details["mean_dice"] == pytest.approx(1.0)
+    assert out_ok.details["top1_accuracy"] == pytest.approx(1.0)
 
     proc_bad = subprocess.run(
         [
@@ -1517,3 +1524,63 @@ def test_verify_readonly_hash_cli_generate_and_verify_on_tmp_repo(tmp_path: Path
         check=False,
     )
     assert tamper_proc.returncode != 0
+
+
+def test_judge_adapter_enforces_optional_track_a_quality_vetoes(tmp_path: Path) -> None:
+    """Verify JudgeAdapter vetoes hallucination, format, and retention thresholds."""
+    from src.contracts.schemas.common import ReproQuadruple
+    from src.contracts.schemas.config import BenchmarkSpec
+    from src.contracts.schemas.eval_report import HardwareTelemetry
+    from src.runtime.judge_adapter import JudgeAdapter
+
+    truth_path = tmp_path / "truth.jsonl"
+    truth_path.write_text(
+        '{"sample_id":"s1","target":{"answer_text":"{\\"ok\\": true}"},"error_bucket":"general"}\n',
+        encoding="utf-8",
+    )
+    preds_path = tmp_path / "preds.jsonl"
+    preds_path.write_text(
+        '{"sample_id":"s1","prediction":{"answer_text":"wrong hallucinated free text"}}\n',
+        encoding="utf-8",
+    )
+    bench = BenchmarkSpec(
+        benchmark_id="ci_mock_a",
+        track_id=TrackId.TRACK_A,
+        tier="ci_mock",
+        inputs_path="eval_readonly/datasets/ci_mock_inputs.jsonl",
+        truth_path=str(truth_path),
+        max_vram_mb=4096.0,
+        min_fps=5.0,
+        max_hallucination_rate=0.10,
+        min_format_compliance_rate=0.90,
+        min_general_retention_score=0.80,
+    )
+    tel = HardwareTelemetry(
+        peak_vram_mb=100.0,
+        vram_scope="cpu_mock_zero",
+        elapsed_sec=0.1,
+        effective_fps=10.0,
+        exit_code=0,
+        timed_out=False,
+        oom=False,
+        sample_count=1,
+    )
+    repro = ReproQuadruple(
+        code_commit_hash="a" * 40,
+        harness_commit_hash="b" * 40,
+        eval_manifest_sha256="c" * 64,
+        config_sha256="d" * 64,
+    )
+    adapter = JudgeAdapter(repo_root=_REPO_ROOT)
+    report = adapter.evaluate(
+        benchmark=bench,
+        predictions_path=preds_path,
+        telemetry=tel,
+        repro=repro,
+        island_id="island-0",
+        judge_module="eval_readonly.judges.track_a_judge",
+    )
+    assert report.valid is False
+    assert any(r.startswith("hallucination_exceeded:") for r in report.veto_reasons)
+    assert any(r.startswith("format_compliance_below_min:") for r in report.veto_reasons)
+    assert any(r.startswith("general_retention_below_min:") for r in report.veto_reasons)

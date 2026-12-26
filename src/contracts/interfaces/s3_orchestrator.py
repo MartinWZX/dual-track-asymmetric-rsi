@@ -77,6 +77,7 @@ class SchedulerProtocol(Protocol):
         island_id: str = "island-0",
         ab_arm: AbArm = "none",
         meta_revision_id: int | None = None,
+        user_prompt: str = "",
     ) -> EvalReport: ...
 
 

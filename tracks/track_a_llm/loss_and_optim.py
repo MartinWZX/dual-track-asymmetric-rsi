@@ -30,6 +30,9 @@ class LlmLossAndOptimConfig:
     lr_schedule: str = "cosine"
     warmup_ratio: float = DEFAULT_WARMUP_RATIO
     min_lr_ratio: float = DEFAULT_MIN_LR_RATIO
+    loss_mask_prompt_tokens: bool = True
+    loss_mask_visual_tokens: bool = True
+    vision_encoder_lr_mult: float = 0.10
 
 
 def compute_llm_training_loss(

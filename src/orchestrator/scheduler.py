@@ -219,6 +219,7 @@ class OrchestratorScheduler:
         axis_id: str,
         parent_commit: str,
         anchor_score: float,
+        user_prompt: str = "",
     ) -> FailureSliceSummary:
         prev = self._last_reports.get((track_id, benchmark_id))
         last_cmp = self._last_comparisons.get((track_id, benchmark_id))
@@ -229,14 +230,19 @@ class OrchestratorScheduler:
             gen_suffix = (
                 f";incumbent_score={base_score:.4f};last_outcome={outcome};last_delta={delta:+.4f}"
             )
+        cleaned_prompt = user_prompt.strip()
         if prev is not None:
+            veto_suffix = (
+                f";prev_vetoes={','.join(prev.veto_reasons)}" if prev.veto_reasons else ""
+            )
             return FailureSliceSummary(
                 track_id=track_id,
                 benchmark_id=benchmark_id,
                 total_samples=sum(prev.error_buckets.values()),
                 error_buckets=dict(prev.error_buckets),
                 avg_primary_score=prev.primary_score,
-                notes=f"axis={axis_id};parent={parent_commit[:12]}{gen_suffix}",
+                notes=f"axis={axis_id};parent={parent_commit[:12]}{gen_suffix}{veto_suffix}",
+                user_prompt=cleaned_prompt,
             )
         return FailureSliceSummary(
             track_id=track_id,
@@ -245,6 +251,7 @@ class OrchestratorScheduler:
             error_buckets={},
             avg_primary_score=anchor_score,
             notes=f"axis={axis_id};parent={parent_commit[:12]}{gen_suffix}",
+            user_prompt=cleaned_prompt,
         )
 
     def _should_advance_frontier(
@@ -285,6 +292,7 @@ class OrchestratorScheduler:
         island_id: str = "island-0",
         ab_arm: AbArm = "none",
         meta_revision_id: int | None = None,
+        user_prompt: str = "",
     ) -> EvalReport:
         """Execute one manifest-verified, axis-frozen proposal, sandbox, and judge cycle."""
         benchmark = self._benchmarks.benchmarks[benchmark_id]
@@ -333,6 +341,7 @@ class OrchestratorScheduler:
             axis_id=axis.axis_id,
             parent_commit=parent_commit,
             anchor_score=prior_anchor_score,
+            user_prompt=user_prompt,
         )
 
         if self._retriever is not None:

@@ -25,6 +25,11 @@ class TrainRecipe:
     grad_clip_ratio: float = DEFAULT_GRAD_CLIP_RATIO
     pseudo_label_threshold: float = 0.75
     contrastive_temp: float = 0.07
+    backbone_lr_mult: float = 0.10
+    freeze_backbone_epochs: int = 1
+    freeze_text_encoder_epochs: int = 2
+    drop_path_rate: float = 0.10
+    use_amp: bool = True
 
 
 def run_vision_training_loop(

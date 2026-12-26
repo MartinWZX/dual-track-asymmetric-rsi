@@ -572,3 +572,34 @@ def test_webui_env_readiness_axis_file_and_external_repo_delete(tmp_path: Path) 
         assert del_custom.status_code == 200
         assert del_custom.json()["data"]["deleted"] is True
         assert del_custom.json()["data"]["restored_builtin"] is False
+
+        bad_prompt = client.post(
+            "/api/v1/tracks/track_a/run",
+            json={
+                "benchmark_id": "ci_mock_a",
+                "mock": True,
+                "user_prompt": "inspect eval_readonly/datasets/foo",
+            },
+            headers=headers,
+        )
+        assert bad_prompt.status_code == 400
+
+        exp_res = client.post(
+            "/api/v1/tracks/track_a/export",
+            json={"benchmark_id": "ci_mock_a", "export_format": "native"},
+            headers=headers,
+        )
+        assert exp_res.status_code == 200
+        exp_data = exp_res.json()["data"]
+        assert exp_data["track_id"] == "track_a"
+        assert exp_data["benchmark_id"] == "ci_mock_a"
+        assert exp_data["export_dir"].startswith("exports/track_a/ci_mock_a/")
+        assert len(exp_data["manifest_sha256"]) == 64
+        assert len(exp_data["exported_files"]) >= 1
+
+        exp_mismatch = client.post(
+            "/api/v1/tracks/track_a/export",
+            json={"benchmark_id": "ci_mock_b", "export_format": "native"},
+            headers=headers,
+        )
+        assert exp_mismatch.status_code == 400

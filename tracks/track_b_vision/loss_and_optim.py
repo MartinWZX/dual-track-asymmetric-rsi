@@ -22,7 +22,11 @@ class LossAndOptimConfig:
     focal_gamma: float = 2.0
     box_l1_weight: float = DEFAULT_BOX_L1_WEIGHT
     giou_weight: float = DEFAULT_GIOU_WEIGHT
+    ciou_weight: float = 0.25
     mask_dice_weight: float = DEFAULT_MASK_DICE_WEIGHT
+    cross_entropy_weight: float = 0.20
+    sigmoid_contrastive_weight: float = 0.0
+    presence_loss_weight: float = 0.0
     label_smoothing: float = DEFAULT_LABEL_SMOOTHING
     optimizer_name: str = "adamw"
     weight_decay: float = DEFAULT_WEIGHT_DECAY

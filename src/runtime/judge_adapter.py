@@ -186,6 +186,38 @@ class JudgeAdapter:
         if not sample_ids_match:
             veto_reasons.append("sample_id_mismatch")
 
+        details = judge_output.details
+        if (
+            benchmark.max_hallucination_rate is not None
+            and isinstance((raw_hall := details.get("hallucination_rate")), (int, float))
+            and not isinstance(raw_hall, bool)
+            and float(raw_hall) > benchmark.max_hallucination_rate
+        ):
+            veto_reasons.append(
+                f"hallucination_exceeded:{float(raw_hall):.4f}"
+                f">{benchmark.max_hallucination_rate:.4f}"
+            )
+        if (
+            benchmark.min_format_compliance_rate is not None
+            and isinstance((raw_fmt := details.get("format_compliance_rate")), (int, float))
+            and not isinstance(raw_fmt, bool)
+            and float(raw_fmt) < benchmark.min_format_compliance_rate
+        ):
+            veto_reasons.append(
+                f"format_compliance_below_min:{float(raw_fmt):.4f}"
+                f"<{benchmark.min_format_compliance_rate:.4f}"
+            )
+        if (
+            benchmark.min_general_retention_score is not None
+            and isinstance((raw_ret := details.get("general_retention_score")), (int, float))
+            and not isinstance(raw_ret, bool)
+            and float(raw_ret) < benchmark.min_general_retention_score
+        ):
+            veto_reasons.append(
+                f"general_retention_below_min:{float(raw_ret):.4f}"
+                f"<{benchmark.min_general_retention_score:.4f}"
+            )
+
         return EvalReport(
             track_id=benchmark.track_id,
             benchmark_id=benchmark.benchmark_id,

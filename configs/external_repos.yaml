@@ -15,6 +15,14 @@ repos:
       - "train.py"
       - "--metrics-out"
       - "{metrics_path}"
+    smoke_entrypoint:
+      - "python"
+      - "train.py"
+      - "--max-steps"
+      - "2"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_timeout_sec: 60.0
     eval_entrypoint: null
     metrics_output_path: "metrics.json"
     metrics_mapping:
@@ -25,14 +33,26 @@ repos:
       peak_vram_mb_key: peak_vram_mb
       error_buckets_key: error_buckets
       aux_metric_keys: []
+      format_compliance_key: format_compliance
+      hallucination_rate_key: hallucination_rate
+      general_retention_key: general_retention
+      grounding_acc_metric: visual_grounding_acc
       higher_is_better: true
+    resource_constraints:
+      max_vram_mb: 16000.0
+      max_hallucination_rate: 0.15
+      min_format_compliance_rate: 0.90
+      min_general_retention_score: 0.85
+      min_promotion_delta: 0.002
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
     mutable_axes:
       - axis_id: local_prompt_harness
         description: "Layer 1: Local system prompt and interaction harness templates"
         mutable_files:
           - "prompts/system_prompt.md"
       - axis_id: data_and_training
-        description: "Layer 2: Data curation, Full FT / PEFT, and SFT / RL / self-supervised recipe"
+        description: "Layer 2: Data curation, Full FT / PEFT, and SFT / RLHF / DPO / GRPO / self-supervised recipe"
         mutable_files:
           - "recipes/train_config.py"
       - axis_id: model_arch_loss_optim
@@ -47,6 +67,9 @@ repos:
     learning_paradigms:
       - supervised
       - reinforcement
+      - rlhf
+      - dpo
+      - grpo
       - unsupervised
     enabled: false
 
@@ -64,6 +87,14 @@ repos:
       - "main.py"
       - "--output_dir"
       - "{run_dir}"
+    smoke_entrypoint:
+      - "python"
+      - "main.py"
+      - "--epochs"
+      - "1"
+      - "--output_dir"
+      - "{run_dir}"
+    smoke_timeout_sec: 60.0
     eval_entrypoint: null
     metrics_output_path: "metrics.json"
     metrics_mapping:
@@ -74,7 +105,13 @@ repos:
       peak_vram_mb_key: peak_vram_mb
       error_buckets_key: error_buckets
       aux_metric_keys: []
+      map50_key: map_50
+      map50_95_key: map_50_95
       higher_is_better: true
+    resource_constraints:
+      max_vram_mb: 16000.0
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
     mutable_axes:
       - axis_id: data_and_training
         description: "Layer 1 (no prompt): Vision data augmentation, Full FT / PEFT, supervised/RL/self-supervised training"
@@ -108,6 +145,14 @@ repos:
       - "train.py"
       - "--metrics-out"
       - "{metrics_path}"
+    smoke_entrypoint:
+      - "python"
+      - "train.py"
+      - "--max-steps"
+      - "2"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_timeout_sec: 60.0
     eval_entrypoint: null
     metrics_output_path: "metrics.json"
     metrics_mapping:
@@ -118,7 +163,13 @@ repos:
       peak_vram_mb_key: peak_vram_mb
       error_buckets_key: error_buckets
       aux_metric_keys: []
+      miou_key: miou
+      dice_key: dice
       higher_is_better: true
+    resource_constraints:
+      max_vram_mb: 16000.0
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
     mutable_axes:
       - axis_id: data_and_training
         description: "Layer 1 (no prompt): Segmentation data augmentation, denoising, Full FT / PEFT, and training paradigm"
@@ -136,4 +187,514 @@ repos:
       - supervised
       - reinforcement
       - unsupervised
+    enabled: false
+
+  siglip_official_vision:
+    repo_id: siglip_official_vision
+    track_id: track_b
+    display_name: "SigLIP Official Vision Encoder Repo"
+    model_family: siglip
+    github_url: "https://github.com/google-research/big_vision"
+    local_path: "workspace/mounted_repos/siglip_official_vision"
+    git_ref: main
+    license_spdx: "Apache-2.0"
+    train_entrypoint:
+      - "python"
+      - "train.py"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_entrypoint:
+      - "python"
+      - "train.py"
+      - "--max-steps"
+      - "2"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_timeout_sec: 60.0
+    eval_entrypoint: null
+    metrics_output_path: "metrics.json"
+    metrics_mapping:
+      primary_score_key: primary_score
+      train_loss_key: train_loss
+      val_loss_key: val_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      top1_acc_key: top1_accuracy
+      top5_acc_key: top5_accuracy
+      retrieval_recall_at_k_metric: retrieval_recall_at_k
+      higher_is_better: true
+    resource_constraints:
+      max_vram_mb: 16000.0
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
+    constraints_hint: "SigLIP: use pairwise Sigmoid contrastive loss (small-batch friendly) and normalize short label phrases strictly in Layer 1 data engineering."
+    mutable_axes:
+      - axis_id: data_and_training
+        description: "Layer 1 (no prompt): Image transforms, hard-example mining, Full FT / PEFT & contrastive/supervised training"
+        mutable_files:
+          - "data/transforms.py"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 2 (no prompt): SigLIP backbone/head, sigmoid contrastive loss, optimizer & LR schedule"
+        mutable_files:
+          - "models/loss_and_optim.py"
+    training_modes:
+      - full_ft
+      - peft_lora
+      - peft_adapter
+    learning_paradigms:
+      - supervised
+      - unsupervised
+    enabled: false
+
+  vit_timm_vision:
+    repo_id: vit_timm_vision
+    track_id: track_b
+    display_name: "ViT (timm) Classification Repo"
+    model_family: vit
+    github_url: "https://github.com/huggingface/pytorch-image-models"
+    local_path: "workspace/mounted_repos/vit_timm_vision"
+    git_ref: main
+    license_spdx: "Apache-2.0"
+    train_entrypoint:
+      - "python"
+      - "train.py"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_entrypoint:
+      - "python"
+      - "train.py"
+      - "--max-steps"
+      - "2"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_timeout_sec: 60.0
+    eval_entrypoint: null
+    metrics_output_path: "metrics.json"
+    metrics_mapping:
+      primary_score_key: primary_score
+      train_loss_key: train_loss
+      val_loss_key: val_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      top1_acc_key: top1_accuracy
+      top5_acc_key: top5_accuracy
+      higher_is_better: true
+    resource_constraints:
+      max_vram_mb: 16000.0
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
+    constraints_hint: "ViT (timm): tune MixUp/CutMix, DropPath, layer-wise LR decay, and EMA; zero knowledge distillation."
+    mutable_axes:
+      - axis_id: data_and_training
+        description: "Layer 1 (no prompt): MixUp/CutMix, multi-scale resize, layerwise LR, DropPath & EMA"
+        mutable_files:
+          - "data/augment.py"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 2 (no prompt): ViT block tuning, Cross-Entropy/label smoothing, optimizer & LR schedule"
+        mutable_files:
+          - "models/loss_and_optim.py"
+    training_modes:
+      - full_ft
+      - peft_lora
+      - peft_adapter
+    learning_paradigms:
+      - supervised
+      - unsupervised
+    enabled: false
+
+  yolox_apache_vision:
+    repo_id: yolox_apache_vision
+    track_id: track_b
+    display_name: "YOLOX (Apache-2.0) Detection Repo"
+    model_family: yolox
+    github_url: "https://github.com/Megvii-BaseDetection/YOLOX"
+    local_path: "workspace/mounted_repos/yolox_apache_vision"
+    git_ref: main
+    license_spdx: "Apache-2.0"
+    train_entrypoint:
+      - "python"
+      - "tools/train.py"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_entrypoint:
+      - "python"
+      - "tools/train.py"
+      - "--max-steps"
+      - "2"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_timeout_sec: 60.0
+    eval_entrypoint: null
+    metrics_output_path: "metrics.json"
+    metrics_mapping:
+      primary_score_key: primary_score
+      train_loss_key: train_loss
+      val_loss_key: val_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      map50_key: map_50
+      map50_95_key: map_50_95
+      higher_is_better: true
+    resource_constraints:
+      max_vram_mb: 16000.0
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
+    mutable_axes:
+      - axis_id: data_and_training
+        description: "Layer 1 (no prompt): Mosaic/MixUp/CutMix, hard-example mining, freeze/unfreeze & EMA"
+        mutable_files:
+          - "yolox/data/data_augment.py"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 2 (no prompt): Backbone/Neck/Head fusion, CIoU/GIoU/Focal loss, optimizer & LR schedule"
+        mutable_files:
+          - "yolox/models/losses.py"
+    training_modes:
+      - full_ft
+      - peft_lora
+      - peft_adapter
+    learning_paradigms:
+      - supervised
+    enabled: false
+
+  llamafactory_llm_vlm:
+    repo_id: llamafactory_llm_vlm
+    track_id: track_a
+    display_name: "LLaMA-Factory Text & Multimodal VLM Repo"
+    model_family: llamafactory
+    github_url: "https://github.com/hiyouga/LLaMA-Factory"
+    local_path: "workspace/mounted_repos/llamafactory_llm_vlm"
+    git_ref: main
+    license_spdx: "Apache-2.0"
+    train_entrypoint:
+      - "llamafactory-cli"
+      - "train"
+      - "{config_path}"
+    smoke_entrypoint:
+      - "llamafactory-cli"
+      - "train"
+      - "{config_path}"
+      - "--max_steps"
+      - "2"
+    smoke_timeout_sec: 120.0
+    eval_entrypoint: null
+    metrics_output_path: "trainer_log.jsonl"
+    metrics_mapping:
+      primary_score_key: eval_loss
+      train_loss_key: loss
+      val_loss_key: eval_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      format_compliance_key: format_compliance
+      hallucination_rate_key: hallucination_rate
+      general_retention_key: general_retention
+      grounding_acc_metric: visual_grounding_acc
+      higher_is_better: false
+    output_parser:
+      format: jsonl_last
+      source: file
+    resource_constraints:
+      max_vram_mb: 24000.0
+      max_hallucination_rate: 0.15
+      min_format_compliance_rate: 0.90
+      min_general_retention_score: 0.85
+      min_promotion_delta: 0.002
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
+    mutable_axes:
+      - axis_id: local_prompt_harness
+        description: "Layer 1: System prompt, visual-grounding anti-hallucination cues, and local harness templates"
+        mutable_files:
+          - "prompts/system_prompt.md"
+      - axis_id: data_and_training
+        description: "Layer 2: Text/VLM data cleaning, image resolution/dynamic tiling, QLoRA/LoRA/Full FT, SFT/DPO/GRPO"
+        mutable_files:
+          - "recipes/train_config.yaml"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 3: Vision encoder/projector selection, loss masking, optimizer, and differential LR schedule"
+        mutable_files:
+          - "recipes/loss_and_optim.yaml"
+    training_modes:
+      - full_ft
+      - peft_lora
+      - peft_qlora
+      - peft_adapter
+    learning_paradigms:
+      - supervised
+      - rlhf
+      - dpo
+      - grpo
+      - unsupervised
+    constraints_hint: "Text & VLM (Qwen-VL/InternVL/LLaVA): cap max_image_pixels & dynamic tiles; 7B+ Full FT (~88GB VRAM) exceeds single 24-48GB GPU so default to QLoRA/LoRA (Full FT for 0.5B-3B); zero knowledge distillation."
+    enabled: false
+
+  axolotl_trl_llm:
+    repo_id: axolotl_trl_llm
+    track_id: track_a
+    display_name: "Axolotl / TRL Alignment & SFT Repo"
+    model_family: axolotl
+    github_url: "https://github.com/axolotl-ai-cloud/axolotl"
+    local_path: "workspace/mounted_repos/axolotl_trl_llm"
+    git_ref: main
+    license_spdx: "Apache-2.0"
+    train_entrypoint:
+      - "axolotl"
+      - "train"
+      - "{config_path}"
+    smoke_entrypoint:
+      - "axolotl"
+      - "train"
+      - "{config_path}"
+      - "--max_steps"
+      - "2"
+    smoke_timeout_sec: 120.0
+    eval_entrypoint: null
+    metrics_output_path: "trainer_log.jsonl"
+    metrics_mapping:
+      primary_score_key: eval_loss
+      train_loss_key: loss
+      val_loss_key: eval_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      format_compliance_key: format_compliance
+      hallucination_rate_key: hallucination_rate
+      general_retention_key: general_retention
+      higher_is_better: false
+    output_parser:
+      format: jsonl_last
+      source: file
+    resource_constraints:
+      max_vram_mb: 24000.0
+      max_hallucination_rate: 0.15
+      min_format_compliance_rate: 0.90
+      min_general_retention_score: 0.85
+      min_promotion_delta: 0.002
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
+    mutable_axes:
+      - axis_id: local_prompt_harness
+        description: "Layer 1: Prompt templates and local output verification harness"
+        mutable_files:
+          - "prompts/system_prompt.md"
+      - axis_id: data_and_training
+        description: "Layer 2: Dataset mix, Unsloth/PEFT backend settings, SFT/DPO/GRPO alignment"
+        mutable_files:
+          - "recipes/axolotl_config.yaml"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 3: Attention/RoPE/context settings, optimizer, gradient checkpointing, LR schedule"
+        mutable_files:
+          - "recipes/loss_and_optim.yaml"
+    training_modes:
+      - full_ft
+      - peft_lora
+      - peft_qlora
+      - peft_adapter
+    learning_paradigms:
+      - supervised
+      - rlhf
+      - dpo
+      - grpo
+      - unsupervised
+    train_timeout_sec: 43200.0
+    constraints_hint: "Use underscore YAML keys (avoid CLI dash mismatch); layered time budgets: 10-30m SFT vs overnight GRPO/RL; wrap Unsloth inside fixed template; zero knowledge distillation."
+    enabled: false
+
+  sam3_concept_vision:
+    repo_id: sam3_concept_vision
+    track_id: track_b
+    display_name: "SAM 3 Concept Segmentation Adapter Template"
+    model_family: sam3
+    github_url: "https://github.com/facebookresearch/sam3"
+    local_path: "workspace/mounted_repos/sam3_concept_vision"
+    git_ref: main
+    license_spdx: "SAM-License"
+    train_entrypoint:
+      - "python"
+      - "train.py"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_entrypoint:
+      - "python"
+      - "train.py"
+      - "--max-steps"
+      - "2"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_timeout_sec: 60.0
+    eval_entrypoint: null
+    metrics_output_path: "metrics.json"
+    metrics_mapping:
+      primary_score_key: primary_score
+      train_loss_key: train_loss
+      val_loss_key: val_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      miou_key: miou
+      dice_key: dice
+      concept_presence_acc_metric: concept_presence_acc
+      higher_is_better: true
+    resource_constraints:
+      max_vram_mb: 24000.0
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
+    mutable_axes:
+      - axis_id: data_and_training
+        description: "Layer 1 (no prompt): Image-mask-phrase triplet curation, atomic noun-phrase normalization, backbone+text freeze"
+        mutable_files:
+          - "data/augment.py"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 2 (no prompt): Fusion/Presence/Mask heads, dice/focal/presence loss weights, optimizer & AMP"
+        mutable_files:
+          - "modeling/loss.py"
+    training_modes:
+      - peft_lora
+      - peft_adapter
+      - full_ft
+    learning_paradigms:
+      - supervised
+      - unsupervised
+    constraints_hint: "SAM 3 (~848M): default freeze shared perception vision backbone + text encoder on 24-32GB GPU; normalize short atomic noun phrases strictly inside Layer 1 data engineering (no prompt/harness layer). License: SAM-License (review compliance before commercial use)."
+    enabled: false
+
+  mmdet_apache_vision:
+    repo_id: mmdet_apache_vision
+    track_id: track_b
+    display_name: "MMDetection (Apache-2.0) Detection Repo"
+    model_family: mmdet
+    github_url: "https://github.com/open-mmlab/mmdetection"
+    local_path: "workspace/mounted_repos/mmdet_apache_vision"
+    git_ref: main
+    license_spdx: "Apache-2.0"
+    train_entrypoint:
+      - "python"
+      - "tools/train.py"
+      - "{config_path}"
+      - "--work-dir"
+      - "{run_dir}"
+    smoke_entrypoint:
+      - "python"
+      - "tools/misc/print_config.py"
+      - "{config_path}"
+    smoke_timeout_sec: 45.0
+    eval_entrypoint: null
+    metrics_output_path: "**/*.log.json"
+    metrics_mapping:
+      primary_score_key: bbox_mAP
+      train_loss_key: loss
+      val_loss_key: val_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      map50_key: bbox_mAP_50
+      map50_95_key: bbox_mAP
+      higher_is_better: true
+    output_parser:
+      format: jsonl_last
+      source: file
+    resource_constraints:
+      max_vram_mb: 24000.0
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
+    mutable_axes:
+      - axis_id: data_and_training
+        description: "Layer 1 (no prompt): _base_-resolved augmentation, class balance, hard-example mining & freeze schedule"
+        mutable_files:
+          - "recipes/data_and_training.py"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 2 (no prompt): Backbone/Neck/Head, CIoU/GIoU/Focal loss weights, optimizer & LR schedule"
+        mutable_files:
+          - "recipes/model_arch_loss_optim.py"
+    training_modes:
+      - full_ft
+      - peft_lora
+      - peft_adapter
+    learning_paradigms:
+      - supervised
+    constraints_hint: "OpenMMLab MMDetection: smoke dry-run expands _base_ Python config inheritance to catch unpropagated overrides before training; avoid fragile whitespace in --cfg-options."
+    enabled: false
+
+  unsloth_trl_llm:
+    repo_id: unsloth_trl_llm
+    track_id: track_a
+    display_name: "Unsloth + TRL Fast QLoRA/GRPO Template"
+    model_family: unsloth
+    github_url: "https://github.com/unslothai/unsloth"
+    local_path: "workspace/mounted_repos/unsloth_trl_llm"
+    git_ref: main
+    license_spdx: "Apache-2.0"
+    train_entrypoint:
+      - "python"
+      - "recipes/unsloth_train.py"
+      - "--config"
+      - "{config_path}"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_entrypoint:
+      - "python"
+      - "recipes/unsloth_train.py"
+      - "--config"
+      - "{config_path}"
+      - "--max-steps"
+      - "2"
+      - "--metrics-out"
+      - "{metrics_path}"
+    smoke_timeout_sec: 120.0
+    eval_entrypoint: null
+    metrics_output_path: "metrics.json"
+    metrics_mapping:
+      primary_score_key: primary_score
+      train_loss_key: train_loss
+      val_loss_key: val_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      format_compliance_key: format_compliance
+      hallucination_rate_key: hallucination_rate
+      general_retention_key: general_retention
+      higher_is_better: true
+    resource_constraints:
+      max_vram_mb: 24000.0
+      max_hallucination_rate: 0.15
+      min_format_compliance_rate: 0.90
+      min_general_retention_score: 0.85
+      min_promotion_delta: 0.002
+      max_oom_retries: 2
+      confirm_seeds: [42, 1337]
+    mutable_axes:
+      - axis_id: local_prompt_harness
+        description: "Layer 1: System prompt, task templates, and local output validation harness"
+        mutable_files:
+          - "prompts/system_prompt.md"
+      - axis_id: data_and_training
+        description: "Layer 2: Dataset mix, Unsloth QLoRA/LoRA/Full FT params, and SFT/DPO/GRPO recipe"
+        mutable_files:
+          - "recipes/train_config.yaml"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 3: LoRA target modules, attention/RoPE/context settings, optimizer & LR schedule"
+        mutable_files:
+          - "recipes/loss_and_optim.yaml"
+    training_modes:
+      - peft_qlora
+      - peft_lora
+      - full_ft
+    learning_paradigms:
+      - supervised
+      - dpo
+      - grpo
+      - rlhf
+    train_timeout_sec: 43200.0
+    constraints_hint: "Fixed Python wrapper template prevents Unsloth version drift; supports 1.5B-14B QLoRA/GRPO on 24-48GB single GPU (layered time budget: 10-30m SFT vs overnight GRPO); zero knowledge distillation."
     enabled: false

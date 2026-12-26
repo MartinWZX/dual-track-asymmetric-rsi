@@ -10,7 +10,11 @@ from collections.abc import Mapping, Sequence
 import yaml
 from pydantic import ValidationError
 
-from src.contracts.exceptions import CloudEgressPrivacyError, PatchValidationError
+from src.contracts.exceptions import (
+    CloudEgressPrivacyError,
+    PatchValidationError,
+    ReadOnlyViolationError,
+)
 from src.contracts.interfaces.s1_outer import ApiRouterProtocol
 from src.contracts.redactor import contains_sensitive_data, redact_text
 from src.contracts.schemas.common import TrackId
@@ -268,6 +272,18 @@ _LLM_SIGNAL_TOKENS: tuple[str, ...] = (
     "peft",
     "qwen",
     "llama",
+    "llamafactory",
+    "llama-factory",
+    "axolotl",
+    "unsloth",
+    "qwen-vl",
+    "qwen2-vl",
+    "qwen2.5-vl",
+    "internvl",
+    "llava",
+    "vlm",
+    "grpo",
+    "dpo",
     "vllm",
     "sft",
     "trl",
@@ -281,10 +297,18 @@ _VISION_SIGNAL_TOKENS: tuple[str, ...] = (
     "paddleocr",
     "ppocr",
     "paddle",
+    "siglip",
+    "siglip2",
+    "vit",
     "sam",
     "sam2",
     "sam3",
     "detr",
+    "rtdetr",
+    "rt-detr",
+    "mmdet",
+    "openmmlab",
+    "yolox",
     "yolo",
     "timm",
     "torchvision",
@@ -296,22 +320,59 @@ _VISION_SIGNAL_TOKENS: tuple[str, ...] = (
     "ocr",
     "vision",
 )
+_VLM_FAMILIES: frozenset[str] = frozenset({"qwen_vl", "internvl", "llava"})
+_TRACK_A_FRAMEWORKS: frozenset[str] = frozenset({"llamafactory", "axolotl", *_VLM_FAMILIES})
+_VISION_FAMILIES: frozenset[str] = frozenset(
+    {
+        "siglip2",
+        "siglip",
+        "vit",
+        "detr",
+        "rtdetr",
+        "mmdet",
+        "sam3",
+        "sam2",
+        "sam",
+        "yolox",
+        "yolo",
+        "ppocrv6",
+        "ppocr",
+    }
+)
 
 
 def _match_family_and_framework(tokens: str) -> tuple[str, str]:
     for key, family, framework in (
+        ("qwen2.5-vl", "qwen_vl", "llamafactory+vlm"),
+        ("qwen2-vl", "qwen_vl", "llamafactory+vlm"),
+        ("qwen-vl", "qwen_vl", "llamafactory+vlm"),
+        ("qwenvl", "qwen_vl", "llamafactory+vlm"),
+        ("internvl", "internvl", "transformers+vlm"),
+        ("llava", "llava", "transformers+vlm"),
+        ("llamafactory", "llamafactory", "llamafactory"),
+        ("llama-factory", "llamafactory", "llamafactory"),
+        ("llama_factory", "llamafactory", "llamafactory"),
+        ("axolotl", "axolotl", "axolotl"),
+        ("mmdet", "mmdet", "openmmlab+mmdet"),
+        ("openmmlab", "mmdet", "openmmlab+mmdet"),
         ("qwen3", "qwen3", "transformers+peft"),
         ("qwen", "qwen", "transformers+peft"),
         ("llama", "llama", "transformers+peft"),
         ("paddleocr", "ppocrv6", "paddlepaddle"),
         ("ppocr", "ppocr", "paddlepaddle"),
+        ("siglip2", "siglip2", "pytorch+siglip"),
+        ("siglip", "siglip", "pytorch+siglip"),
         ("sam3", "sam3", "pytorch+sam3"),
         ("sam2", "sam2", "pytorch+sam2"),
         ("sam", "sam", "pytorch+sam"),
+        ("rtdetr", "rtdetr", "pytorch+detr"),
+        ("rt-detr", "rtdetr", "pytorch+detr"),
         ("detr", "detr", "pytorch+detr"),
+        ("yolox", "yolox", "pytorch+yolox"),
         ("yolo27", "yolo27", "pytorch+yolo"),
         ("yolo26", "yolo26", "pytorch+yolo"),
         ("yolo", "yolo", "pytorch+yolo"),
+        ("vit", "vit", "pytorch+timm"),
     ):
         if key in tokens:
             return family, framework
@@ -320,8 +381,18 @@ def _match_family_and_framework(tokens: str) -> tuple[str, str]:
 
 def build_heuristic_onboarding_plan(
     inspection: ExternalRepoInspectionSummary,
+    *,
+    user_prompt: str = "",
 ) -> ExternalRepoOnboardingPlan:
     """Deterministically route an inspected repo into Track A (3-layer) or Track B (2-layer)."""
+    if re.search(r"(?i)(?:^|\b)(?:a?gpl|lgpl|sspl|busl)(?:\b|[-_\d])", inspection.detected_license):
+        raise ReadOnlyViolationError(
+            f"Copyleft license {inspection.detected_license!r} is forbidden by repository policy"
+        )
+    if any(dep.strip().lower() == "ultralytics" for dep in inspection.dependency_hints):
+        raise ReadOnlyViolationError(
+            "Forbidden dependency 'ultralytics' detected (AGPL-3.0 policy)"
+        )
     primary_corpus = " ".join(
         [inspection.repo_id_hint, inspection.github_url or "", *inspection.top_level_entries]
     ).lower()
@@ -337,11 +408,15 @@ def build_heuristic_onboarding_plan(
 
     llm_hits = sum(1 for tok in _LLM_SIGNAL_TOKENS if tok in corpus)
     vis_hits = sum(1 for tok in _VISION_SIGNAL_TOKENS if tok in corpus)
-    is_track_a = llm_hits > vis_hits and llm_hits > 0
-    track_id = TrackId.TRACK_A if is_track_a else TrackId.TRACK_B
     model_family, framework = _match_family_and_framework(primary_corpus)
     if model_family == "custom":
         model_family, framework = _match_family_and_framework(corpus)
+    is_vision_family = model_family in _VISION_FAMILIES
+    is_forced_track_a = model_family in _TRACK_A_FRAMEWORKS
+    is_track_a = is_forced_track_a or (
+        (not is_vision_family) and llm_hits > vis_hits and llm_hits > 0
+    )
+    track_id = TrackId.TRACK_A if is_track_a else TrackId.TRACK_B
 
     existing = set(inspection.existing_recipe_files)
     data_file = (
@@ -460,14 +535,43 @@ def build_heuristic_onboarding_plan(
             higher_is_better=True,
         )
         output_parser = ExternalOutputParserSpec(format="csv_last_row", source="file")
-    elif "llamafactory-cli" in inspection.cli_entry_points:
+    elif "llamafactory-cli" in inspection.cli_entry_points or model_family == "llamafactory":
         entrypoint = ("llamafactory-cli", "train", "{config_path}")
         metrics_output_path = "trainer_log.jsonl"
         metrics_mapping = ExternalMetricsMapping(
             primary_score_key="eval_loss",
             train_loss_key="loss",
             val_loss_key="eval_loss",
+            grounding_acc_metric="visual_grounding_acc",
             higher_is_better=False,
+        )
+        output_parser = ExternalOutputParserSpec(format="jsonl_last", source="file")
+    elif "axolotl" in inspection.cli_entry_points or model_family == "axolotl":
+        entrypoint = ("axolotl", "train", "{config_path}")
+        metrics_output_path = "trainer_log.jsonl"
+        metrics_mapping = ExternalMetricsMapping(
+            primary_score_key="eval_loss",
+            train_loss_key="loss",
+            val_loss_key="eval_loss",
+            higher_is_better=False,
+        )
+        output_parser = ExternalOutputParserSpec(format="jsonl_last", source="file")
+    elif model_family == "mmdet":
+        entrypoint = (
+            "python",
+            "tools/train.py",
+            "{config_path}",
+            "--work-dir",
+            "{run_dir}",
+        )
+        metrics_output_path = "**/*.log.json"
+        metrics_mapping = ExternalMetricsMapping(
+            primary_score_key="bbox_mAP",
+            train_loss_key="loss",
+            val_loss_key="val_loss",
+            map50_key="bbox_mAP_50",
+            map50_95_key="bbox_mAP",
+            higher_is_better=True,
         )
         output_parser = ExternalOutputParserSpec(format="jsonl_last", source="file")
     elif inspection.training_candidates:
@@ -480,6 +584,45 @@ def build_heuristic_onboarding_plan(
     else:
         entrypoint = ("python", "train.py", "--metrics-out", "{metrics_path}")
 
+    auto_hints: list[str] = []
+    if model_family in _VLM_FAMILIES or model_family == "llamafactory":
+        metrics_mapping = metrics_mapping.model_copy(
+            update={"grounding_acc_metric": "visual_grounding_acc"}
+        )
+        auto_hints.append(
+            "Track A multimodal VLM/LLM: bound max_image_pixels and dynamic tiling; "
+            "use QLoRA/LoRA for >=7B (Full FT ~88GB VRAM -> 0.5B-3B only on single GPU); "
+            "zero knowledge distillation."
+        )
+    elif model_family == "sam3":
+        metrics_mapping = metrics_mapping.model_copy(
+            update={
+                "miou_key": "miou",
+                "dice_key": "dice",
+                "concept_presence_acc_metric": "concept_presence_acc",
+            }
+        )
+        auto_hints.append(
+            "SAM 3 (~848M): freeze shared vision backbone and text encoder on 24-32GB GPU; "
+            "normalize short atomic noun phrases strictly inside Layer 1 data engineering "
+            "(no prompt/harness layer)."
+        )
+    elif model_family in {"siglip", "siglip2"}:
+        metrics_mapping = metrics_mapping.model_copy(
+            update={"retrieval_recall_at_k_metric": "retrieval_recall_at_k"}
+        )
+        auto_hints.append(
+            "SigLIP: prefer pairwise Sigmoid contrastive loss (small-batch friendly) and "
+            "normalize short label phrases strictly inside Layer 1 data engineering."
+        )
+    elif model_family == "mmdet":
+        auto_hints.append(
+            "MMDetection: render/expand _base_ Python config in smoke dry-run before full "
+            "training to catch unpropagated overrides."
+        )
+
+    cleaned_prompt = user_prompt.strip()
+    combined_hint = "; ".join(part for part in [*auto_hints, cleaned_prompt] if part)[:1000]
     spec = ExternalRepoMountSpec(
         repo_id=inspection.repo_id_hint,
         track_id=track_id,
@@ -498,6 +641,7 @@ def build_heuristic_onboarding_plan(
         training_modes=training_modes,
         learning_paradigms=("supervised",),
         shared_cache_subdirs=cache_subdirs,
+        constraints_hint=combined_hint,
         pipeline_status="analyzed",
         enabled=True,
     )
@@ -631,6 +775,10 @@ class CloudPlanner:
             "retrieved_triplets": [t.model_dump(mode="json") for t in retrieved_triplets],
             "file_contents": compacted_files,
         }
+        cleaned_guidance = slice_summary.user_prompt.strip()
+        if cleaned_guidance:
+            _assert_safe_egress_text("user_guidance", cleaned_guidance)
+            payload_context["user_guidance"] = cleaned_guidance
 
         _assert_safe_egress_text("system_prompt", system_prompt)
         repair_feedback: str | None = None
@@ -673,11 +821,15 @@ class CloudPlanner:
         inspection: ExternalRepoInspectionSummary,
         harness_files: Mapping[str, str],
         mock: bool = False,
+        user_prompt: str = "",
     ) -> ExternalRepoOnboardingPlan:
         """Analyze an external repo once via Part 1 Skill+CLI+Schema to route Track A vs B."""
         _assert_safe_egress_value("inspection", inspection.model_dump(mode="python"))
+        cleaned_guidance = user_prompt.strip()
+        if cleaned_guidance:
+            _assert_safe_egress_text("user_guidance", cleaned_guidance)
         if mock:
-            return build_heuristic_onboarding_plan(inspection)
+            return build_heuristic_onboarding_plan(inspection, user_prompt=cleaned_guidance)
 
         core_harness = {
             path: content
@@ -694,25 +846,32 @@ class CloudPlanner:
             "1. Framework Inputs (suggested_spec.input_contract): dataset_dir, config_path, "
             "working_subdir, extra_placeholders, and allowlisted non-secret env_overrides. "
             "Mutable axis files may be .py, .yaml/.yml, .json, or .md.\n"
-            "2. Framework CLI (suggested_spec.train_entrypoint and optional eval_entrypoint): "
-            "invoke the repository's native CLI using placeholders {metrics_path}, "
-            "{worktree_dir}, {run_dir}, {log_path}, {dataset_dir}, {config_path}, or "
-            "{extra_placeholders}.\n"
+            "2. Framework CLI (suggested_spec.train_entrypoint, optional smoke_entrypoint & "
+            "eval_entrypoint): invoke the repository's native CLI using placeholders "
+            "{metrics_path}, {worktree_dir}, {run_dir}, {log_path}, {dataset_dir}, "
+            "{config_path}, {seed}, or {extra_placeholders}. Always declare smoke_entrypoint "
+            "when a fast dry-run / 10-step preflight exists.\n"
             "3. Framework Outputs (suggested_spec.output_parser + suggested_spec.metrics_mapping): "
             "choose the exact native format ('json', 'jsonl_last', 'csv_last_row', 'yaml', or "
             "'regex_log') and source ('file', 'train_log', 'eval_log', or 'combined_logs'). "
             "When format='regex_log', regex_patterns MUST provide 1-capture-group regexes "
             "including metrics_mapping.primary_score_key.\n"
-            "4. Asymmetric Track Routing: route LLM/NLP repos to track_a (<=3 layers: "
-            "local_prompt_harness, data_and_training, model_arch_loss_optim) and Vision/OCR/"
-            "Detection/Segmentation repos to track_b (<=2 layers: data_and_training, "
-            "model_arch_loss_optim; NEVER include prompt or harness layers for track_b). "
-            "Set suggested_spec.pipeline_status to 'analyzed' and preserve local_path exactly."
+            "4. Asymmetric Track Routing (ZERO knowledge distillation on both tracks): route "
+            "text LLMs AND multimodal VLMs (Qwen-VL, InternVL, LLaVA, LLaMA-Factory, Axolotl) "
+            "to track_a (<=3 layers: local_prompt_harness, data_and_training, "
+            "model_arch_loss_optim). Route foundation Vision/OCR/Detection/Segmentation repos "
+            "(YOLO/YOLOX, DETR, MMDetection, ViT, SigLIP, SAM/SAM 3) to track_b (<=2 layers: "
+            "data_and_training, model_arch_loss_optim; NEVER include prompt or harness layers "
+            "for track_b—normalize SAM 3 / SigLIP short concept noun phrases strictly inside "
+            "data_and_training). Set suggested_spec.pipeline_status to 'analyzed' and preserve "
+            "local_path exactly."
         )
         _assert_safe_egress_text("system_prompt", system_prompt)
         onboarding_schema = ExternalRepoOnboardingPlan.model_json_schema()
 
         payload_context: dict[str, object] = {"inspection": inspection.model_dump(mode="json")}
+        if cleaned_guidance:
+            payload_context["user_guidance"] = cleaned_guidance
         repair_feedback: str | None = None
         for attempt in range(self._max_schema_retries + 1):
             if repair_feedback is not None:

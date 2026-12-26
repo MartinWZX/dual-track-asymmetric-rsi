@@ -24,6 +24,11 @@ class FlywheelRecipe:
     clean_noise_threshold: float = DEFAULT_CLEAN_NOISE_THRESHOLD
     domain_mix_ratio: float = DEFAULT_DOMAIN_MIX_RATIO
     aug_diversity_weight: float = DEFAULT_AUG_DIVERSITY_WEIGHT
+    dedup_sim_threshold: float = 0.92
+    max_context_tokens: int = 4096
+    max_image_pixels: int = 589824
+    max_visual_tiles: int = 4
+    multimodal_mix_ratio: float = 0.35
 
 
 def build_flywheel_recipe(slice_weights: dict[str, float] | None = None) -> FlywheelRecipe:

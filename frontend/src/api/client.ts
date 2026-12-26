@@ -10,6 +10,10 @@ import type {
   ExternalRepoCodifyRequest,
   ExternalRepoCodifyResponse,
   ExternalRepoDeleteResponse,
+  ExternalRepoExportRequest,
+  ExternalRepoExportResponse,
+  ExternalRepoHoldoutRequest,
+  ExternalRepoHoldoutResponse,
   ExternalRepoListResponse,
   ExternalRepoMountSpec,
   ExternalRepoRunRequest,
@@ -41,6 +45,8 @@ import type {
   TrackAxisFileResponse,
   TrackBaselineRequest,
   TrackDetailResponse,
+  TrackExportRequest,
+  TrackExportResponse,
   TrackId,
   TrackListResponse,
   TrackRunRequest,
@@ -161,6 +167,7 @@ export interface RsiApiClient {
   ) => Promise<TrackAxisFileResponse>;
   runTrackBaseline: (trackId: TrackId, body: TrackBaselineRequest) => Promise<JobCreateResponse>;
   runTrackEvolution: (trackId: TrackId, body: TrackRunRequest) => Promise<JobCreateResponse>;
+  exportTrackModel: (trackId: TrackId, body: TrackExportRequest) => Promise<TrackExportResponse>;
 
   listExperiments: (params?: {
     track_id?: TrackId;
@@ -227,6 +234,14 @@ export interface RsiApiClient {
   registerExternalRepo: (spec: ExternalRepoMountSpec) => Promise<ExternalRepoStatusItem>;
   deleteExternalRepo: (repoId: string) => Promise<ExternalRepoDeleteResponse>;
   runExternalRepo: (repoId: string, body: ExternalRepoRunRequest) => Promise<JobCreateResponse>;
+  exportExternalRepo: (
+    repoId: string,
+    body: ExternalRepoExportRequest
+  ) => Promise<ExternalRepoExportResponse>;
+  runExternalRepoHoldout: (
+    repoId: string,
+    body: ExternalRepoHoldoutRequest
+  ) => Promise<ExternalRepoHoldoutResponse>;
 }
 
 export function createRsiApiClient(options: {
@@ -322,6 +337,16 @@ export function createRsiApiClient(options: {
       });
       return unwrapApiResponse(
         res as { data?: ApiEnvelope<JobCreateResponse>; error?: unknown; response: Response }
+      );
+    },
+    async exportTrackModel(trackId, body) {
+      const res = await client.POST("/api/v1/tracks/{track_id}/export", {
+        headers: authHeaders(),
+        params: { path: { track_id: trackId } },
+        body,
+      });
+      return unwrapApiResponse(
+        res as { data?: ApiEnvelope<TrackExportResponse>; error?: unknown; response: Response }
       );
     },
     async listExperiments(params) {
@@ -544,6 +569,34 @@ export function createRsiApiClient(options: {
       });
       return unwrapApiResponse(
         res as { data?: ApiEnvelope<JobCreateResponse>; error?: unknown; response: Response }
+      );
+    },
+    async exportExternalRepo(repoId, body) {
+      const res = await client.POST("/api/v1/external-repos/{repo_id}/export", {
+        headers: authHeaders(),
+        params: { path: { repo_id: repoId } },
+        body,
+      });
+      return unwrapApiResponse(
+        res as {
+          data?: ApiEnvelope<ExternalRepoExportResponse>;
+          error?: unknown;
+          response: Response;
+        }
+      );
+    },
+    async runExternalRepoHoldout(repoId, body) {
+      const res = await client.POST("/api/v1/external-repos/{repo_id}/holdout", {
+        headers: authHeaders(),
+        params: { path: { repo_id: repoId } },
+        body,
+      });
+      return unwrapApiResponse(
+        res as {
+          data?: ApiEnvelope<ExternalRepoHoldoutResponse>;
+          error?: unknown;
+          response: Response;
+        }
       );
     },
   };

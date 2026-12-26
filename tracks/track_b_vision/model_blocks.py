@@ -65,6 +65,8 @@ class VisionBlockConfig:
     dropout_rate: float = DEFAULT_DROPOUT_RATE
     hidden_channels: int = 32
     num_scales: int = 3
+    text_encoder_type: str = "none"
+    presence_head_enabled: bool = False
 
 
 class DepthwiseMixBlock:

@@ -369,6 +369,11 @@ def test_api_router_anthropic_header_and_uncached_input_normalization(tmp_path: 
     assert req.headers.get("x-api-key") == anthropic_key
     assert anthropic_key not in str(req.url)
     assert not req.url.query
+    req_body = json.loads(req.content.decode("utf-8"))
+    assert isinstance(req_body["system"], list)
+    assert req_body["system"][0]["type"] == "text"
+    assert req_body["system"][0]["text"] == "System."
+    assert req_body["system"][0]["cache_control"] == {"type": "ephemeral"}
 
     rec = store.records[0]
     assert rec.provider == "anthropic"

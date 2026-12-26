@@ -328,6 +328,29 @@ function buildPopulatedClient(overrides: Partial<RsiApiClient> = {}): RsiApiClie
     analyzeExternalRepo: vi.fn(),
     codifyExternalRepo: vi.fn(),
     runExternalRepo: vi.fn(),
+    exportTrackModel: vi.fn().mockResolvedValue({
+      track_id: "track_a",
+      benchmark_id: "ci_mock_a",
+      commit_hash: "abcdef123456",
+      export_format: "native",
+      export_dir: "exports/track_a/ci_mock_a/abcdef123456",
+      exported_files: ["tracks/track_a_llm/local_prompt.md"],
+      manifest_sha256: "a".repeat(64),
+      primary_score: 0.85,
+      notes: "ok",
+    }),
+    exportExternalRepo: vi.fn().mockResolvedValue({
+      repo_id: "custom_repo",
+      track_id: "track_a",
+      commit_hash: "abcdef123456",
+      export_format: "native",
+      export_dir: "exports/custom_repo/exported_model",
+      exported_files: ["recipes/train.py"],
+      manifest_sha256: "b".repeat(64),
+      mock: true,
+      notes: "ok",
+    }),
+    runExternalRepoHoldout: vi.fn(),
     ...overrides,
   };
 }
@@ -545,6 +568,55 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
     );
   });
 
+  it("forwards user_prompt on evolution runs and triggers direct model export", async () => {
+    const user = userEvent.setup();
+    const runTrackEvolution = vi.fn().mockResolvedValue({
+      job_id: "job-prompt-1",
+      kind: "track_run",
+      status: "queued",
+      track_id: "track_a",
+      benchmark_id: "ci_mock_a",
+      created_utc: "2026-03-01T00:00:00Z",
+    });
+    const exportTrackModel = vi.fn().mockResolvedValue({
+      track_id: "track_a",
+      benchmark_id: "ci_mock_a",
+      commit_hash: "1234567890ab",
+      export_format: "native",
+      export_dir: "exports/track_a/ci_mock_a/1234567890ab",
+      exported_files: ["tracks/track_a_llm/local_prompt.md"],
+      manifest_sha256: "c".repeat(64),
+      primary_score: 0.91,
+      notes: "Direct export",
+    });
+    const client = buildPopulatedClient({ runTrackEvolution, exportTrackModel });
+    render(<App initialClientFactory={() => client} />);
+    await waitFor(() => expect(screen.getByTestId("page-overview")).toBeInTheDocument());
+    await user.click(screen.getByTestId("nav-tracks"));
+    expect(await screen.findByTestId("page-tracks")).toBeInTheDocument();
+
+    const promptBox = screen.getByTestId("track-user-prompt-input");
+    await user.type(promptBox, "Reduce hallucination and keep VRAM low");
+    await user.click(screen.getByTestId("btn-run-evolution"));
+    await waitFor(() =>
+      expect(runTrackEvolution).toHaveBeenCalledWith(
+        "track_a",
+        expect.objectContaining({
+          user_prompt: "Reduce hallucination and keep VRAM low",
+        })
+      )
+    );
+
+    await user.click(screen.getByTestId("btn-export-track-model"));
+    expect(await screen.findByTestId("export-result-banner")).toHaveTextContent(
+      "exports/track_a/ci_mock_a/1234567890ab"
+    );
+    expect(exportTrackModel).toHaveBeenCalledWith("track_a", {
+      benchmark_id: "ci_mock_a",
+      export_format: "native",
+    });
+  });
+
   it("supports EN/ZH locale toggle, white-box axis file inspector (XSS-safe), and generational comparison panel", async () => {
     const user = userEvent.setup();
     const client = buildPopulatedClient({
@@ -641,6 +713,19 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
     expect(await screen.findByTestId("tracks-generational-comparison")).toBeInTheDocument();
     expect(screen.getByTestId("generational-comparison-table")).toHaveTextContent("PROMOTED");
     expect(screen.getByTestId("generational-comparison-table")).toHaveTextContent("ROLLED BACK");
+    expect(screen.getByTestId("track-switch-track_a")).toHaveTextContent("LLM / VLM");
+    expect(screen.getByTestId("track-switch-track_b")).toHaveTextContent("SAM 3");
+
+    // External Repo modal reflects aligned training modes & paradigms + smoke/OOM/seed controls
+    await user.click(screen.getByTestId("btn-open-external-modal"));
+    const modal = await screen.findByTestId("external-repo-modal");
+    expect(modal).toHaveTextContent("peft_qlora");
+    expect(modal).toHaveTextContent("grpo");
+    expect(screen.getByTestId("ext-smoke-entrypoint-input")).toBeInTheDocument();
+    expect(screen.getByTestId("ext-min-delta-input")).toBeInTheDocument();
+    expect(screen.getByTestId("ext-max-oom-retries-input")).toBeInTheDocument();
+    expect(screen.getByTestId("ext-confirm-seeds-input")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
 
     await user.click(await screen.findByTestId("btn-inspect-axis-file-0-0"));
     const inspector = await screen.findByTestId("axis-file-inspector");
@@ -649,5 +734,73 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
     expect(container.querySelectorAll("script")).toHaveLength(0);
     await user.click(screen.getByTestId("btn-close-axis-inspector"));
     expect(screen.queryByTestId("axis-file-inspector")).not.toBeInTheDocument();
+  });
+
+  it("renders smoke, OOM backoff, multi-seed tags and active-learning hard-case feedback safely", async () => {
+    const user = userEvent.setup();
+    const client = buildPopulatedClient();
+    client.listJobs = vi.fn().mockResolvedValue({
+      items: [
+        {
+          job_id: "job-ext-feedback-1",
+          kind: "external_repo_run",
+          status: "succeeded",
+          track_id: "track_b",
+          benchmark_id: "sam3_concept_vision",
+          request_payload: {},
+          result_payload: {
+            generations: [
+              {
+                generation: 1,
+                axis_id: "data_and_training",
+                baseline_score: 0.72,
+                candidate_score: 0.86,
+                score_delta: 0.14,
+                promoted: true,
+                rolled_back: false,
+                commit_hash: "deadbeef12345678",
+                reason: "Promoted",
+                smoke_passed: true,
+                oom_backoff_attempts: 1,
+                seed_scores: [0.85, 0.87],
+                metrics: { effective_fps: 24.5, peak_vram_mb: 8192 },
+              },
+            ],
+            hard_case_feedback: {
+              total_errors: 4,
+              export_path: "external_repos/sam3_concept_vision/runs/hard_case_feedback.json",
+              top_buckets: [
+                {
+                  bucket: "small_object_mask",
+                  count: 3,
+                  share: 0.75,
+                  recommendation: "Collect higher-resolution crops.",
+                },
+              ],
+              notes: "Aggregated feedback",
+            },
+          },
+          error: null,
+          progress: 1,
+          progress_message: "Done",
+          cancel_requested: false,
+          created_utc: "2026-01-01T00:00:00Z",
+          started_utc: "2026-01-01T00:00:01Z",
+          finished_utc: "2026-01-01T00:00:02Z",
+        },
+      ],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    });
+
+    render(<App initialClientFactory={() => client} />);
+    await waitFor(() => expect(screen.getByTestId("page-overview")).toBeInTheDocument());
+    await user.click(screen.getByTestId("nav-tracks"));
+    await user.click(await screen.findByTestId("track-switch-track_b"));
+    const fb = await screen.findByTestId("tracks-generational-comparison-hard-case-feedback");
+    expect(fb).toHaveTextContent("small_object_mask");
+    expect(fb).toHaveTextContent("75.0%");
+    expect(fb).toHaveTextContent("Collect higher-resolution crops.");
   });
 });
