@@ -325,6 +325,8 @@ function buildPopulatedClient(overrides: Partial<RsiApiClient> = {}): RsiApiClie
       deleted: true,
       restored_builtin: false,
     }),
+    analyzeExternalRepo: vi.fn(),
+    codifyExternalRepo: vi.fn(),
     runExternalRepo: vi.fn(),
     ...overrides,
   };

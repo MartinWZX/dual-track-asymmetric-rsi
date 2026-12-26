@@ -201,6 +201,98 @@
         "title": "ApiResponse[ExperimentDetailRecord]",
         "type": "object"
       },
+      "ApiResponse_ExternalRepoAnalyzeResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalRepoAnalyzeResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ExternalRepoAnalyzeResponse]",
+        "type": "object"
+      },
+      "ApiResponse_ExternalRepoCodifyResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalRepoCodifyResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ExternalRepoCodifyResponse]",
+        "type": "object"
+      },
       "ApiResponse_ExternalRepoDeleteResponse_": {
         "additionalProperties": false,
         "properties": {
@@ -1953,9 +2045,64 @@
         "title": "ExperimentRecord",
         "type": "object"
       },
+      "ExternalInputContract": {
+        "additionalProperties": false,
+        "description": "Declarative input/environment contract for a heterogeneous external training framework.",
+        "properties": {
+          "config_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Path"
+          },
+          "dataset_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Dir"
+          },
+          "env_overrides": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Env Overrides",
+            "type": "object"
+          },
+          "extra_placeholders": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Extra Placeholders",
+            "type": "object"
+          },
+          "working_subdir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Working Subdir"
+          }
+        },
+        "title": "ExternalInputContract",
+        "type": "object"
+      },
       "ExternalMetricsMapping": {
         "additionalProperties": false,
-        "description": "Maps JSON keys emitted by an external training repo into standardized metrics.",
+        "description": "Maps parsed metric keys emitted by an external training repo into standardized metrics.",
         "properties": {
           "aux_metric_keys": {
             "default": [],
@@ -2022,6 +2169,251 @@
         "title": "ExternalMetricsMapping",
         "type": "object"
       },
+      "ExternalOutputParserSpec": {
+        "additionalProperties": false,
+        "description": "Declarative parser specification for native training framework metric outputs.",
+        "properties": {
+          "aggregation": {
+            "default": "last",
+            "enum": [
+              "last",
+              "max",
+              "min"
+            ],
+            "title": "Aggregation",
+            "type": "string"
+          },
+          "csv_delimiter": {
+            "default": ",",
+            "maxLength": 1,
+            "minLength": 1,
+            "title": "Csv Delimiter",
+            "type": "string"
+          },
+          "format": {
+            "default": "json",
+            "enum": [
+              "json",
+              "jsonl_last",
+              "csv_last_row",
+              "yaml",
+              "regex_log"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "regex_patterns": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Regex Patterns",
+            "type": "object"
+          },
+          "source": {
+            "default": "file",
+            "enum": [
+              "file",
+              "train_log",
+              "eval_log",
+              "combined_logs"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "title": "ExternalOutputParserSpec",
+        "type": "object"
+      },
+      "ExternalRepoAnalyzeRequest": {
+        "additionalProperties": false,
+        "description": "Request for Part 1 Skill+CLI+Schema analysis of a mounted training repository.",
+        "properties": {
+          "cli_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cli Agent"
+          },
+          "confirm_live": {
+            "default": false,
+            "title": "Confirm Live",
+            "type": "boolean"
+          },
+          "github_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Url"
+          },
+          "local_path": {
+            "minLength": 1,
+            "title": "Local Path",
+            "type": "string"
+          },
+          "mock": {
+            "default": true,
+            "title": "Mock",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mock",
+                  "openai",
+                  "anthropic",
+                  "local_cli"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "repo_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Id"
+          },
+          "run_budget_usd": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Run Budget Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "local_path"
+        ],
+        "title": "ExternalRepoAnalyzeRequest",
+        "type": "object"
+      },
+      "ExternalRepoAnalyzeResponse": {
+        "additionalProperties": false,
+        "description": "Result of Part 1 repository analysis routing the repo to Track A or Track B.",
+        "properties": {
+          "already_codified": {
+            "default": false,
+            "title": "Already Codified",
+            "type": "boolean"
+          },
+          "codified_profile_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codified Profile Sha256"
+          },
+          "inspection": {
+            "$ref": "#/components/schemas/ExternalRepoInspectionSummary"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ExternalRepoOnboardingPlan"
+          }
+        },
+        "required": [
+          "inspection",
+          "plan"
+        ],
+        "title": "ExternalRepoAnalyzeResponse",
+        "type": "object"
+      },
+      "ExternalRepoCodifyRequest": {
+        "additionalProperties": false,
+        "description": "Request to scaffold missing EVOLVE-BLOCK recipes and lock a verified repo pipeline.",
+        "properties": {
+          "force_recodify": {
+            "default": false,
+            "title": "Force Recodify",
+            "type": "boolean"
+          },
+          "scaffold_missing_recipes": {
+            "default": true,
+            "title": "Scaffold Missing Recipes",
+            "type": "boolean"
+          }
+        },
+        "title": "ExternalRepoCodifyRequest",
+        "type": "object"
+      },
+      "ExternalRepoCodifyResponse": {
+        "additionalProperties": false,
+        "description": "Result of codifying and locking an external repo training pipeline.",
+        "properties": {
+          "codified_profile_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Codified Profile Sha256",
+            "type": "string"
+          },
+          "created_files": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Created Files",
+            "type": "array"
+          },
+          "pipeline_status": {
+            "enum": [
+              "draft",
+              "analyzed",
+              "codified_locked"
+            ],
+            "title": "Pipeline Status",
+            "type": "string"
+          },
+          "repo_id": {
+            "minLength": 1,
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ExternalRepoMountSpec"
+          }
+        },
+        "required": [
+          "repo_id",
+          "pipeline_status",
+          "codified_profile_sha256",
+          "spec"
+        ],
+        "title": "ExternalRepoCodifyResponse",
+        "type": "object"
+      },
       "ExternalRepoDeleteResponse": {
         "additionalProperties": false,
         "description": "Outcome of deleting a user-registered external training repository.",
@@ -2048,6 +2440,111 @@
         "title": "ExternalRepoDeleteResponse",
         "type": "object"
       },
+      "ExternalRepoInspectionSummary": {
+        "additionalProperties": false,
+        "description": "Privacy-safe structural metadata extracted from a mounted training repository.",
+        "properties": {
+          "cli_entry_points": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Cli Entry Points",
+            "type": "array"
+          },
+          "config_candidates": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Config Candidates",
+            "type": "array"
+          },
+          "config_excerpts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Config Excerpts",
+            "type": "object"
+          },
+          "dependency_hints": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Dependency Hints",
+            "type": "array"
+          },
+          "detected_license": {
+            "default": "Unknown",
+            "title": "Detected License",
+            "type": "string"
+          },
+          "entry_script_excerpts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Entry Script Excerpts",
+            "type": "object"
+          },
+          "existing_recipe_files": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Existing Recipe Files",
+            "type": "array"
+          },
+          "github_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Url"
+          },
+          "local_path": {
+            "minLength": 1,
+            "title": "Local Path",
+            "type": "string"
+          },
+          "readme_excerpt": {
+            "default": "",
+            "title": "Readme Excerpt",
+            "type": "string"
+          },
+          "repo_id_hint": {
+            "minLength": 1,
+            "title": "Repo Id Hint",
+            "type": "string"
+          },
+          "top_level_entries": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Top Level Entries",
+            "type": "array"
+          },
+          "training_candidates": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Training Candidates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "repo_id_hint",
+          "local_path"
+        ],
+        "title": "ExternalRepoInspectionSummary",
+        "type": "object"
+      },
       "ExternalRepoListResponse": {
         "additionalProperties": false,
         "description": "All configured and user-registered external training repositories.",
@@ -2068,6 +2565,18 @@
         "additionalProperties": false,
         "description": "Declarative mount specification for an external GitHub training repository.",
         "properties": {
+          "codified_profile_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codified Profile Sha256"
+          },
           "constraints_hint": {
             "default": "",
             "maxLength": 1000,
@@ -2115,6 +2624,9 @@
             ],
             "title": "Github Url"
           },
+          "input_contract": {
+            "$ref": "#/components/schemas/ExternalInputContract"
+          },
           "learning_paradigms": {
             "default": [
               "supervised"
@@ -2158,6 +2670,19 @@
             "minItems": 1,
             "title": "Mutable Axes",
             "type": "array"
+          },
+          "output_parser": {
+            "$ref": "#/components/schemas/ExternalOutputParserSpec"
+          },
+          "pipeline_status": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "analyzed",
+              "codified_locked"
+            ],
+            "title": "Pipeline Status",
+            "type": "string"
           },
           "repo_id": {
             "minLength": 1,
@@ -2217,6 +2742,56 @@
           "mutable_axes"
         ],
         "title": "ExternalRepoMountSpec",
+        "type": "object"
+      },
+      "ExternalRepoOnboardingPlan": {
+        "additionalProperties": false,
+        "description": "Schema-verified Part 1 analysis plan routing a repo into Track A or Track B.",
+        "properties": {
+          "analysis_rationale": {
+            "minLength": 1,
+            "title": "Analysis Rationale",
+            "type": "string"
+          },
+          "detected_framework": {
+            "minLength": 1,
+            "title": "Detected Framework",
+            "type": "string"
+          },
+          "license_spdx": {
+            "minLength": 1,
+            "title": "License Spdx",
+            "type": "string"
+          },
+          "model_family": {
+            "minLength": 1,
+            "title": "Model Family",
+            "type": "string"
+          },
+          "recommended_track": {
+            "$ref": "#/components/schemas/TrackId"
+          },
+          "suggested_spec": {
+            "$ref": "#/components/schemas/ExternalRepoMountSpec"
+          },
+          "verification_checklist": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Verification Checklist",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recommended_track",
+          "model_family",
+          "detected_framework",
+          "license_spdx",
+          "suggested_spec",
+          "analysis_rationale"
+        ],
+        "title": "ExternalRepoOnboardingPlan",
         "type": "object"
       },
       "ExternalRepoRunRequest": {
@@ -2335,10 +2910,15 @@
       },
       "ExternalRepoValidateRequest": {
         "additionalProperties": false,
-        "description": "Request to validate an external training repo mount spec without persisting.",
+        "description": "Request to validate or register an external training repo mount spec.",
         "properties": {
           "spec": {
             "$ref": "#/components/schemas/ExternalRepoMountSpec"
+          },
+          "unlock_codified": {
+            "default": false,
+            "title": "Unlock Codified",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4304,6 +4884,48 @@
         ]
       }
     },
+    "/api/v1/external-repos/analyze": {
+      "post": {
+        "description": "Analyze a cloned training repo once via Part 1 Skill+CLI+Schema to route Track A/B.",
+        "operationId": "analyze_external_repo_api_v1_external_repos_analyze_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalRepoAnalyzeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExternalRepoAnalyzeResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analyze External Repo",
+        "tags": [
+          "external-repos"
+        ]
+      }
+    },
     "/api/v1/external-repos/register": {
       "post": {
         "description": "Register or update an external GitHub training repository mount specification.",
@@ -4383,6 +5005,59 @@
           }
         },
         "summary": "Validate External Repo",
+        "tags": [
+          "external-repos"
+        ]
+      }
+    },
+    "/api/v1/external-repos/{repo_id}/codify": {
+      "post": {
+        "description": "Scaffold missing EVOLVE-BLOCK recipes, validate mount, and lock codified SHA-256.",
+        "operationId": "codify_external_repo_api_v1_external_repos__repo_id__codify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repo_id",
+            "required": true,
+            "schema": {
+              "title": "Repo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalRepoCodifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExternalRepoCodifyResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Codify External Repo",
         "tags": [
           "external-repos"
         ]

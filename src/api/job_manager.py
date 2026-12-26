@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -175,6 +176,29 @@ def _mutate_md_evolve_body(text: str, step: int) -> str:
     body = _extract_md_evolve_body(text).rstrip()
     cue = f"- Verify exact count, color, negation, and spatial state (cycle {step})."
     return f"{body}\n{cue}\n"
+
+
+def _mutate_config_evolve_body(text: str, step: int) -> str:
+    try:
+        body, _, _ = _extract_py_evolve_body(text)
+    except ValueError:
+        body = text
+    match = re.search(r"(:\s*)([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)", body)
+    if match is None:
+        return body
+    raw_num = match.group(2)
+    val = float(raw_num)
+    if "." in raw_num or "e" in raw_num.lower():
+        if 0.0 < val < 1.0:
+            shifted = val + 0.07 * float(step)
+            if shifted >= 0.95:
+                shifted = max(0.001, val * 0.5)
+            new_str = f"{round(shifted, 6)}"
+        else:
+            new_str = f"{round(val + 0.1 * float(step), 6)}"
+    else:
+        new_str = str(max(1, int(val) + step))
+    return body[: match.start(2)] + new_str + body[match.end(2) :]
 
 
 class _MockPlannerAdapter:
@@ -941,7 +965,12 @@ class ApiJobManager:
             base_wt = adapter.prepare_generation_worktree(spec, workspace_root, 0, baseline_commit)
             base_run_dir = workspace_root / "external_repos" / spec.repo_id / "runs" / "gen-0"
             _base_tel, baseline_metrics = adapter.run_training_entrypoint(
-                spec, base_wt, base_run_dir, mock=req.mock, workspace_root=workspace_root
+                spec,
+                base_wt,
+                base_run_dir,
+                mock=req.mock,
+                workspace_root=workspace_root,
+                repo_root=self._repo_root,
             )
 
             ledger = SqliteLedger(ledger_path)
@@ -1007,6 +1036,8 @@ class ApiJobManager:
                     raw_src = file_contents.get(target_file, "")
                     if target_file.endswith(".md"):
                         mutated = _mutate_md_evolve_body(raw_src, gen_idx)
+                    elif target_file.endswith((".yaml", ".yml", ".toml", ".json")):
+                        mutated = _mutate_config_evolve_body(raw_src, gen_idx)
                     else:
                         mutated = _mutate_py_evolve_body(raw_src, gen_idx)
                     edit = FileEditProposal(
@@ -1077,7 +1108,12 @@ class ApiJobManager:
                 valid = True
                 try:
                     _tel, cand_metrics = adapter.run_training_entrypoint(
-                        spec, cand_wt, run_dir, mock=req.mock, workspace_root=workspace_root
+                        spec,
+                        cand_wt,
+                        run_dir,
+                        mock=req.mock,
+                        workspace_root=workspace_root,
+                        repo_root=self._repo_root,
                     )
                 except (RuntimeError, ValueError, OSError):
                     valid = False
@@ -1120,6 +1156,24 @@ class ApiJobManager:
                 final_baseline_score=baseline_metrics.primary_score,
                 final_baseline_commit=baseline_commit,
             )
+            # Auto-codify & lock once a live external repo pipeline completes successfully.
+            if not req.mock and spec.pipeline_status != "codified_locked":
+                reg_path = workspace_root / "external_repos_registry.json"
+                if reg_path.is_file():
+                    raw_reg = json.loads(reg_path.read_text(encoding="utf-8"))
+                    if isinstance(raw_reg, dict) and spec.repo_id in raw_reg:
+                        locked = spec.model_copy(
+                            update={
+                                "pipeline_status": "codified_locked",
+                                "codified_profile_sha256": spec.compute_profile_sha256(),
+                            }
+                        )
+                        raw_reg[spec.repo_id] = locked.model_dump(mode="json")
+                        reg_path.write_text(
+                            json.dumps(raw_reg, indent=2, sort_keys=True) + "\n",
+                            encoding="utf-8",
+                            newline="\n",
+                        )
             self._store.complete_job(
                 job_id,
                 result.model_dump(mode="json"),

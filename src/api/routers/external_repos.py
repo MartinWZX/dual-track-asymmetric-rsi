@@ -18,6 +18,10 @@ from src.api.security import validate_live_execution_gate
 from src.contracts.exceptions import ReadOnlyViolationError
 from src.contracts.schemas.api import (
     ApiResponse,
+    ExternalRepoAnalyzeRequest,
+    ExternalRepoAnalyzeResponse,
+    ExternalRepoCodifyRequest,
+    ExternalRepoCodifyResponse,
     ExternalRepoDeleteResponse,
     ExternalRepoListResponse,
     ExternalRepoRunRequest,
@@ -26,10 +30,15 @@ from src.contracts.schemas.api import (
     ExternalRepoValidateResponse,
     JobCreateResponse,
 )
+from src.contracts.schemas.common import TrackId
+from src.contracts.schemas.config import apply_runtime_overrides, resolve_runtime_env
 from src.contracts.schemas.external_repo import (
     ExternalRepoMountSpec,
     load_external_repos_config,
 )
+from src.outer.api_router import ApiRouter
+from src.outer.harness_registry import HarnessRegistry
+from src.outer.planner import CloudPlanner
 from src.runtime.external_repo_adapter import ExternalRepoAdapter
 
 router = APIRouter(
@@ -137,6 +146,111 @@ def validate_external_repo(
     )
 
 
+@router.post("/analyze", response_model=ApiResponse[ExternalRepoAnalyzeResponse])
+def analyze_external_repo(
+    request: Request,
+    body: ExternalRepoAnalyzeRequest,
+    services: Annotated[ApiServices, Depends(get_services)],
+) -> ApiResponse[ExternalRepoAnalyzeResponse]:
+    """Analyze a cloned training repo once via Part 1 Skill+CLI+Schema to route Track A/B."""
+    validate_live_execution_gate(
+        mock=body.mock,
+        confirm_live=body.confirm_live,
+        run_budget_usd=body.run_budget_usd,
+    )
+    adapter = ExternalRepoAdapter()
+    inspection = adapter.inspect_repo_structure(
+        body.local_path,
+        services.config.repo_root,
+        github_url=body.github_url,
+        repo_id_hint=body.repo_id,
+    )
+
+    merged = _load_merged_external_repos(services)
+    existing_spec = merged.get(inspection.repo_id_hint)
+    if existing_spec is None:
+        existing_spec = next(
+            (s for s in merged.values() if s.local_path == body.local_path),
+            None,
+        )
+    already_codified = bool(
+        existing_spec is not None and existing_spec.pipeline_status == "codified_locked"
+    )
+    existing_sha = (
+        existing_spec.codified_profile_sha256
+        if (existing_spec is not None and already_codified)
+        else None
+    )
+
+    sys_cfg, _, pricing_cfg, _ = services.load_effective_configs()
+    ws_root = services.get_workspace_root(sys_cfg)
+    env_vars = resolve_runtime_env(
+        env_file=services.config.repo_root / ".env",
+        cli_overrides={
+            "RSI_PROVIDER": "mock" if body.mock else body.provider,
+            "RSI_LOCAL_CLI_AGENT": body.cli_agent,
+        },
+    )
+    resolved_cfg = apply_runtime_overrides(
+        sys_cfg,
+        env_vars=env_vars,
+        run_budget_usd=(body.run_budget_usd if not body.mock else None),
+    )
+    ledger = services.get_ledger(resolved_cfg)
+    harness_registry = HarnessRegistry(ws_root, services.config.repo_root)
+    active_harness = harness_registry.init_or_open(TrackId.TRACK_A)
+    harness_files = harness_registry.load_harness(TrackId.TRACK_A, active_harness)
+
+    eff_provider = (
+        "mock"
+        if body.mock
+        else (body.provider or env_vars.get("RSI_PROVIDER") or "local_cli").strip().lower()
+    )
+    eff_agent = (
+        (body.cli_agent or env_vars.get("RSI_LOCAL_CLI_AGENT") or "agy")
+        if eff_provider == "local_cli"
+        else None
+    )
+    api_router = ApiRouter(
+        resolved_cfg,
+        pricing_cfg,
+        ledger,
+        env_vars=env_vars,
+        cli_agent=eff_agent,
+    )
+    if body.model is not None:
+        active_model = body.model
+    elif eff_provider == "mock":
+        active_model = "mock-coding"
+    elif eff_provider == "local_cli":
+        cand_model = f"local-cli/{eff_agent}"
+        active_model = cand_model if cand_model in pricing_cfg.models else "local-cli/custom"
+    elif eff_provider == "anthropic":
+        active_model = "claude-3-5-haiku-20241022"
+    else:
+        active_model = "gpt-4o-mini"
+
+    planner = CloudPlanner(
+        api_router,
+        model=active_model,
+        max_schema_retries=resolved_cfg.max_schema_retries,
+    )
+    plan = planner.analyze_external_repo(
+        inspection=inspection,
+        harness_files=harness_files,
+        mock=body.mock,
+    )
+    return make_api_response(
+        request,
+        ExternalRepoAnalyzeResponse(
+            inspection=inspection,
+            plan=plan,
+            already_codified=already_codified,
+            codified_profile_sha256=existing_sha,
+        ),
+    )
+
+
 @router.post("/register", response_model=ApiResponse[ExternalRepoStatusItem])
 def register_external_repo(
     request: Request,
@@ -144,6 +258,16 @@ def register_external_repo(
     services: Annotated[ApiServices, Depends(get_services)],
 ) -> ApiResponse[ExternalRepoStatusItem]:
     """Register or update an external GitHub training repository mount specification."""
+    existing = _load_user_external_repos_registry(services).get(body.spec.repo_id)
+    if (
+        existing is not None
+        and existing.pipeline_status == "codified_locked"
+        and not body.unlock_codified
+    ):
+        raise ReadOnlyViolationError(
+            f"External repo {body.spec.repo_id!r} pipeline is codified_locked "
+            f"(sha256={existing.codified_profile_sha256}); pass unlock_codified=True to overwrite"
+        )
     _save_registered_external_repo(services, body.spec)
     builtins = _load_builtin_external_repos(services)
     adapter = ExternalRepoAdapter()
@@ -156,6 +280,57 @@ def register_external_repo(
             valid=valid,
             issues=issues,
             is_builtin=(body.spec.repo_id in builtins),
+        ),
+    )
+
+
+@router.post("/{repo_id}/codify", response_model=ApiResponse[ExternalRepoCodifyResponse])
+def codify_external_repo(
+    repo_id: str,
+    request: Request,
+    body: ExternalRepoCodifyRequest,
+    services: Annotated[ApiServices, Depends(get_services)],
+) -> ApiResponse[ExternalRepoCodifyResponse]:
+    """Scaffold missing EVOLVE-BLOCK recipes, validate mount, and lock codified SHA-256."""
+    merged = _load_merged_external_repos(services)
+    if repo_id not in merged:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "NOT_FOUND", "message": f"Unknown external repo {repo_id!r}"},
+        )
+    spec = merged[repo_id]
+    if (
+        spec.pipeline_status == "codified_locked"
+        and spec.codified_profile_sha256 is not None
+        and not body.force_recodify
+    ):
+        return make_api_response(
+            request,
+            ExternalRepoCodifyResponse(
+                repo_id=repo_id,
+                pipeline_status="codified_locked",
+                codified_profile_sha256=spec.codified_profile_sha256,
+                created_files=(),
+                spec=spec,
+            ),
+        )
+
+    adapter = ExternalRepoAdapter()
+    locked_spec, created_files = adapter.codify_repo_pipeline(
+        spec,
+        services.config.repo_root,
+        scaffold_missing_recipes=body.scaffold_missing_recipes,
+    )
+    _save_registered_external_repo(services, locked_spec)
+    assert locked_spec.codified_profile_sha256 is not None
+    return make_api_response(
+        request,
+        ExternalRepoCodifyResponse(
+            repo_id=repo_id,
+            pipeline_status=locked_spec.pipeline_status,
+            codified_profile_sha256=locked_spec.codified_profile_sha256,
+            created_files=created_files,
+            spec=locked_spec,
         ),
     )
 

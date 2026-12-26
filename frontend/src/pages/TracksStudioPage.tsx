@@ -16,7 +16,14 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { RsiApiClientError } from "../api/client";
-import type { AxisSpec, ExternalRepoMountSpec, TrackId, TrackRunRequest } from "../api/types";
+import type {
+  AxisSpec,
+  ExternalInputContract,
+  ExternalOutputParserSpec,
+  ExternalRepoMountSpec,
+  TrackId,
+  TrackRunRequest,
+} from "../api/types";
 import { useAuth } from "../state/auth";
 import { useLocale } from "../state/i18n";
 import { useSse } from "../state/sseStore";
@@ -31,6 +38,13 @@ import { EmptyState, ErrorBanner, LoadingState, StatusBadge } from "../component
 const TRAINING_MODE_OPTIONS = ["full_ft", "peft_lora", "qlora", "adapter"] as const;
 const LEARNING_PARADIGM_OPTIONS = ["supervised", "rl_grpo", "rl_ppo", "rl_dpo", "unsupervised"] as const;
 const ALLOWED_LICENSES = ["Apache-2.0", "MIT", "BSD-3-Clause", "ISC"] as const;
+const DEFAULT_OUTPUT_PARSER: ExternalOutputParserSpec = {
+  format: "json",
+  source: "file",
+  aggregation: "last",
+  csv_delimiter: ",",
+  regex_patterns: {},
+};
 
 function defaultAxesForTrack(trackId: TrackId): AxisSpec[] {
   if (trackId === "track_a") {
@@ -107,6 +121,9 @@ export function TracksStudioPage({
   const [extMetricsPath, setExtMetricsPath] = useState<string>("metrics.json");
   const [extPrimaryKey, setExtPrimaryKey] = useState<string>("primary_score");
   const [extHigherBetter, setExtHigherBetter] = useState<boolean>(true);
+  const [extInputContract, setExtInputContract] = useState<ExternalInputContract>({});
+  const [extOutputParser, setExtOutputParser] =
+    useState<ExternalOutputParserSpec>(DEFAULT_OUTPUT_PARSER);
   const [extTrainingModes, setExtTrainingModes] = useState<string[]>(["full_ft", "peft_lora"]);
   const [extParadigms, setExtParadigms] = useState<string[]>(["supervised"]);
   const [extAxes, setExtAxes] = useState<AxisSpec[]>(() => defaultAxesForTrack("track_a"));
@@ -283,6 +300,8 @@ export function TracksStudioPage({
     setExtMetricsPath("metrics.json");
     setExtPrimaryKey("primary_score");
     setExtHigherBetter(true);
+    setExtInputContract({});
+    setExtOutputParser(DEFAULT_OUTPUT_PARSER);
     setExtTrainingModes(["full_ft", "peft_lora"]);
     setExtParadigms(["supervised"]);
     setExtAxes(defaultAxesForTrack(selectedTrack));
@@ -303,6 +322,10 @@ export function TracksStudioPage({
     setExtMetricsPath(spec.metrics_output_path);
     setExtPrimaryKey(spec.metrics_mapping?.primary_score_key ?? "primary_score");
     setExtHigherBetter(spec.metrics_mapping?.higher_is_better ?? true);
+    setExtInputContract(spec.input_contract ? { ...spec.input_contract } : {});
+    setExtOutputParser(
+      spec.output_parser ? { ...spec.output_parser } : DEFAULT_OUTPUT_PARSER
+    );
     setExtTrainingModes([...spec.training_modes]);
     setExtParadigms([...spec.learning_paradigms]);
     setExtAxes(spec.mutable_axes.map((a) => ({ ...a, mutable_files: [...a.mutable_files] })));
@@ -340,6 +363,8 @@ export function TracksStudioPage({
         aux_metric_keys: [],
         higher_is_better: extHigherBetter,
       },
+      input_contract: extInputContract,
+      output_parser: extOutputParser,
       mutable_axes: extAxes.map((ax) => ({
         axis_id: ax.axis_id.trim(),
         mutable_files: ax.mutable_files.map((f) => f.trim()).filter(Boolean),
@@ -348,6 +373,7 @@ export function TracksStudioPage({
       training_modes: extTrainingModes.length > 0 ? extTrainingModes : ["full_ft"],
       learning_paradigms: extParadigms.length > 0 ? extParadigms : ["supervised"],
       constraints_hint: "",
+      pipeline_status: "draft",
       enabled: true,
     };
   }
@@ -392,6 +418,60 @@ export function TracksStudioPage({
         res.restored_builtin
           ? `${res.repo_id}: reverted to built-in template`
           : `${res.repo_id}: removed from registry`
+      );
+      void queryClient.invalidateQueries({ queryKey: ["external-repos"] });
+    },
+    onError: (err) => setSubmitError(err),
+  });
+
+  const analyzeExternalMutation = useMutation({
+    mutationFn: () =>
+      apiClient.analyzeExternalRepo({
+        local_path: extLocalPath.trim(),
+        github_url: extGithubUrl.trim() || null,
+        repo_id: extRepoId.trim() || null,
+        mock: true,
+        confirm_live: false,
+        run_budget_usd: 0,
+      }),
+    onSuccess: (res) => {
+      const s = res.plan.suggested_spec;
+      setExtRepoId(s.repo_id);
+      setExtDisplayName(s.display_name);
+      setExtModelFamily(s.model_family);
+      setExtLicense(s.license_spdx);
+      setExtEntrypoint(s.train_entrypoint.join(" "));
+      setExtMetricsPath(s.metrics_output_path);
+      setExtPrimaryKey(s.metrics_mapping?.primary_score_key ?? "primary_score");
+      setExtHigherBetter(s.metrics_mapping?.higher_is_better ?? true);
+      setExtInputContract(s.input_contract ? { ...s.input_contract } : {});
+      setExtOutputParser(s.output_parser ? { ...s.output_parser } : DEFAULT_OUTPUT_PARSER);
+      setExtAxes(
+        s.mutable_axes.map((ax) => ({
+          axis_id: ax.axis_id,
+          mutable_files: [...ax.mutable_files],
+          description: ax.description ?? "",
+        }))
+      );
+      setExtTrainingModes([...s.training_modes]);
+      setExtParadigms([...s.learning_paradigms]);
+      setExtModalValidation(
+        `Analyzed -> ${res.plan.recommended_track.toUpperCase()} (${s.mutable_axes.length} layers, ${res.plan.detected_framework}, parser=${s.output_parser?.format ?? "json"}): ${res.plan.analysis_rationale}`
+      );
+    },
+    onError: (err) => setSubmitError(err),
+  });
+
+  const codifyExternalMutation = useMutation({
+    mutationFn: (repoId: string) =>
+      apiClient.codifyExternalRepo(repoId, {
+        scaffold_missing_recipes: true,
+        force_recodify: false,
+      }),
+    onSuccess: (res) => {
+      setExtValidationMsg(
+        `${res.repo_id}: codified_locked (sha256=${res.codified_profile_sha256.slice(0, 12)}` +
+          `${res.created_files.length > 0 ? `, scaffolded ${res.created_files.length} file(s)` : ""})`
       );
       void queryClient.invalidateQueries({ queryKey: ["external-repos"] });
     },
@@ -961,12 +1041,32 @@ export function TracksStudioPage({
                           />
                           <StatusBadge value={`${item.spec.mutable_axes.length} LAYERS`} />
                           <StatusBadge
+                            value={(item.spec.output_parser?.format ?? "json").toUpperCase()}
+                            variant="neutral"
+                          />
+                          <StatusBadge
                             value={item.spec.license_spdx}
                             variant={
                               /AGPL|GPL|LGPL|SSPL|BUSL/i.test(item.spec.license_spdx)
                                 ? "danger"
                                 : /MIT|Apache-2\.0|BSD|ISC/i.test(item.spec.license_spdx)
                                   ? "valid"
+                                  : "neutral"
+                            }
+                          />
+                          <StatusBadge
+                            value={
+                              item.spec.pipeline_status === "codified_locked"
+                                ? "CODIFIED LOCKED"
+                                : item.spec.pipeline_status === "analyzed"
+                                  ? "ANALYZED"
+                                  : "DRAFT"
+                            }
+                            variant={
+                              item.spec.pipeline_status === "codified_locked"
+                                ? "valid"
+                                : item.spec.pipeline_status === "analyzed"
+                                  ? "track_a"
                                   : "neutral"
                             }
                           />
@@ -1023,6 +1123,17 @@ export function TracksStudioPage({
                         >
                           Validate
                         </button>
+                        {item.spec.pipeline_status !== "codified_locked" && item.mounted ? (
+                          <button
+                            type="button"
+                            data-testid={`btn-codify-ext-${item.spec.repo_id}`}
+                            disabled={codifyExternalMutation.isPending}
+                            onClick={() => codifyExternalMutation.mutate(item.spec.repo_id)}
+                            className="rounded border border-[var(--accent-valid)]/60 px-2 py-1 text-[11px] font-medium text-[var(--accent-valid)] hover:bg-[var(--accent-valid)]/15 disabled:opacity-40"
+                          >
+                            Codify & Lock
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           data-testid={`btn-run-ext-${item.spec.repo_id}`}
@@ -1252,13 +1363,24 @@ export function TracksStudioPage({
                   <label className="mb-1 block text-[var(--text-secondary)]">
                     Local Mounted Path
                   </label>
-                  <input
-                    type="text"
-                    data-testid="ext-local-path-input"
-                    value={extLocalPath}
-                    onChange={(e) => setExtLocalPath(e.target.value)}
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
-                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      data-testid="ext-local-path-input"
+                      value={extLocalPath}
+                      onChange={(e) => setExtLocalPath(e.target.value)}
+                      className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    />
+                    <button
+                      type="button"
+                      data-testid="btn-analyze-ext"
+                      disabled={analyzeExternalMutation.isPending || !extLocalPath.trim()}
+                      onClick={() => analyzeExternalMutation.mutate()}
+                      className="shrink-0 rounded border border-[var(--accent-track-a)]/60 px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent-track-a)] hover:bg-[var(--accent-track-a)]/15 disabled:opacity-40"
+                    >
+                      {analyzeExternalMutation.isPending ? "Analyzing..." : "Analyze"}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1278,7 +1400,7 @@ export function TracksStudioPage({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-[var(--text-secondary)]">
-                    Metrics JSON Path
+                    Metrics Path ({extOutputParser.format} · {extOutputParser.source})
                   </label>
                   <input
                     type="text"

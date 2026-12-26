@@ -22,8 +22,11 @@ from src.contracts.schemas.config import BenchmarkSpec, ModelPricing, TrackSched
 from src.contracts.schemas.eval_report import EvalReport, ExperimentRecord
 from src.contracts.schemas.evolution_diff import EvolutionDiffTriplet
 from src.contracts.schemas.external_repo import (
+    ExternalRepoInspectionSummary,
     ExternalRepoMountSpec,
+    ExternalRepoOnboardingPlan,
     GenerationComparisonResult,
+    PipelineStatus,
 )
 from src.contracts.schemas.meta_review import FsmStateRecord, MetaDecisionKind
 
@@ -560,8 +563,49 @@ class ExternalRepoListResponse(StrictContractModel):
 
 
 class ExternalRepoValidateRequest(StrictContractModel):
-    """Request to validate an external training repo mount spec without persisting."""
+    """Request to validate or register an external training repo mount spec."""
 
+    spec: ExternalRepoMountSpec
+    unlock_codified: bool = False
+
+
+class ExternalRepoAnalyzeRequest(StrictContractModel):
+    """Request for Part 1 Skill+CLI+Schema analysis of a mounted training repository."""
+
+    local_path: str = Field(min_length=1)
+    github_url: str | None = None
+    repo_id: str | None = Field(default=None, pattern=r"^[a-z0-9_-]+$")
+    mock: bool = True
+    provider: Literal["mock", "openai", "anthropic", "local_cli"] | None = None
+    cli_agent: str | None = None
+    model: str | None = None
+    confirm_live: bool = False
+    run_budget_usd: float = Field(default=0.0, ge=0.0)
+
+
+class ExternalRepoAnalyzeResponse(StrictContractModel):
+    """Result of Part 1 repository analysis routing the repo to Track A or Track B."""
+
+    inspection: ExternalRepoInspectionSummary
+    plan: ExternalRepoOnboardingPlan
+    already_codified: bool = False
+    codified_profile_sha256: str | None = None
+
+
+class ExternalRepoCodifyRequest(StrictContractModel):
+    """Request to scaffold missing EVOLVE-BLOCK recipes and lock a verified repo pipeline."""
+
+    scaffold_missing_recipes: bool = True
+    force_recodify: bool = False
+
+
+class ExternalRepoCodifyResponse(StrictContractModel):
+    """Result of codifying and locking an external repo training pipeline."""
+
+    repo_id: str = Field(min_length=1)
+    pipeline_status: PipelineStatus
+    codified_profile_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    created_files: tuple[str, ...] = ()
     spec: ExternalRepoMountSpec
 
 
@@ -604,6 +648,10 @@ __all__ = [
     "BaselineRecord",
     "CostSummaryResponse",
     "ExperimentDetailRecord",
+    "ExternalRepoAnalyzeRequest",
+    "ExternalRepoAnalyzeResponse",
+    "ExternalRepoCodifyRequest",
+    "ExternalRepoCodifyResponse",
     "ExternalRepoDeleteResponse",
     "ExternalRepoListResponse",
     "ExternalRepoRunRequest",

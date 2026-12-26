@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 from pathlib import Path, PurePosixPath
+from typing import Literal
 from urllib.parse import urlsplit
 
 import yaml
@@ -13,6 +17,10 @@ from src.contracts.schemas.common import StrictContractModel, TrackId
 from src.contracts.schemas.config import AxisSpec
 
 _FORBIDDEN_VISION_AXIS_TOKENS: tuple[str, ...] = ("prompt", "harness")
+PipelineStatus = Literal["draft", "analyzed", "codified_locked"]
+OutputParserFormat = Literal["json", "jsonl_last", "csv_last_row", "yaml", "regex_log"]
+OutputSource = Literal["file", "train_log", "eval_log", "combined_logs"]
+RegexAggregation = Literal["last", "max", "min"]
 _ALLOWED_CACHE_ENV_KEYS: frozenset[str] = frozenset(
     {
         "HF_HOME",
@@ -25,6 +33,25 @@ _ALLOWED_CACHE_ENV_KEYS: frozenset[str] = frozenset(
         "MPLCONFIGDIR",
     }
 )
+_ALLOWED_TRAINING_ENV_KEYS: frozenset[str] = frozenset(
+    {
+        "OMP_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "TORCH_NUM_THREADS",
+        "TOKENIZERS_PARALLELISM",
+        "FLAGS_use_mkldnn",
+        "FLAGS_allocator_strategy",
+        "CUDA_VISIBLE_DEVICES",
+        "HYDRA_FULL_ERROR",
+        "WANDB_DISABLED",
+        "WANDB_MODE",
+        "HF_HUB_OFFLINE",
+        "TRANSFORMERS_OFFLINE",
+        "PYTHONUNBUFFERED",
+    }
+)
+_NESTED_QUANTIFIER_RE = re.compile(r"\([^)]*[+*][^)]*\)[+*]")
+_PLACEHOLDER_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 
 
 def _reject_nul(value: str, field_name: str) -> str:
@@ -49,7 +76,7 @@ def _validate_relative_path(raw_path: str, field_name: str) -> str:
 
 
 class ExternalMetricsMapping(StrictContractModel):
-    """Maps JSON keys emitted by an external training repo into standardized metrics."""
+    """Maps parsed metric keys emitted by an external training repo into standardized metrics."""
 
     primary_score_key: str = Field(default="primary_score", min_length=1)
     train_loss_key: str = Field(default="train_loss", min_length=1)
@@ -59,6 +86,153 @@ class ExternalMetricsMapping(StrictContractModel):
     error_buckets_key: str = Field(default="error_buckets", min_length=1)
     aux_metric_keys: tuple[str, ...] = ()
     higher_is_better: bool = True
+
+
+class ExternalInputContract(StrictContractModel):
+    """Declarative input/environment contract for a heterogeneous external training framework."""
+
+    dataset_dir: str | None = None
+    config_path: str | None = None
+    working_subdir: str | None = None
+    extra_placeholders: dict[str, str] = Field(default_factory=dict)
+    env_overrides: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("dataset_dir")
+    @classmethod
+    def _validate_dataset_dir(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        _reject_nul(value, "dataset_dir")
+        stripped = value.strip()
+        if not stripped:
+            return None
+        if "\\" in stripped:
+            raise ValueError(f"Backslashes are forbidden in dataset_dir: {value!r}")
+        posix = PurePosixPath(stripped)
+        if ".." in posix.parts:
+            raise ValueError(f"Parent traversal is forbidden in dataset_dir: {value!r}")
+        if "eval_readonly" in posix.parts:
+            raise ValueError(f"dataset_dir cannot reference eval_readonly: {value!r}")
+        hits = contains_sensitive_data(stripped)
+        if hits:
+            raise ValueError(f"dataset_dir contains sensitive data categories: {hits}")
+        return posix.as_posix()
+
+    @field_validator("config_path")
+    @classmethod
+    def _validate_config_path(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            return None
+        return _validate_relative_path(stripped, "config_path")
+
+    @field_validator("working_subdir")
+    @classmethod
+    def _validate_working_subdir(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            return None
+        return _validate_relative_path(stripped, "working_subdir")
+
+    @field_validator("extra_placeholders")
+    @classmethod
+    def _validate_extra_placeholders(cls, value: dict[str, str]) -> dict[str, str]:
+        cleaned: dict[str, str] = {}
+        for raw_key, raw_val in value.items():
+            key = raw_key.strip()
+            if not _PLACEHOLDER_KEY_RE.match(key):
+                raise ValueError(
+                    f"Invalid placeholder key {raw_key!r}; must match {_PLACEHOLDER_KEY_RE.pattern}"
+                )
+            _reject_nul(raw_val, f"extra_placeholders[{key}]")
+            if len(raw_val) > 256:
+                raise ValueError(f"extra_placeholders[{key}] exceeds 256 characters")
+            if "eval_readonly" in raw_val:
+                raise ValueError(f"extra_placeholders[{key}] cannot reference eval_readonly")
+            hits = contains_sensitive_data(raw_val)
+            if hits:
+                raise ValueError(
+                    f"extra_placeholders[{key}] contains sensitive data categories: {hits}"
+                )
+            cleaned[key] = raw_val
+        return cleaned
+
+    @field_validator("env_overrides")
+    @classmethod
+    def _validate_env_overrides(cls, value: dict[str, str]) -> dict[str, str]:
+        cleaned: dict[str, str] = {}
+        for raw_key, raw_val in value.items():
+            key = raw_key.strip()
+            if key not in _ALLOWED_TRAINING_ENV_KEYS:
+                raise ValueError(
+                    f"Unsupported training env key {raw_key!r}; "
+                    f"allowed: {sorted(_ALLOWED_TRAINING_ENV_KEYS)}"
+                )
+            _reject_nul(raw_val, f"env_overrides[{key}]")
+            if len(raw_val) > 128:
+                raise ValueError(f"env_overrides[{key}] exceeds 128 characters")
+            hits = contains_sensitive_data(raw_val)
+            if hits:
+                raise ValueError(
+                    f"env_overrides[{key}] contains sensitive data categories: {hits}"
+                )
+            cleaned[key] = raw_val
+        return cleaned
+
+
+class ExternalOutputParserSpec(StrictContractModel):
+    """Declarative parser specification for native training framework metric outputs."""
+
+    format: OutputParserFormat = "json"
+    source: OutputSource = "file"
+    regex_patterns: dict[str, str] = Field(default_factory=dict)
+    aggregation: RegexAggregation = "last"
+    csv_delimiter: str = Field(default=",", min_length=1, max_length=1)
+
+    @field_validator("regex_patterns")
+    @classmethod
+    def _validate_regex_patterns(cls, value: dict[str, str]) -> dict[str, str]:
+        cleaned: dict[str, str] = {}
+        for raw_key, raw_pat in value.items():
+            key = raw_key.strip()
+            if not key or len(key) > 64:
+                raise ValueError(f"Invalid regex metric key {raw_key!r} (must be 1..64 chars)")
+            _reject_nul(raw_pat, f"regex_patterns[{key}]")
+            if not raw_pat or len(raw_pat) > 256:
+                raise ValueError(
+                    f"regex_patterns[{key}] length must be between 1 and 256 characters"
+                )
+            hits = contains_sensitive_data(raw_pat)
+            if hits:
+                raise ValueError(
+                    f"regex_patterns[{key}] contains sensitive data categories: {hits}"
+                )
+            if _NESTED_QUANTIFIER_RE.search(raw_pat):
+                raise ValueError(
+                    f"regex_patterns[{key}] rejected for nested quantifier (ReDoS guard)"
+                )
+            try:
+                compiled = re.compile(raw_pat)
+            except re.error as exc:
+                raise ValueError(f"regex_patterns[{key}] failed to compile: {exc}") from exc
+            if compiled.groups < 1:
+                raise ValueError(
+                    f"regex_patterns[{key}] must define at least one numeric capture group"
+                )
+            cleaned[key] = raw_pat
+        return cleaned
+
+    @model_validator(mode="after")
+    def _validate_regex_requirement(self) -> ExternalOutputParserSpec:
+        if self.format == "regex_log" and not self.regex_patterns:
+            raise ValueError(
+                "regex_patterns must be non-empty when output_parser.format='regex_log'"
+            )
+        return self
 
 
 class ExternalRepoMountSpec(StrictContractModel):
@@ -76,12 +250,16 @@ class ExternalRepoMountSpec(StrictContractModel):
     eval_entrypoint: tuple[str, ...] | None = None
     metrics_output_path: str = Field(default="metrics.json", min_length=1)
     metrics_mapping: ExternalMetricsMapping = Field(default_factory=ExternalMetricsMapping)
+    input_contract: ExternalInputContract = Field(default_factory=ExternalInputContract)
+    output_parser: ExternalOutputParserSpec = Field(default_factory=ExternalOutputParserSpec)
     mutable_axes: tuple[AxisSpec, ...] = Field(min_length=1)
     training_modes: tuple[str, ...] = ("full_ft", "peft_lora")
     learning_paradigms: tuple[str, ...] = ("supervised",)
     train_timeout_sec: float | None = Field(default=None, gt=0.0, le=3600.0)
     shared_cache_subdirs: dict[str, str] = Field(default_factory=dict)
     constraints_hint: str = Field(default="", max_length=1000)
+    pipeline_status: PipelineStatus = "draft"
+    codified_profile_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     enabled: bool = False
 
     @field_validator("github_url")
@@ -209,6 +387,75 @@ class ExternalRepoMountSpec(StrictContractModel):
                 f"Track A LLM repo {self.repo_id!r} supports at most 3 optimization layers, "
                 f"got {len(self.mutable_axes)}"
             )
+        if (
+            self.output_parser.format == "regex_log"
+            and self.metrics_mapping.primary_score_key not in self.output_parser.regex_patterns
+        ):
+            raise ValueError(
+                f"output_parser.regex_patterns must include primary_score_key "
+                f"{self.metrics_mapping.primary_score_key!r} when format='regex_log'"
+            )
+        return self
+
+    def compute_profile_sha256(self) -> str:
+        """Compute deterministic SHA-256 fingerprint of the codified pipeline specification."""
+        payload = {
+            "repo_id": self.repo_id,
+            "track_id": self.track_id.value,
+            "model_family": self.model_family,
+            "train_entrypoint": list(self.train_entrypoint),
+            "eval_entrypoint": list(self.eval_entrypoint) if self.eval_entrypoint else None,
+            "metrics_output_path": self.metrics_output_path,
+            "metrics_mapping": self.metrics_mapping.model_dump(mode="json"),
+            "input_contract": self.input_contract.model_dump(mode="json"),
+            "output_parser": self.output_parser.model_dump(mode="json"),
+            "mutable_axes": [ax.model_dump(mode="json") for ax in self.mutable_axes],
+            "training_modes": list(self.training_modes),
+            "learning_paradigms": list(self.learning_paradigms),
+            "train_timeout_sec": self.train_timeout_sec,
+            "shared_cache_subdirs": dict(sorted(self.shared_cache_subdirs.items())),
+            "constraints_hint": self.constraints_hint,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+class ExternalRepoInspectionSummary(StrictContractModel):
+    """Privacy-safe structural metadata extracted from a mounted training repository."""
+
+    repo_id_hint: str = Field(min_length=1)
+    local_path: str = Field(min_length=1)
+    github_url: str | None = None
+    top_level_entries: tuple[str, ...] = ()
+    cli_entry_points: tuple[str, ...] = ()
+    training_candidates: tuple[str, ...] = ()
+    config_candidates: tuple[str, ...] = ()
+    entry_script_excerpts: dict[str, str] = Field(default_factory=dict)
+    config_excerpts: dict[str, str] = Field(default_factory=dict)
+    dependency_hints: tuple[str, ...] = ()
+    detected_license: str = "Unknown"
+    readme_excerpt: str = ""
+    existing_recipe_files: tuple[str, ...] = ()
+
+
+class ExternalRepoOnboardingPlan(StrictContractModel):
+    """Schema-verified Part 1 analysis plan routing a repo into Track A or Track B."""
+
+    recommended_track: TrackId
+    model_family: str = Field(min_length=1)
+    detected_framework: str = Field(min_length=1)
+    license_spdx: str = Field(min_length=1)
+    suggested_spec: ExternalRepoMountSpec
+    analysis_rationale: str = Field(min_length=1)
+    verification_checklist: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _validate_track_alignment(self) -> ExternalRepoOnboardingPlan:
+        if self.suggested_spec.track_id != self.recommended_track:
+            raise ValueError(
+                f"suggested_spec.track_id ({self.suggested_spec.track_id.value!r}) must match "
+                f"recommended_track ({self.recommended_track.value!r})"
+            )
         return self
 
 
@@ -269,10 +516,18 @@ def load_external_repos_config(path: Path) -> ExternalReposConfig:
 
 
 __all__ = [
+    "ExternalInputContract",
     "ExternalMetricsMapping",
+    "ExternalOutputParserSpec",
+    "ExternalRepoInspectionSummary",
     "ExternalRepoMountSpec",
+    "ExternalRepoOnboardingPlan",
     "ExternalReposConfig",
     "ExternalTrainingMetrics",
     "GenerationComparisonResult",
+    "OutputParserFormat",
+    "OutputSource",
+    "PipelineStatus",
+    "RegexAggregation",
     "load_external_repos_config",
 ]

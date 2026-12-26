@@ -63,6 +63,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/external-repos/analyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analyze External Repo
+         * @description Analyze a cloned training repo once via Part 1 Skill+CLI+Schema to route Track A/B.
+         */
+        post: operations["analyze_external_repo_api_v1_external_repos_analyze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/external-repos/register": {
         parameters: {
             query?: never;
@@ -97,6 +117,26 @@ export interface paths {
          * @description Validate an external training repository mount spec without persisting it.
          */
         post: operations["validate_external_repo_api_v1_external_repos_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/external-repos/{repo_id}/codify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Codify External Repo
+         * @description Scaffold missing EVOLVE-BLOCK recipes, validate mount, and lock codified SHA-256.
+         */
+        post: operations["codify_external_repo_api_v1_external_repos__repo_id__codify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -713,6 +753,28 @@ export interface components {
             /** Timestamp Utc */
             timestamp_utc: string;
         };
+        /** ApiResponse[ExternalRepoAnalyzeResponse] */
+        ApiResponse_ExternalRepoAnalyzeResponse_: {
+            data?: components["schemas"]["ExternalRepoAnalyzeResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[ExternalRepoCodifyResponse] */
+        ApiResponse_ExternalRepoCodifyResponse_: {
+            data?: components["schemas"]["ExternalRepoCodifyResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
         /** ApiResponse[ExternalRepoDeleteResponse] */
         ApiResponse_ExternalRepoDeleteResponse_: {
             data?: components["schemas"]["ExternalRepoDeleteResponse"] | null;
@@ -1237,8 +1299,28 @@ export interface components {
             vram_scope: "process_nvml" | "device_fallback" | "cpu_mock_zero";
         };
         /**
+         * ExternalInputContract
+         * @description Declarative input/environment contract for a heterogeneous external training framework.
+         */
+        ExternalInputContract: {
+            /** Config Path */
+            config_path?: string | null;
+            /** Dataset Dir */
+            dataset_dir?: string | null;
+            /** Env Overrides */
+            env_overrides?: {
+                [key: string]: string;
+            };
+            /** Extra Placeholders */
+            extra_placeholders?: {
+                [key: string]: string;
+            };
+            /** Working Subdir */
+            working_subdir?: string | null;
+        };
+        /**
          * ExternalMetricsMapping
-         * @description Maps JSON keys emitted by an external training repo into standardized metrics.
+         * @description Maps parsed metric keys emitted by an external training repo into standardized metrics.
          */
         ExternalMetricsMapping: {
             /**
@@ -1283,6 +1365,124 @@ export interface components {
             val_loss_key: string;
         };
         /**
+         * ExternalOutputParserSpec
+         * @description Declarative parser specification for native training framework metric outputs.
+         */
+        ExternalOutputParserSpec: {
+            /**
+             * Aggregation
+             * @default last
+             * @enum {string}
+             */
+            aggregation: "last" | "max" | "min";
+            /**
+             * Csv Delimiter
+             * @default ,
+             */
+            csv_delimiter: string;
+            /**
+             * Format
+             * @default json
+             * @enum {string}
+             */
+            format: "json" | "jsonl_last" | "csv_last_row" | "yaml" | "regex_log";
+            /** Regex Patterns */
+            regex_patterns?: {
+                [key: string]: string;
+            };
+            /**
+             * Source
+             * @default file
+             * @enum {string}
+             */
+            source: "file" | "train_log" | "eval_log" | "combined_logs";
+        };
+        /**
+         * ExternalRepoAnalyzeRequest
+         * @description Request for Part 1 Skill+CLI+Schema analysis of a mounted training repository.
+         */
+        ExternalRepoAnalyzeRequest: {
+            /** Cli Agent */
+            cli_agent?: string | null;
+            /**
+             * Confirm Live
+             * @default false
+             */
+            confirm_live: boolean;
+            /** Github Url */
+            github_url?: string | null;
+            /** Local Path */
+            local_path: string;
+            /**
+             * Mock
+             * @default true
+             */
+            mock: boolean;
+            /** Model */
+            model?: string | null;
+            /** Provider */
+            provider?: ("mock" | "openai" | "anthropic" | "local_cli") | null;
+            /** Repo Id */
+            repo_id?: string | null;
+            /**
+             * Run Budget Usd
+             * @default 0
+             */
+            run_budget_usd: number;
+        };
+        /**
+         * ExternalRepoAnalyzeResponse
+         * @description Result of Part 1 repository analysis routing the repo to Track A or Track B.
+         */
+        ExternalRepoAnalyzeResponse: {
+            /**
+             * Already Codified
+             * @default false
+             */
+            already_codified: boolean;
+            /** Codified Profile Sha256 */
+            codified_profile_sha256?: string | null;
+            inspection: components["schemas"]["ExternalRepoInspectionSummary"];
+            plan: components["schemas"]["ExternalRepoOnboardingPlan"];
+        };
+        /**
+         * ExternalRepoCodifyRequest
+         * @description Request to scaffold missing EVOLVE-BLOCK recipes and lock a verified repo pipeline.
+         */
+        ExternalRepoCodifyRequest: {
+            /**
+             * Force Recodify
+             * @default false
+             */
+            force_recodify: boolean;
+            /**
+             * Scaffold Missing Recipes
+             * @default true
+             */
+            scaffold_missing_recipes: boolean;
+        };
+        /**
+         * ExternalRepoCodifyResponse
+         * @description Result of codifying and locking an external repo training pipeline.
+         */
+        ExternalRepoCodifyResponse: {
+            /** Codified Profile Sha256 */
+            codified_profile_sha256: string;
+            /**
+             * Created Files
+             * @default []
+             */
+            created_files: string[];
+            /**
+             * Pipeline Status
+             * @enum {string}
+             */
+            pipeline_status: "draft" | "analyzed" | "codified_locked";
+            /** Repo Id */
+            repo_id: string;
+            spec: components["schemas"]["ExternalRepoMountSpec"];
+        };
+        /**
          * ExternalRepoDeleteResponse
          * @description Outcome of deleting a user-registered external training repository.
          */
@@ -1296,6 +1496,66 @@ export interface components {
              * @default false
              */
             restored_builtin: boolean;
+        };
+        /**
+         * ExternalRepoInspectionSummary
+         * @description Privacy-safe structural metadata extracted from a mounted training repository.
+         */
+        ExternalRepoInspectionSummary: {
+            /**
+             * Cli Entry Points
+             * @default []
+             */
+            cli_entry_points: string[];
+            /**
+             * Config Candidates
+             * @default []
+             */
+            config_candidates: string[];
+            /** Config Excerpts */
+            config_excerpts?: {
+                [key: string]: string;
+            };
+            /**
+             * Dependency Hints
+             * @default []
+             */
+            dependency_hints: string[];
+            /**
+             * Detected License
+             * @default Unknown
+             */
+            detected_license: string;
+            /** Entry Script Excerpts */
+            entry_script_excerpts?: {
+                [key: string]: string;
+            };
+            /**
+             * Existing Recipe Files
+             * @default []
+             */
+            existing_recipe_files: string[];
+            /** Github Url */
+            github_url?: string | null;
+            /** Local Path */
+            local_path: string;
+            /**
+             * Readme Excerpt
+             * @default
+             */
+            readme_excerpt: string;
+            /** Repo Id Hint */
+            repo_id_hint: string;
+            /**
+             * Top Level Entries
+             * @default []
+             */
+            top_level_entries: string[];
+            /**
+             * Training Candidates
+             * @default []
+             */
+            training_candidates: string[];
         };
         /**
          * ExternalRepoListResponse
@@ -1313,6 +1573,8 @@ export interface components {
          * @description Declarative mount specification for an external GitHub training repository.
          */
         ExternalRepoMountSpec: {
+            /** Codified Profile Sha256 */
+            codified_profile_sha256?: string | null;
             /**
              * Constraints Hint
              * @default
@@ -1334,6 +1596,7 @@ export interface components {
             git_ref: string;
             /** Github Url */
             github_url?: string | null;
+            input_contract?: components["schemas"]["ExternalInputContract"];
             /**
              * Learning Paradigms
              * @default [
@@ -1361,6 +1624,13 @@ export interface components {
             model_family: string;
             /** Mutable Axes */
             mutable_axes: components["schemas"]["AxisSpec"][];
+            output_parser?: components["schemas"]["ExternalOutputParserSpec"];
+            /**
+             * Pipeline Status
+             * @default draft
+             * @enum {string}
+             */
+            pipeline_status: "draft" | "analyzed" | "codified_locked";
             /** Repo Id */
             repo_id: string;
             /** Shared Cache Subdirs */
@@ -1380,6 +1650,27 @@ export interface components {
              *     ]
              */
             training_modes: string[];
+        };
+        /**
+         * ExternalRepoOnboardingPlan
+         * @description Schema-verified Part 1 analysis plan routing a repo into Track A or Track B.
+         */
+        ExternalRepoOnboardingPlan: {
+            /** Analysis Rationale */
+            analysis_rationale: string;
+            /** Detected Framework */
+            detected_framework: string;
+            /** License Spdx */
+            license_spdx: string;
+            /** Model Family */
+            model_family: string;
+            recommended_track: components["schemas"]["TrackId"];
+            suggested_spec: components["schemas"]["ExternalRepoMountSpec"];
+            /**
+             * Verification Checklist
+             * @default []
+             */
+            verification_checklist: string[];
         };
         /**
          * ExternalRepoRunRequest
@@ -1441,10 +1732,15 @@ export interface components {
         };
         /**
          * ExternalRepoValidateRequest
-         * @description Request to validate an external training repo mount spec without persisting.
+         * @description Request to validate or register an external training repo mount spec.
          */
         ExternalRepoValidateRequest: {
             spec: components["schemas"]["ExternalRepoMountSpec"];
+            /**
+             * Unlock Codified
+             * @default false
+             */
+            unlock_codified: boolean;
         };
         /**
          * ExternalRepoValidateResponse
@@ -2332,6 +2628,39 @@ export interface operations {
             };
         };
     };
+    analyze_external_repo_api_v1_external_repos_analyze_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRepoAnalyzeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExternalRepoAnalyzeResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     register_external_repo_api_v1_external_repos_register_post: {
         parameters: {
             query?: never;
@@ -2385,6 +2714,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_ExternalRepoValidateResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    codify_external_repo_api_v1_external_repos__repo_id__codify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRepoCodifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExternalRepoCodifyResponse_"];
                 };
             };
             /** @description Validation Error */

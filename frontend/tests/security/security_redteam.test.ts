@@ -268,6 +268,8 @@ function buildRedteamApiClient(overrides: Partial<RsiApiClient> = {}): RsiApiCli
     createStreamTicket: vi.fn(),
     listExternalRepos: vi.fn().mockResolvedValue({ repos: [] }),
     validateExternalRepo: vi.fn(),
+    analyzeExternalRepo: vi.fn(),
+    codifyExternalRepo: vi.fn(),
     registerExternalRepo: vi.fn(),
     deleteExternalRepo: vi.fn(),
     runExternalRepo: vi.fn(),

@@ -6,6 +6,12 @@ Part 1 guides external AI CLIs through a deterministic three-stage contract:
 1. **Skill Routing**: Load `constitution.md`, `output_contract.md`, `system_prompt.md`, plus ONLY the skill matching the active `axis_id` to minimize token overhead and keep guidance sharp.
 2. **CLI Structured Output**: Compatible CLIs (e.g., `agy`, `claude`) receive `EvolutionHypothesis.model_json_schema()` natively via `--json-schema` inside an isolated empty directory.
 3. **Strict Schema & AST Post-Verification**: Every response is strictly checked by Pydantic (`extra="forbid"`), target/commit/marker invariants, egress privacy scanning, and Python `ast.parse()` before entering the inner training loop; bounded self-repair retries feed back redacted validation errors.
+4. **Universal Framework Onboarding Contract (`ExternalRepoOnboardingPlan`)**: Before running an unmapped repository, Part 1 inspects privacy-safe structural metadata (`ExternalRepoInspectionSummary`, including `cli_entry_points`, sanitized `entry_script_excerpts`, and `config_excerpts`) and emits a schema-verified `ExternalRepoOnboardingPlan` pinning:
+   - `recommended_track` (`track_a` 3-layer vs `track_b` 2-layer no-prompt).
+   - `suggested_spec.input_contract` (dataset dir, config path, working subdir, extra placeholders, and allowlisted non-secret env overrides).
+   - `suggested_spec.train_entrypoint` (and optional `eval_entrypoint`) invoking the framework's native CLI with placeholders (`metrics_path`, `worktree_dir`, `run_dir`, `log_path`, `dataset_dir`, `config_path`, and custom `extra_placeholders` wrapped in braces).
+   - `suggested_spec.output_parser` + `suggested_spec.metrics_mapping` parsing native outputs directly (`json`, `jsonl_last`, `csv_last_row`, `yaml`, or `regex_log` with validated 1-capture-group patterns over `file`, `train_log`, `eval_log`, or `combined_logs`).
+   Once validated and codified (`codified_locked` + SHA-256 fingerprint), optimization loops reuse the codified spec directly without re-tuning Part 1 prompts.
 
 ## 1. JSON Response Schema (`EvolutionHypothesis`)
 
@@ -27,7 +33,7 @@ Respond with a single valid JSON object (no surrounding markdown prose) matching
 
 ## 2. EVOLVE-BLOCK Marker & Boundary Rules (`R-M9-AST`)
 
-- Python mutable targets use 0-indent top-level comment markers:
+- Python and config mutable targets (`.py`, `.yaml`, `.yml`, `.toml`, `.sh`, `.cfg`, `.ini`, `.txt`) use 0-indent top-level comment markers:
   ```python
   # EVOLVE-BLOCK-START
   ...
@@ -39,6 +45,7 @@ Respond with a single valid JSON object (no surrounding markdown prose) matching
   ...
   <!-- EVOLVE-BLOCK-END -->
   ```
+- `.yaml`/`.yml` proposals are validated with `yaml.safe_load`, `.json` proposals are validated with `json.loads`, and `.py` proposals are validated with `ast.parse`.
 - Provide ONLY the replacement lines inside `evolve_block_content`. Never duplicate the delimiter markers inside `evolve_block_content`, and never modify code outside the delimiters.
 
 ## 3. Pure-Compute AST Whitelist & Banned Identifier Avoidance (`R-M9-AST`)

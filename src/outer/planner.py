@@ -7,13 +7,23 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 
+import yaml
 from pydantic import ValidationError
 
 from src.contracts.exceptions import CloudEgressPrivacyError, PatchValidationError
 from src.contracts.interfaces.s1_outer import ApiRouterProtocol
 from src.contracts.redactor import contains_sensitive_data, redact_text
 from src.contracts.schemas.common import TrackId
+from src.contracts.schemas.config import AxisSpec
 from src.contracts.schemas.evolution_diff import EvolutionDiffTriplet
+from src.contracts.schemas.external_repo import (
+    ExternalInputContract,
+    ExternalMetricsMapping,
+    ExternalOutputParserSpec,
+    ExternalRepoInspectionSummary,
+    ExternalRepoMountSpec,
+    ExternalRepoOnboardingPlan,
+)
 from src.contracts.schemas.hypothesis import EvolutionHypothesis, FailureSliceSummary
 
 _PY_START_MARKER = "# EVOLVE-BLOCK-START"
@@ -154,7 +164,7 @@ def _compact_file_for_prompt(
     return "".join(parts)
 
 
-def _splice_py_evolve_block(original: str, replacement_body: str) -> str:
+def _splice_hash_evolve_block(original: str, replacement_body: str) -> str:
     lines = original.splitlines(keepends=True)
     span = _find_marker_span(lines, _PY_START_MARKER, _PY_END_MARKER)
     if span is None:
@@ -166,6 +176,9 @@ def _splice_py_evolve_block(original: str, replacement_body: str) -> str:
         else f"{replacement_body}\n"
     )
     return "".join(lines[: start_idx + 1]) + normalized + "".join(lines[end_idx:])
+
+
+_splice_py_evolve_block = _splice_hash_evolve_block
 
 
 def _validate_hypothesis_strict(
@@ -224,15 +237,285 @@ def _validate_hypothesis_strict(
 
     target = hypothesis.edit.target_file
     if target.endswith(".py") and target in file_contents:
-        candidate_src = _splice_py_evolve_block(file_contents[target], body)
+        candidate_src = _splice_hash_evolve_block(file_contents[target], body)
         try:
             ast.parse(candidate_src, filename=target)
         except SyntaxError as exc:
             raise PatchValidationError(
                 f"Python syntax error in {target} proposal at line {exc.lineno}: {exc.msg}"
             ) from exc
+    elif target.endswith((".yaml", ".yml")) and target in file_contents:
+        candidate_yaml = _splice_hash_evolve_block(file_contents[target], body)
+        try:
+            yaml.safe_load(candidate_yaml)
+        except yaml.YAMLError as exc:
+            raise PatchValidationError(
+                f"YAML syntax error in {target} proposal: {exc}"
+            ) from exc
+    elif target.endswith(".json"):
+        try:
+            json.loads(body)
+        except json.JSONDecodeError as exc:
+            raise PatchValidationError(
+                f"JSON syntax error in {target} proposal at line {exc.lineno}: {exc.msg}"
+            ) from exc
 
     return hypothesis
+
+
+_LLM_SIGNAL_TOKENS: tuple[str, ...] = (
+    "transformers",
+    "peft",
+    "qwen",
+    "llama",
+    "vllm",
+    "sft",
+    "trl",
+    "accelerate",
+    "tokenizers",
+    "sentencepiece",
+    "llm",
+    "causal_lm",
+)
+_VISION_SIGNAL_TOKENS: tuple[str, ...] = (
+    "paddleocr",
+    "ppocr",
+    "paddle",
+    "sam",
+    "sam2",
+    "sam3",
+    "detr",
+    "yolo",
+    "timm",
+    "torchvision",
+    "opencv",
+    "albumentations",
+    "pycocotools",
+    "detect",
+    "segment",
+    "ocr",
+    "vision",
+)
+
+
+def _match_family_and_framework(tokens: str) -> tuple[str, str]:
+    for key, family, framework in (
+        ("qwen3", "qwen3", "transformers+peft"),
+        ("qwen", "qwen", "transformers+peft"),
+        ("llama", "llama", "transformers+peft"),
+        ("paddleocr", "ppocrv6", "paddlepaddle"),
+        ("ppocr", "ppocr", "paddlepaddle"),
+        ("sam3", "sam3", "pytorch+sam3"),
+        ("sam2", "sam2", "pytorch+sam2"),
+        ("sam", "sam", "pytorch+sam"),
+        ("detr", "detr", "pytorch+detr"),
+        ("yolo27", "yolo27", "pytorch+yolo"),
+        ("yolo26", "yolo26", "pytorch+yolo"),
+        ("yolo", "yolo", "pytorch+yolo"),
+    ):
+        if key in tokens:
+            return family, framework
+    return "custom", "pytorch"
+
+
+def build_heuristic_onboarding_plan(
+    inspection: ExternalRepoInspectionSummary,
+) -> ExternalRepoOnboardingPlan:
+    """Deterministically route an inspected repo into Track A (3-layer) or Track B (2-layer)."""
+    primary_corpus = " ".join(
+        [inspection.repo_id_hint, inspection.github_url or "", *inspection.top_level_entries]
+    ).lower()
+    corpus = " ".join(
+        [
+            primary_corpus,
+            *inspection.training_candidates,
+            *inspection.config_candidates,
+            *inspection.dependency_hints,
+            inspection.readme_excerpt[:600],
+        ]
+    ).lower()
+
+    llm_hits = sum(1 for tok in _LLM_SIGNAL_TOKENS if tok in corpus)
+    vis_hits = sum(1 for tok in _VISION_SIGNAL_TOKENS if tok in corpus)
+    is_track_a = llm_hits > vis_hits and llm_hits > 0
+    track_id = TrackId.TRACK_A if is_track_a else TrackId.TRACK_B
+    model_family, framework = _match_family_and_framework(primary_corpus)
+    if model_family == "custom":
+        model_family, framework = _match_family_and_framework(corpus)
+
+    existing = set(inspection.existing_recipe_files)
+    data_file = (
+        "rsi_recipes/data_and_training.py"
+        if ("rsi_recipes/data_and_training.py" in existing or not existing)
+        else next(
+            (f for f in existing if "data" in f or "train" in f),
+            "rsi_recipes/data_and_training.py",
+        )
+    )
+    optim_file = (
+        "rsi_recipes/model_arch_loss_optim.py"
+        if ("rsi_recipes/model_arch_loss_optim.py" in existing or not existing)
+        else next(
+            (f for f in existing if "optim" in f or "loss" in f or "arch" in f),
+            "rsi_recipes/model_arch_loss_optim.py",
+        )
+    )
+
+    axes: tuple[AxisSpec, ...]
+    if is_track_a:
+        prompt_file = (
+            "rsi_recipes/local_prompt.md"
+            if ("rsi_recipes/local_prompt.md" in existing or not existing)
+            else next((f for f in existing if f.endswith(".md")), "rsi_recipes/local_prompt.md")
+        )
+        axes = (
+            AxisSpec(
+                axis_id="local_prompt_harness",
+                description="Layer 1: Local LLM system prompt and interaction harness",
+                mutable_files=(prompt_file,),
+            ),
+            AxisSpec(
+                axis_id="data_and_training",
+                description="Layer 2: Data curation, Full FT / PEFT, and SFT / RL recipe",
+                mutable_files=(data_file,),
+            ),
+            AxisSpec(
+                axis_id="model_arch_loss_optim",
+                description="Layer 3: Micro-architecture, loss weighting, optimizer & LR schedule",
+                mutable_files=(optim_file,),
+            ),
+        )
+        training_modes: tuple[str, ...] = ("peft_lora", "full_ft")
+        cache_subdirs = {"HF_HOME": "hf"}
+        rationale = (
+            f"Classified as Track A (3-layer LLM) from {llm_hits} LLM signal(s) "
+            f"vs {vis_hits} vision signal(s); framework={framework}."
+        )
+    else:
+        axes = (
+            AxisSpec(
+                axis_id="data_and_training",
+                description="Layer 1 (no prompt): Data augmentation, Full FT / PEFT & schedule",
+                mutable_files=(data_file,),
+            ),
+            AxisSpec(
+                axis_id="model_arch_loss_optim",
+                description="Layer 2 (no prompt): Model blocks, loss weights, optimizer & LR",
+                mutable_files=(optim_file,),
+            ),
+        )
+        training_modes = ("full_ft",)
+        cache_subdirs = (
+            {"PADDLE_HOME": "paddle"} if "paddle" in framework else {"TORCH_HOME": "torch"}
+        )
+        rationale = (
+            f"Classified as Track B (2-layer Vision, no prompt layer) from {vis_hits} vision "
+            f"signal(s) vs {llm_hits} LLM signal(s); framework={framework}."
+        )
+
+    input_contract = ExternalInputContract(
+        config_path=inspection.config_candidates[0] if inspection.config_candidates else None,
+    )
+    metrics_output_path = "metrics.json"
+    metrics_mapping = ExternalMetricsMapping()
+    output_parser = ExternalOutputParserSpec(format="json", source="file")
+
+    entrypoint: tuple[str, ...]
+    if (
+        "rsi_run.py" in inspection.training_candidates
+        or "rsi_run.py" in inspection.top_level_entries
+    ):
+        entrypoint = ("python", "rsi_run.py", "--metrics-out", "{metrics_path}")
+    elif "paddle" in framework and "tools/train.py" in inspection.training_candidates:
+        entrypoint = (
+            "python",
+            "tools/train.py",
+            "-c",
+            "{config_path}",
+            "-o",
+            "Global.save_model_dir={run_dir}",
+        )
+        output_parser = ExternalOutputParserSpec(
+            format="regex_log",
+            source="train_log",
+            regex_patterns={
+                "primary_score": r"acc:\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)",
+                "train_loss": r"loss:\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)",
+            },
+            aggregation="last",
+        )
+    elif "yolo" in inspection.cli_entry_points:
+        entrypoint = (
+            "yolo",
+            "detect",
+            "train",
+            "data={dataset_dir}/data.yaml",
+            "project={run_dir}",
+        )
+        metrics_output_path = "**/results.csv"
+        metrics_mapping = ExternalMetricsMapping(
+            primary_score_key="metrics/mAP50(B)",
+            train_loss_key="train/box_loss",
+            val_loss_key="val/box_loss",
+            higher_is_better=True,
+        )
+        output_parser = ExternalOutputParserSpec(format="csv_last_row", source="file")
+    elif "llamafactory-cli" in inspection.cli_entry_points:
+        entrypoint = ("llamafactory-cli", "train", "{config_path}")
+        metrics_output_path = "trainer_log.jsonl"
+        metrics_mapping = ExternalMetricsMapping(
+            primary_score_key="eval_loss",
+            train_loss_key="loss",
+            val_loss_key="eval_loss",
+            higher_is_better=False,
+        )
+        output_parser = ExternalOutputParserSpec(format="jsonl_last", source="file")
+    elif inspection.training_candidates:
+        entrypoint = (
+            "python",
+            inspection.training_candidates[0],
+            "--metrics-out",
+            "{metrics_path}",
+        )
+    else:
+        entrypoint = ("python", "train.py", "--metrics-out", "{metrics_path}")
+
+    spec = ExternalRepoMountSpec(
+        repo_id=inspection.repo_id_hint,
+        track_id=track_id,
+        display_name=f"{model_family.upper()} ({framework})",
+        model_family=model_family,
+        github_url=inspection.github_url,
+        local_path=inspection.local_path,
+        git_ref="main",
+        license_spdx=inspection.detected_license,
+        train_entrypoint=entrypoint,
+        metrics_output_path=metrics_output_path,
+        metrics_mapping=metrics_mapping,
+        input_contract=input_contract,
+        output_parser=output_parser,
+        mutable_axes=axes,
+        training_modes=training_modes,
+        learning_paradigms=("supervised",),
+        shared_cache_subdirs=cache_subdirs,
+        pipeline_status="analyzed",
+        enabled=True,
+    )
+    checklist = (
+        f"Confirm train_entrypoint output matches output_parser.format='{output_parser.format}' "
+        f"(source='{output_parser.source}').",
+        "Verify EVOLVE-BLOCK markers in each mutable file (or run Codify & Lock to scaffold).",
+        "Run 1 baseline + 1 candidate generation, then lock pipeline_status=codified_locked.",
+    )
+    return ExternalRepoOnboardingPlan(
+        recommended_track=track_id,
+        model_family=model_family,
+        detected_framework=framework,
+        license_spdx=inspection.detected_license,
+        suggested_spec=spec,
+        analysis_rationale=rationale,
+        verification_checklist=checklist,
+    )
 
 
 def _build_system_prompt(harness_files: Mapping[str, str]) -> str:
@@ -384,5 +667,84 @@ class CloudPlanner:
 
         raise PatchValidationError("Exhausted schema verification retries")
 
+    def analyze_external_repo(
+        self,
+        *,
+        inspection: ExternalRepoInspectionSummary,
+        harness_files: Mapping[str, str],
+        mock: bool = False,
+    ) -> ExternalRepoOnboardingPlan:
+        """Analyze an external repo once via Part 1 Skill+CLI+Schema to route Track A vs B."""
+        _assert_safe_egress_value("inspection", inspection.model_dump(mode="python"))
+        if mock:
+            return build_heuristic_onboarding_plan(inspection)
 
-__all__ = ["CloudPlanner", "select_harness_skills"]
+        core_harness = {
+            path: content
+            for path, content in sorted(harness_files.items())
+            if not _is_skill_path(path)
+        }
+        system_prompt = (
+            f"{_build_system_prompt(core_harness)}\n\n"
+            "### Universal Framework Repo Onboarding Task\n"
+            "Analyze the inspected repository metadata (top_level_entries, cli_entry_points, "
+            "training_candidates, entry_script_excerpts, config_candidates, config_excerpts, "
+            "dependency_hints, readme_excerpt) and emit a single JSON object matching "
+            "ExternalRepoOnboardingPlan covering all three framework-adaptation pillars:\n"
+            "1. Framework Inputs (suggested_spec.input_contract): dataset_dir, config_path, "
+            "working_subdir, extra_placeholders, and allowlisted non-secret env_overrides. "
+            "Mutable axis files may be .py, .yaml/.yml, .json, or .md.\n"
+            "2. Framework CLI (suggested_spec.train_entrypoint and optional eval_entrypoint): "
+            "invoke the repository's native CLI using placeholders {metrics_path}, "
+            "{worktree_dir}, {run_dir}, {log_path}, {dataset_dir}, {config_path}, or "
+            "{extra_placeholders}.\n"
+            "3. Framework Outputs (suggested_spec.output_parser + suggested_spec.metrics_mapping): "
+            "choose the exact native format ('json', 'jsonl_last', 'csv_last_row', 'yaml', or "
+            "'regex_log') and source ('file', 'train_log', 'eval_log', or 'combined_logs'). "
+            "When format='regex_log', regex_patterns MUST provide 1-capture-group regexes "
+            "including metrics_mapping.primary_score_key.\n"
+            "4. Asymmetric Track Routing: route LLM/NLP repos to track_a (<=3 layers: "
+            "local_prompt_harness, data_and_training, model_arch_loss_optim) and Vision/OCR/"
+            "Detection/Segmentation repos to track_b (<=2 layers: data_and_training, "
+            "model_arch_loss_optim; NEVER include prompt or harness layers for track_b). "
+            "Set suggested_spec.pipeline_status to 'analyzed' and preserve local_path exactly."
+        )
+        _assert_safe_egress_text("system_prompt", system_prompt)
+        onboarding_schema = ExternalRepoOnboardingPlan.model_json_schema()
+
+        payload_context: dict[str, object] = {"inspection": inspection.model_dump(mode="json")}
+        repair_feedback: str | None = None
+        for attempt in range(self._max_schema_retries + 1):
+            if repair_feedback is not None:
+                payload_context["schema_repair_feedback"] = repair_feedback
+            user_prompt = json.dumps(payload_context, ensure_ascii=False, sort_keys=True)
+            _assert_safe_egress_text("user_prompt", user_prompt)
+
+            raw_response = self._api_router.complete_json(
+                model=self._model,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                max_output_tokens=self._max_output_tokens,
+                call_kind="onboarding",
+                json_schema=onboarding_schema,
+            )
+            try:
+                plan = ExternalRepoOnboardingPlan.model_validate(raw_response)
+                # Always pin local_path and prevent AI self-locking before verified execution.
+                pinned_spec = plan.suggested_spec.model_copy(
+                    update={
+                        "local_path": inspection.local_path,
+                        "pipeline_status": "analyzed",
+                        "codified_profile_sha256": None,
+                    }
+                )
+                return plan.model_copy(update={"suggested_spec": pinned_spec})
+            except (ValidationError, ValueError) as exc:
+                if attempt >= self._max_schema_retries:
+                    raise
+                repair_feedback = redact_text(str(exc))[:_MAX_REPAIR_FEEDBACK_CHARS]
+
+        raise PatchValidationError("Exhausted onboarding schema verification retries")
+
+
+__all__ = ["CloudPlanner", "build_heuristic_onboarding_plan", "select_harness_skills"]

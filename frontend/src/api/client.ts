@@ -5,6 +5,10 @@ import type {
   ApiErrorDetail,
   CostSummaryResponse,
   ExperimentDetailRecord,
+  ExternalRepoAnalyzeRequest,
+  ExternalRepoAnalyzeResponse,
+  ExternalRepoCodifyRequest,
+  ExternalRepoCodifyResponse,
   ExternalRepoDeleteResponse,
   ExternalRepoListResponse,
   ExternalRepoMountSpec,
@@ -214,6 +218,11 @@ export interface RsiApiClient {
   createStreamTicket: (jobId: string) => Promise<StreamTicketPayload>;
 
   listExternalRepos: () => Promise<ExternalRepoListResponse>;
+  analyzeExternalRepo: (body: ExternalRepoAnalyzeRequest) => Promise<ExternalRepoAnalyzeResponse>;
+  codifyExternalRepo: (
+    repoId: string,
+    body?: ExternalRepoCodifyRequest
+  ) => Promise<ExternalRepoCodifyResponse>;
   validateExternalRepo: (spec: ExternalRepoMountSpec) => Promise<ExternalRepoValidateResponse>;
   registerExternalRepo: (spec: ExternalRepoMountSpec) => Promise<ExternalRepoStatusItem>;
   deleteExternalRepo: (repoId: string) => Promise<ExternalRepoDeleteResponse>;
@@ -473,10 +482,37 @@ export function createRsiApiClient(options: {
         res as { data?: ApiEnvelope<ExternalRepoListResponse>; error?: unknown; response: Response }
       );
     },
+    async analyzeExternalRepo(body) {
+      const res = await client.POST("/api/v1/external-repos/analyze", {
+        headers: authHeaders(),
+        body,
+      });
+      return unwrapApiResponse(
+        res as {
+          data?: ApiEnvelope<ExternalRepoAnalyzeResponse>;
+          error?: unknown;
+          response: Response;
+        }
+      );
+    },
+    async codifyExternalRepo(repoId, body) {
+      const res = await client.POST("/api/v1/external-repos/{repo_id}/codify", {
+        headers: authHeaders(),
+        params: { path: { repo_id: repoId } },
+        body: body ?? { scaffold_missing_recipes: true, force_recodify: false },
+      });
+      return unwrapApiResponse(
+        res as {
+          data?: ApiEnvelope<ExternalRepoCodifyResponse>;
+          error?: unknown;
+          response: Response;
+        }
+      );
+    },
     async validateExternalRepo(spec) {
       const res = await client.POST("/api/v1/external-repos/validate", {
         headers: authHeaders(),
-        body: { spec },
+        body: { spec, unlock_codified: false },
       });
       return unwrapApiResponse(
         res as { data?: ApiEnvelope<ExternalRepoValidateResponse>; error?: unknown; response: Response }
@@ -485,7 +521,7 @@ export function createRsiApiClient(options: {
     async registerExternalRepo(spec) {
       const res = await client.POST("/api/v1/external-repos/register", {
         headers: authHeaders(),
-        body: { spec },
+        body: { spec, unlock_codified: false },
       });
       return unwrapApiResponse(
         res as { data?: ApiEnvelope<ExternalRepoStatusItem>; error?: unknown; response: Response }
