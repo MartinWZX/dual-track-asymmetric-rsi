@@ -346,8 +346,8 @@ def build_architecture_overview() -> DiagramSpec:
                 "arch_title",
                 480.0,
                 34.0,
-                "Dual-Track Asymmetric L4 RSI — System Architecture",
-                21.0,
+                "Dual-Track Asymmetric RSI — Outer-Brain Driven Architecture",
+                20.0,
                 color="#0f172a",
                 bold=True,
             ),
@@ -355,8 +355,11 @@ def build_architecture_overview() -> DiagramSpec:
                 "arch_sub",
                 480.0,
                 56.0,
-                "Web Console & CLI  ->  Core RSI Engine  ->  Dual-Track Sandbox  ->  Frozen Judge",
-                13.0,
+                (
+                    "Part 1 Frozen Outer Coordinator  ->  "
+                    "Part 2 Training Tracks & External Repos  ->  Ratchet"
+                ),
+                12.5,
                 color="#475569",
             ),
         ]
@@ -383,7 +386,7 @@ def build_architecture_overview() -> DiagramSpec:
             Zone(
                 "z_tracks",
                 Rect(28.0, 330.0, 904.0, 108.0),
-                "Dual-Track Evolution Targets (L3 · Scaffold-Owns-IO)",
+                "Part 2: Asymmetric Pure-Training Tracks & External Repo Adapter (L3)",
                 "#f0fdfa",
                 "#5eead4",
                 "#115e59",
@@ -444,12 +447,12 @@ def build_architecture_overview() -> DiagramSpec:
             Box(
                 "l2_outer",
                 Rect(44.0, 232.0, 206.0, 66.0),
-                "Outer Planner",
-                ("Cloud API / Local CLI",),
+                "Part 1: Outer Brain",
+                ("Claude/agy/Codex (Frozen)",),
                 "#ffffff",
                 "#eab308",
-                title_size=14.5,
-                body_size=12.5,
+                title_size=14.0,
+                body_size=11.5,
             ),
             Box(
                 "l2_knowledge",
@@ -481,36 +484,36 @@ def build_architecture_overview() -> DiagramSpec:
                 title_size=14.5,
                 body_size=12.5,
             ),
-            # L3 Dual-Track Targets
+            # L3 Dual-Track Targets & External Repo Adapter
             Box(
                 "l3_track_a",
                 Rect(44.0, 364.0, 276.0, 60.0),
-                "Track A: LLM Reasoning",
-                ("Prompt, Decode & Logic Axes",),
+                "Track A: LLM (Qwen)",
+                ("3 Layers: Prompt/Data/Arch",),
                 "#ffffff",
                 "#14b8a6",
-                title_size=14.5,
-                body_size=12.5,
+                title_size=14.0,
+                body_size=11.8,
             ),
             Box(
                 "l3_track_b",
                 Rect(342.0, 364.0, 276.0, 60.0),
-                "Track B: Vision Perception",
-                ("Preprocess, Model & Post Axes",),
+                "Track B: Vision (DETR/SAM)",
+                ("2 Layers: Data/Arch (No Prompt)",),
                 "#ffffff",
                 "#14b8a6",
-                title_size=14.5,
-                body_size=12.5,
+                title_size=13.5,
+                body_size=11.2,
             ),
             Box(
                 "l3_baselines",
                 Rect(640.0, 364.0, 276.0, 60.0),
-                "Frozen Baselines",
-                ("Two-Phase Reference Runners",),
+                "External GitHub Repos",
+                ("Unified Mount & Compare",),
                 "#ffffff",
                 "#2dd4bf",
-                title_size=14.5,
-                body_size=12.5,
+                title_size=14.0,
+                body_size=11.8,
             ),
             # L1 Frozen Eval & L0 Contracts
             Box(
@@ -571,7 +574,7 @@ def build_four_loops_workflow() -> DiagramSpec:
                 "fl_title",
                 480.0,
                 34.0,
-                "Four Closed Loops — How the System Self-Improves",
+                "Generational Training Optimization Loop",
                 21.0,
                 color="#0f172a",
                 bold=True,
@@ -580,8 +583,11 @@ def build_four_loops_workflow() -> DiagramSpec:
                 "fl_sub",
                 480.0,
                 56.0,
-                "Calibrate Baseline  ->  Evolve 1 Axis  ->  Learn Safely  ->  Meta-Evolve Prompts",
-                13.0,
+                (
+                    "Part 1 Frozen Diagnosis  ->  Part 2 Single-Layer Train  ->  "
+                    "Metrics  ->  Promote or Rollback"
+                ),
+                12.5,
                 color="#475569",
             ),
         ]
@@ -616,7 +622,7 @@ def build_four_loops_workflow() -> DiagramSpec:
             Zone(
                 "z_loop4",
                 Rect(498.0, 282.0, 434.0, 178.0),
-                "Loop 4 · Paired A/B Meta-Evolution",
+                "Loop 4 · Frozen Part 1 & External Repos",
                 "#fef2f2",
                 "#fca5a5",
                 "#991b1b",
@@ -693,22 +699,22 @@ def build_four_loops_workflow() -> DiagramSpec:
             Box(
                 "l4_ab",
                 Rect(516.0, 324.0, 184.0, 114.0),
-                "1. Paired A/B Run",
-                ("Same Code Anchor", "Base vs Candidate"),
+                "1. Frozen Part 1",
+                ("Claude / agy / Codex", "Fixed Track Prompts"),
                 "#ffffff",
                 "#ef4444",
-                title_size=14.0,
-                body_size=12.5,
+                title_size=13.5,
+                body_size=12.0,
             ),
             Box(
                 "l4_ols",
                 Rect(730.0, 324.0, 184.0, 114.0),
-                "2. OLS Decision",
-                ("Merge / Reject", "Rollback Cooldown"),
+                "2. Gen Comparison",
+                ("Better -> Promote", "Worse -> Rollback"),
                 "#fee2e2",
                 "#dc2626",
-                title_size=14.0,
-                body_size=12.5,
+                title_size=13.5,
+                body_size=12.0,
             ),
         ]
     )

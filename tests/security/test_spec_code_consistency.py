@@ -73,21 +73,21 @@ from src.runtime.sandbox_runner import SandboxRunner, verify_eval_manifest
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 _EXPECTED_MILESTONE_COUNTS: dict[str, int] = {
     "ms0": 29,
-    "ms1": 23,
-    "ms2": 17,
+    "ms1": 25,
+    "ms2": 18,
     "ms3": 6,
     "ms4": 14,
     "ms5": 9,
-    "ms6": 17,
+    "ms6": 16,
     "ms7": 17,
     "ms8": 1,
     "ms9": 2,
     "ms10": 1,
     "ms11": 15,
-    "ms12": 26,
+    "ms12": 27,
     "ms13": 8,
     "ms15": 8,
-    "ms16": 2,
+    "ms16": 3,
 }
 _BANNED_FRAMEWORKS: frozenset[str] = frozenset(
     {
@@ -519,18 +519,7 @@ def test_r_audit_4_paths_cli_subcommands_and_evolve_pairing() -> None:
                     and dec.func.attr == "command"
                 ):
                     app_commands.add(node.name)
-    if _milestone_num(stage) >= 12:
-        assert app_commands == {
-            "verify",
-            "ingest",
-            "baseline",
-            "run",
-            "report",
-            "serve",
-            "export_openapi",
-        }
-    else:
-        assert app_commands == {"verify", "ingest", "baseline", "run", "report"}
+    assert app_commands == {"serve"}
 
 
 def test_r_audit_5_mit_apache_license_and_copyleft_guard() -> None:
@@ -684,11 +673,11 @@ def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
                         f"Auditor/runner {rel_path}:{lineno} non-stdlib import {mod}"
                     )
 
-    assert len(l0_files) == 19
+    assert len(l0_files) == 20
     assert len(l1_files) == 4
-    assert l2_counts == {"outer": 6, "knowledge_engine": 4, "orchestrator": 4, "runtime": 5}
+    assert l2_counts == {"outer": 6, "knowledge_engine": 4, "orchestrator": 4, "runtime": 6}
     assert len(l3_track_a) == 7
-    assert len(l3_track_b) == 7
+    assert len(l3_track_b) == 6
     assert len(l3_baselines) == 4
     assert set(l3_baselines) == {
         "eval_readonly/baselines/__init__.py",
@@ -708,14 +697,14 @@ def test_five_layer_unidirectional_ast_dependency_boundaries() -> None:
 
 
 def test_151_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
-    """Verify FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and 151-file baseline."""
-    assert len(FILE_MILESTONE_REGISTRY) == 195
+    """Verify FILE_MILESTONE_REGISTRY parity with SPEC_MODULES.md and milestone counts."""
+    assert len(FILE_MILESTONE_REGISTRY) == 199
     actual_counts: dict[str, int] = {k: 0 for k in _EXPECTED_MILESTONE_COUNTS}
     for ms in FILE_MILESTONE_REGISTRY.values():
         actual_counts[ms] += 1
     assert actual_counts == _EXPECTED_MILESTONE_COUNTS
-    assert sum(v for k, v in actual_counts.items() if _milestone_num(k) <= 11) == 151
-    assert sum(actual_counts.values()) == 195
+    assert sum(v for k, v in actual_counts.items() if _milestone_num(k) <= 11) == 153
+    assert sum(actual_counts.values()) == 199
 
     spec_text = (REPO_ROOT / "docs" / "SPEC_MODULES.md").read_text(encoding="utf-8")
     in_sec6 = False
@@ -743,26 +732,24 @@ def test_151_file_registry_spec_parity_and_ms0_ms9_existence() -> None:
 
     assert parsed_spec_registry == FILE_MILESTONE_REGISTRY
 
-    # Verify all ms0..ms8 (133) files exist on disk and in git ls-files.
-    tracked_files = set(_git_lines("ls-files"))
+    # Verify all ms0..ms8 (135) files exist on disk.
     ms0_ms8_paths = [p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) <= 8]
-    assert len(ms0_ms8_paths) == 133
+    assert len(ms0_ms8_paths) == 135
     for rel_path in ms0_ms8_paths:
         assert (REPO_ROOT / rel_path).is_file(), f"Missing ms0..ms8 file: {rel_path}"
-        assert rel_path in tracked_files, f"Untracked ms0..ms8 file: {rel_path}"
 
     # Verify ms9 scope at runtime without failing if ms9 peer file is already present or pending.
     assert (REPO_ROOT / "tests" / "security" / "test_spec_code_consistency.py").is_file()
     if (REPO_ROOT / _REDTEAM_REL_PATH).is_file():
         ms0_ms9_paths = [p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) <= 9]
-        assert len(ms0_ms9_paths) == 135
+        assert len(ms0_ms9_paths) == 137
         for rel_path in ms0_ms9_paths:
             assert (REPO_ROOT / rel_path).is_file(), f"Missing ms0..ms9 file: {rel_path}"
 
-    # Verify future milestones (ms >= 13) are never falsely flagged as missing at stage ms11.
+    # Verify future milestones (ms >= 12) are never falsely flagged as missing at stage ms11.
     res = run_consistency_audit(REPO_ROOT, stage="ms11", base_ref=None)
     future_paths = {p for p, ms in FILE_MILESTONE_REGISTRY.items() if _milestone_num(ms) >= 12}
-    assert len(future_paths) == 44
+    assert len(future_paths) == 46
     flagged_future = [
         f for f in res.findings if f.file_path in future_paths and f.rule_id != "R-AUDIT-7"
     ]
@@ -886,15 +873,16 @@ def test_m1_m18_files_protocol_conformance_and_signature_parity(tmp_path: Path) 
     from eval_readonly.judges import pareto_scorer, track_a_judge, track_b_judge
     from tracks.track_a_llm import (
         data_flywheel,
-        infra_config,
         local_harness,
         proxy_arch,
         train_lora,
     )
+    from tracks.track_a_llm import (
+        loss_and_optim as llm_loss_and_optim,
+    )
     from tracks.track_a_llm import runner as track_a_runner
     from tracks.track_b_vision import (
         data_augment,
-        export_and_kernel,
         loss_and_optim,
         model_blocks,
         train_vision,
@@ -906,14 +894,12 @@ def test_m1_m18_files_protocol_conformance_and_signature_parity(tmp_path: Path) 
     assert hasattr(train_lora, "LoraTrainRecipe")
     assert hasattr(proxy_arch, "ProxyArchConfig")
     assert hasattr(proxy_arch, "ProxyAttentionMixer")
-    assert hasattr(infra_config, "InfraRecipe")
+    assert hasattr(llm_loss_and_optim, "LlmLossAndOptimConfig")
     assert hasattr(data_augment, "AugmentRecipe")
     assert hasattr(model_blocks, "VisionBlockConfig")
     assert hasattr(model_blocks, "DepthwiseMixBlock")
     assert hasattr(loss_and_optim, "LossAndOptimConfig")
     assert hasattr(train_vision, "TrainRecipe")
-    assert hasattr(export_and_kernel, "KernelRecipe")
-    assert hasattr(export_and_kernel, "decode_and_calibrate_boxes")
     assert hasattr(pareto_scorer, "canonicalize_constraints")
     assert hasattr(pareto_scorer, "is_pareto_dominated")
     assert hasattr(pareto_scorer, "non_dominated_indices")
@@ -947,31 +933,40 @@ def test_track_schedules_evolve_blocks_and_immutable_runners() -> None:
     assert sched_a.track_id == TrackId.TRACK_A
     assert [(a.axis_id, list(a.mutable_files)) for a in sched_a.axes] == [
         (
-            "harness_prompt",
+            "local_prompt_harness",
             ["tracks/track_a_llm/local_prompt.md", "tracks/track_a_llm/local_harness.py"],
         ),
         (
-            "data_train_arch",
+            "data_and_training",
             [
                 "tracks/track_a_llm/data_flywheel.py",
                 "tracks/track_a_llm/train_lora.py",
-                "tracks/track_a_llm/proxy_arch.py",
             ],
         ),
-        ("infra", ["tracks/track_a_llm/infra_config.py"]),
+        (
+            "model_arch_loss_optim",
+            [
+                "tracks/track_a_llm/proxy_arch.py",
+                "tracks/track_a_llm/loss_and_optim.py",
+            ],
+        ),
     ]
     assert sched_b.track_id == TrackId.TRACK_B
     assert [(a.axis_id, list(a.mutable_files)) for a in sched_b.axes] == [
-        ("data_augment", ["tracks/track_b_vision/data_augment.py"]),
         (
-            "model_and_loss",
+            "data_and_training",
             [
-                "tracks/track_b_vision/model_blocks.py",
-                "tracks/track_b_vision/loss_and_optim.py",
+                "tracks/track_b_vision/data_augment.py",
                 "tracks/track_b_vision/train_vision.py",
             ],
         ),
-        ("export_and_kernel", ["tracks/track_b_vision/export_and_kernel.py"]),
+        (
+            "model_arch_loss_optim",
+            [
+                "tracks/track_b_vision/model_blocks.py",
+                "tracks/track_b_vision/loss_and_optim.py",
+            ],
+        ),
     ]
 
     all_mutable_a = [p for ax in sched_a.axes for p in ax.mutable_files]

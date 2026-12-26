@@ -35,4 +35,4 @@
 | Oversized JSON payload DoS | `R-API-3` | Middleware rejects requests exceeding `RSI_API_MAX_BODY_BYTES` with HTTP `413` `ApiResponse`. |
 | Non-finite JSON serialization crashes | `R-API-1` | `StrictContractModel(allow_inf_nan=False)` + nested finite float check rejects `NaN`/`Inf` at schema boundary. |
 | Path traversal on knowledge ingest | `R-API-7` | Seed paths constrained inside `<REPO_ROOT>/knowledge/` with symlink and `..` rejection. |
-| OpenAPI drift between backend & TS UI | `R-API-8`, `R-CI-2` | Canonical `docs/openapi.json` exported offline via `rsi export-openapi` and verified in CI. |
+| OpenAPI drift between backend & TS UI | `R-API-8`, `R-CI-2` | Canonical `docs/openapi.json` exported offline via `scripts/export_openapi.py` and verified in CI. |

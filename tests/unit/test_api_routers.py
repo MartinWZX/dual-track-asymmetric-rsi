@@ -276,9 +276,10 @@ def test_system_knowledge_tracks_ledger_and_meta_routers_end_to_end(
         assert costs_res.status_code == 200
         assert costs_res.json()["data"]["total"] >= 1
 
-        # 5. Meta endpoints: state, ref-pinned harness snapshot, propose & evaluate
+        # 5. Meta endpoints: state, ref-pinned harness snapshot, and frozen Part 1 403 guard
         state_res = client.get("/api/v1/meta/state", headers=headers)
         assert state_res.status_code == 200
+        assert state_res.json()["data"]["outer_coordinator_frozen"] is True
         assert state_res.json()["data"]["states"]["track_a"]["status"] == "IDLE"
 
         harness_res = client.get("/api/v1/meta/harness/track_a?ref=active", headers=headers)
@@ -298,16 +299,16 @@ def test_system_knowledge_tracks_ledger_and_meta_routers_end_to_end(
             },
             headers=headers,
         )
-        assert propose_res.status_code == 200
-        assert propose_res.json()["data"]["fsm_state"]["status"] == "PENDING_AB_EVAL"
+        assert propose_res.status_code == 403
+        assert propose_res.json()["error"]["code"] == "READ_ONLY_VIOLATION"
 
         eval_res = client.post(
             "/api/v1/meta/evaluate",
             json={"track_id": "track_a", "benchmark_id": "ci_mock_a"},
             headers=headers,
         )
-        assert eval_res.status_code == 200
-        assert eval_res.json()["data"]["decision"] == "INSUFFICIENT_TRIALS"
+        assert eval_res.status_code == 403
+        assert eval_res.json()["error"]["code"] == "READ_ONLY_VIOLATION"
 
         meta_revs = client.get("/api/v1/ledger/meta-revisions", headers=headers)
         assert meta_revs.status_code == 200
@@ -456,3 +457,118 @@ def test_subprocess_isolation_for_poc_and_smoke_strips_tokens_and_cloud_keys(
         assert probe.stdout.strip() == "False"
     finally:
         manager.shutdown()
+
+
+def test_webui_env_readiness_axis_file_and_external_repo_delete(tmp_path: Path) -> None:
+    """Verify WebUI linkage APIs: env readiness, white-box axis-file, and external repo delete."""
+    app_mod = importlib.import_module("src.api.app")
+    cfg_mod = importlib.import_module("src.api.config")
+
+    repo = _build_isolated_repo(tmp_path)
+    app = app_mod.create_app(cfg_mod.ApiConfig(repo_root=repo, api_token=_TEST_TOKEN))
+    headers = {"Authorization": f"Bearer {_TEST_TOKEN}"}
+
+    with TestClient(app) as client:
+        # 1. /env/status exposes local CLI availability, GPU status, and WebUI bundling flags
+        env_res = client.get("/api/v1/env/status", headers=headers)
+        assert env_res.status_code == 200
+        env_data = env_res.json()["data"]
+        assert isinstance(env_data["local_cli_agent_available"], dict)
+        assert "agy" in env_data["local_cli_agent_available"]
+        assert isinstance(env_data["gpu_available"], bool)
+        assert env_data["webui_bundled"] is False
+
+        # 2. /tracks/track_a/axis-file returns white-box EVOLVE-BLOCK for allowed target
+        ok_axis = client.get(
+            "/api/v1/tracks/track_a/axis-file",
+            params={"file_path": "tracks/track_a_llm/train_lora.py", "benchmark_id": "ci_mock_a"},
+            headers=headers,
+        )
+        assert ok_axis.status_code == 200
+        axis_data = ok_axis.json()["data"]
+        assert axis_data["axis_id"] == "data_and_training"
+        assert axis_data["source_ref"] == "baseline"
+        assert axis_data["evolve_start_line"] is not None
+        assert axis_data["evolve_end_line"] is not None
+        assert axis_data["evolve_end_line"] > axis_data["evolve_start_line"]
+        assert "EVOLVE-BLOCK-START" in axis_data["content"]
+
+        # Non-evolvable runner.py and eval_readonly files are rejected with 403 READ_ONLY_VIOLATION
+        for forbidden_path in (
+            "tracks/track_a_llm/runner.py",
+            "eval_readonly/judges/track_a_judge.py",
+        ):
+            bad_axis = client.get(
+                "/api/v1/tracks/track_a/axis-file",
+                params={"file_path": forbidden_path},
+                headers=headers,
+            )
+            assert bad_axis.status_code == 403
+            assert bad_axis.json()["error"]["code"] == "READ_ONLY_VIOLATION"
+
+        # 3. External repo register + list (is_builtin) + delete custom vs reject builtin delete
+        list_res = client.get("/api/v1/external-repos", headers=headers)
+        assert list_res.status_code == 200
+        builtin_items = {item["spec"]["repo_id"]: item for item in list_res.json()["data"]["repos"]}
+        assert builtin_items["qwen_official_finetune"]["is_builtin"] is True
+
+        del_builtin = client.post(
+            "/api/v1/external-repos/qwen_official_finetune/delete",
+            headers=headers,
+        )
+        assert del_builtin.status_code == 403
+        assert del_builtin.json()["error"]["code"] == "READ_ONLY_VIOLATION"
+
+        custom_spec = {
+            "repo_id": "custom_webui_repo",
+            "track_id": "track_b",
+            "display_name": "Custom Vision Repo",
+            "model_family": "detr",
+            "github_url": None,
+            "local_path": "workspace/mounted_repos/custom_webui_repo",
+            "git_ref": "main",
+            "license_spdx": "Apache-2.0",
+            "train_entrypoint": ["python", "train.py", "--metrics-out", "{metrics_path}"],
+            "eval_entrypoint": None,
+            "metrics_output_path": "metrics.json",
+            "metrics_mapping": {
+                "primary_score_key": "primary_score",
+                "train_loss_key": "train_loss",
+                "val_loss_key": "val_loss",
+                "effective_fps_key": "effective_fps",
+                "peak_vram_mb_key": "peak_vram_mb",
+                "error_buckets_key": "error_buckets",
+                "aux_metric_keys": [],
+                "higher_is_better": True,
+            },
+            "mutable_axes": [
+                {
+                    "axis_id": "data_and_training",
+                    "mutable_files": ["data/augment.py"],
+                    "description": "Vision data layer",
+                },
+                {
+                    "axis_id": "model_arch_loss_optim",
+                    "mutable_files": ["models/loss.py"],
+                    "description": "Vision arch/loss layer",
+                },
+            ],
+            "training_modes": ["full_ft"],
+            "learning_paradigms": ["supervised"],
+            "enabled": True,
+        }
+        reg_res = client.post(
+            "/api/v1/external-repos/register",
+            json={"spec": custom_spec},
+            headers=headers,
+        )
+        assert reg_res.status_code == 200
+        assert reg_res.json()["data"]["is_builtin"] is False
+
+        del_custom = client.post(
+            "/api/v1/external-repos/custom_webui_repo/delete",
+            headers=headers,
+        )
+        assert del_custom.status_code == 200
+        assert del_custom.json()["data"]["deleted"] is True
+        assert del_custom.json()["data"]["restored_builtin"] is False

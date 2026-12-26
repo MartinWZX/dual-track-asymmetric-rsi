@@ -518,3 +518,52 @@ def test_exception_handlers_402_403_404_409_422_500_502_and_openapi_servers(
         assert body_500["error"]["code"] == "INTERNAL_ERROR"
         assert "sk-proj-" not in res_500.text
         assert str(repo) not in res_500.text
+
+
+def test_single_process_webui_static_serving_and_api_isolation(tmp_path: Path) -> None:
+    """Verify web_dist_dir serves SPA & assets while preserving API 401/404 isolation."""
+    app_mod = importlib.import_module("src.api.app")
+    cfg_mod = importlib.import_module("src.api.config")
+
+    repo = _build_isolated_repo(tmp_path)
+    dist_dir = tmp_path / "dist"
+    assets_dir = dist_dir / "assets"
+    assets_dir.mkdir(parents=True)
+    (dist_dir / "index.html").write_text(
+        "<!doctype html><html><body>rsi-webui-ok</body></html>\n",
+        encoding="utf-8",
+    )
+    (assets_dir / "bundle.js").write_text("export const ok = true;\n", encoding="utf-8")
+
+    app: FastAPI = app_mod.create_app(
+        cfg_mod.ApiConfig(repo_root=repo, api_token=_TEST_TOKEN, web_dist_dir=dist_dir)
+    )
+    headers = {"Authorization": f"Bearer {_TEST_TOKEN}"}
+
+    with TestClient(app) as client:
+        root_res = client.get("/")
+        assert root_res.status_code == 200
+        assert "rsi-webui-ok" in root_res.text
+
+        spa_res = client.get("/tracks/studio")
+        assert spa_res.status_code == 200
+        assert "rsi-webui-ok" in spa_res.text
+
+        asset_res = client.get("/assets/bundle.js")
+        assert asset_res.status_code == 200
+        assert "export const ok = true;" in asset_res.text
+
+        # Unknown /api/* route still returns structured JSON 404 (not index.html)
+        missing_api = client.get("/api/v1/does-not-exist", headers=headers)
+        assert missing_api.status_code == 404
+        assert missing_api.json()["ok"] is False
+        assert missing_api.json()["error"]["code"] == "NOT_FOUND"
+
+        # Protected API routes still fail closed with 401
+        unauth = client.get("/api/v1/config")
+        assert unauth.status_code == 401
+
+        # webui_bundled reflects active static serving
+        env_res = client.get("/api/v1/env/status", headers=headers)
+        assert env_res.status_code == 200
+        assert env_res.json()["data"]["webui_bundled"] is True

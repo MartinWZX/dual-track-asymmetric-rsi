@@ -54,6 +54,7 @@ class ApiConfig(BaseModel):
     max_body_bytes: int = Field(default=1_048_576, ge=1024)
     workspace_root: Path = Field(default_factory=lambda: _UNSET_PATH)
     jobs_db_path: Path = Field(default_factory=lambda: _UNSET_PATH)
+    web_dist_dir: Path | None = None
 
     @field_validator("host")
     @classmethod
@@ -112,6 +113,13 @@ class ApiConfig(BaseModel):
             )
         )
         object.__setattr__(self, "jobs_db_path", db_path.resolve())
+        if self.web_dist_dir is not None:
+            resolved_ui = (
+                self.web_dist_dir
+                if self.web_dist_dir.is_absolute()
+                else resolved_repo / self.web_dist_dir
+            )
+            object.__setattr__(self, "web_dist_dir", resolved_ui.resolve())
         return self
 
     @classmethod
@@ -122,6 +130,7 @@ class ApiConfig(BaseModel):
         environ: Mapping[str, str] | None = None,
         host: str | None = None,
         port: int | None = None,
+        web_dist_dir: Path | None = None,
         require_token: bool = False,
     ) -> ApiConfig:
         """Build ApiConfig following CLI > os.environ > .env > defaults precedence."""
@@ -142,6 +151,12 @@ class ApiConfig(BaseModel):
         raw_port = env_vars.get("RSI_API_PORT", "8000")
         raw_max_body = env_vars.get("RSI_API_MAX_BODY_BYTES", "1048576")
         cors_origins = _parse_cors_origins(env_vars.get("RSI_API_CORS_ORIGINS"))
+        raw_web_dist = env_vars.get("RSI_WEB_DIST_DIR", "").strip()
+        resolved_web_dist = (
+            web_dist_dir
+            if web_dist_dir is not None
+            else (Path(raw_web_dist) if raw_web_dist else None)
+        )
         return cls(
             repo_root=root,
             host=env_vars.get("RSI_API_HOST", "localhost"),
@@ -153,6 +168,7 @@ class ApiConfig(BaseModel):
                 env_vars.get("RSI_API_CORS_ALLOW_CREDENTIALS"), default=False
             ),
             max_body_bytes=int(raw_max_body),
+            web_dist_dir=resolved_web_dist,
         )
 
 

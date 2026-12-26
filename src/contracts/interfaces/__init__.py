@@ -23,6 +23,7 @@ from src.contracts.interfaces.s4_track_a import TrackARunnerProtocol
 from src.contracts.interfaces.s5_track_b import TrackBRunnerProtocol
 from src.contracts.interfaces.s6_runtime import (
     CostStoreProtocol,
+    ExternalRepoAdapterProtocol,
     HardwareMonitorProtocol,
     JudgeAdapterProtocol,
     LedgerProtocol,
@@ -34,6 +35,7 @@ __all__ = [
     "ApiRouterProtocol",
     "CostStoreProtocol",
     "DiffSanitizerProtocol",
+    "ExternalRepoAdapterProtocol",
     "GenealogyParserProtocol",
     "HardwareMonitorProtocol",
     "HarnessRegistryProtocol",

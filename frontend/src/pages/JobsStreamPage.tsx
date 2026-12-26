@@ -1,10 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, Search, Square } from "lucide-react";
+import { Download, RefreshCw, Search, Square } from "lucide-react";
 import { clsx } from "clsx";
 import type { JobStatus } from "../api/types";
 import { useAuth } from "../state/auth";
+import { useLocale } from "../state/i18n";
 import { useSse } from "../state/sseStore";
+import {
+  GenerationalComparisonPanel,
+  extractGenerationalRows,
+} from "../components/GenerationalComparisonPanel";
 import { EmptyState, ErrorBanner, LoadingState, StatusBadge } from "../components/UiPrimitives";
 
 const STATUS_TABS: ReadonlyArray<"ALL" | JobStatus> = [
@@ -16,12 +21,47 @@ const STATUS_TABS: ReadonlyArray<"ALL" | JobStatus> = [
   "failed",
 ];
 
+function statusTabStyle(st: "ALL" | JobStatus, active: boolean): React.CSSProperties | undefined {
+  if (!active) {
+    if (st === "queued") {
+      return {
+        backgroundColor: "var(--pastel-lavender-bg)",
+        borderColor: "var(--pastel-lavender-border)",
+        color: "var(--accent-cooldown)",
+      };
+    }
+    if (st === "running") {
+      return {
+        backgroundColor: "var(--pastel-sky-bg)",
+        borderColor: "var(--pastel-sky-border)",
+        color: "var(--accent-track-a)",
+      };
+    }
+    if (st === "succeeded") {
+      return {
+        backgroundColor: "var(--pastel-mint-bg)",
+        borderColor: "var(--pastel-mint-border)",
+        color: "var(--accent-valid)",
+      };
+    }
+    if (st === "cancelled" || st === "failed") {
+      return {
+        backgroundColor: "var(--pastel-rose-bg)",
+        borderColor: "var(--pastel-rose-border)",
+        color: "var(--accent-danger)",
+      };
+    }
+  }
+  return undefined;
+}
+
 export function JobsStreamPage({
   initialSelectedJobId,
 }: {
   initialSelectedJobId?: string | null;
 }): React.JSX.Element {
   const { apiClient, isUnlocked } = useAuth();
+  const { t } = useLocale();
   const {
     activeJobId,
     openJobStream,
@@ -116,6 +156,10 @@ export function JobsStreamPage({
 
   const detail = selectedDetailQuery.data;
   const isCancellable = detail?.status === "queued" || detail?.status === "running";
+  const generationalRows = useMemo(
+    () => (detail ? extractGenerationalRows(detail.kind, detail.result_payload) : []),
+    [detail]
+  );
 
   if (jobsQuery.isLoading) {
     return <LoadingState label="Loading job queue and persisted event logs..." />;
@@ -125,102 +169,117 @@ export function JobsStreamPage({
     <div data-testid="page-jobs" className="grid grid-cols-1 gap-4 lg:grid-cols-12">
       {/* Left Job Queue */}
       <section className="surface-card flex flex-col p-4 lg:col-span-5" data-testid="jobs-queue-list">
-        <div className="mb-3 flex flex-wrap gap-1" data-testid="jobs-status-filter">
-          {STATUS_TABS.map((st) => (
-            <button
-              key={st}
-              type="button"
-              data-testid={`jobs-filter-${st}`}
-              aria-label={`Filter Jobs by ${st}`}
-              onClick={() => setStatusFilter(st)}
-              className={clsx(
-                "rounded px-2 py-1 font-mono-tech text-[11px] font-medium",
-                statusFilter === st
-                  ? "bg-[var(--bg-surface-3)] text-[var(--text-primary)]"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)]"
-              )}
-            >
-              {st.toUpperCase()}
-            </button>
-          ))}
-        </div>
-
-        {jobsQuery.error ? (
-          <ErrorBanner error={jobsQuery.error} title="Failed to List Jobs" />
-        ) : jobs.length === 0 ? (
-          <EmptyState
-            title="No Jobs in Queue"
-            description="Submit a job from Tracks Studio or Knowledge page."
-          />
-        ) : (
-          <div className="max-h-[520px] space-y-2 overflow-y-auto pr-1">
-            {jobs.map((job) => (
+        <div className="mb-3 flex flex-wrap gap-1.5" data-testid="jobs-status-filter">
+          {STATUS_TABS.map((st) => {
+            const active = statusFilter === st;
+            return (
               <button
-                key={job.job_id}
+                key={st}
                 type="button"
-                data-testid={`job-queue-item-${job.job_id}`}
-                aria-label={`Select Job ${job.job_id}`}
-                onClick={() => {
-                  setSelectedJobId(job.job_id);
-                  openJobStream(job.job_id, { expandDrawer: false });
-                }}
+                data-testid={`jobs-filter-${st}`}
+                aria-label={`Filter Jobs by ${st}`}
+                onClick={() => setStatusFilter(st)}
+                style={statusTabStyle(st, active)}
                 className={clsx(
-                  "w-full rounded border p-2.5 text-left text-xs transition",
-                  selectedJobId === job.job_id
-                    ? "border-[var(--accent-track-a)] bg-[var(--bg-surface-2)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-surface-1)] hover:bg-[var(--bg-surface-2)]"
+                  "rounded-full border px-2.5 py-1 font-mono-tech text-[11px] font-medium transition",
+                  active
+                    ? "btn-primary-soft border-transparent text-white"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:opacity-90"
                 )}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-tech font-semibold text-[var(--text-primary)]">
-                    {job.kind}
-                  </span>
-                  <StatusBadge value={job.status} />
-                </div>
-                <div className="mt-1 flex items-center justify-between font-mono-tech text-[11px] text-[var(--text-muted)]">
-                  <span>{job.job_id.slice(0, 12)}</span>
-                  <span>{Math.round(job.progress * 100)}%</span>
-                </div>
-                {job.track_id ? (
-                  <div className="mt-1 font-mono-tech text-[11px] text-[var(--text-secondary)]">
-                    {job.track_id} / {job.benchmark_id ?? "—"}
-                  </div>
-                ) : null}
+                {st.toUpperCase()}
               </button>
-            ))}
-          </div>
-        )}
+            );
+          })}
+        </div>
+
+        <div className="flex-1">
+          {jobsQuery.error ? (
+            <ErrorBanner error={jobsQuery.error} title="Failed to List Jobs" />
+          ) : jobs.length === 0 ? (
+            <EmptyState
+              title={t("No Jobs in Queue", "当前队列无任务")}
+              description={t(
+                "Submit a job from Tracks Studio or Knowledge page.",
+                "请从双轨训练台或知识库发起任务。"
+              )}
+            />
+          ) : (
+            <div className="max-h-[480px] space-y-2 overflow-y-auto pr-1">
+              {jobs.map((job) => (
+                <button
+                  key={job.job_id}
+                  type="button"
+                  data-testid={`job-queue-item-${job.job_id}`}
+                  aria-label={`Select Job ${job.job_id}`}
+                  onClick={() => {
+                    setSelectedJobId(job.job_id);
+                    openJobStream(job.job_id, { expandDrawer: false });
+                  }}
+                  className={clsx(
+                    "w-full rounded-xl border p-3 text-left text-xs transition",
+                    selectedJobId === job.job_id
+                      ? "border-[var(--accent-track-a)] bg-[var(--pastel-sky-bg)] shadow-xs"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-2)]"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-tech font-semibold text-[var(--text-primary)]">
+                      {job.kind}
+                    </span>
+                    <StatusBadge value={job.status} />
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between font-mono-tech text-[11px] text-[var(--text-muted)]">
+                    <span>{job.job_id.slice(0, 12)}</span>
+                    <span>{Math.round(job.progress * 100)}%</span>
+                  </div>
+                  {job.track_id ? (
+                    <div className="mt-1 font-mono-tech text-[11px] text-[var(--text-secondary)]">
+                      {job.track_id} / {job.benchmark_id ?? "—"}
+                    </div>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-3 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5">
+          <StatusBadge value={`${jobs.length} jobs in queue`} variant="neutral" />
+        </div>
       </section>
 
       {/* Right Live Terminal & Structured Result */}
       <section className="surface-card flex flex-col p-4 lg:col-span-7">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
-          <div className="flex gap-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+          <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1">
             <button
               type="button"
               data-testid="job-tab-terminal"
               aria-label="Live Terminal Tab"
               onClick={() => setActiveTab("terminal")}
-              className={
+              className={clsx(
+                "rounded-lg px-3 py-1 text-xs font-medium transition",
                 activeTab === "terminal"
-                  ? "rounded bg-[var(--bg-surface-3)] px-3 py-1 text-xs font-semibold"
-                  : "rounded px-3 py-1 text-xs text-[var(--text-secondary)]"
-              }
+                  ? "bg-[var(--bg-surface-solid)] text-[var(--text-primary)] shadow-xs"
+                  : "text-[var(--text-secondary)]"
+              )}
             >
-              Live Terminal
+              {t("Live Terminal", "实时终端")}
             </button>
             <button
               type="button"
               data-testid="job-tab-result"
               aria-label="Structured Result and Error Tab"
               onClick={() => setActiveTab("result")}
-              className={
+              className={clsx(
+                "rounded-lg px-3 py-1 text-xs font-medium transition",
                 activeTab === "result"
-                  ? "rounded bg-[var(--bg-surface-3)] px-3 py-1 text-xs font-semibold"
-                  : "rounded px-3 py-1 text-xs text-[var(--text-secondary)]"
-              }
+                  ? "bg-[var(--bg-surface-solid)] text-[var(--text-primary)] shadow-xs"
+                  : "text-[var(--text-secondary)]"
+              )}
             >
-              Structured Result & Error
+              {t("Structured Result & Error", "结构化结果")}
             </button>
           </div>
 
@@ -230,7 +289,7 @@ export function JobsStreamPage({
               aria-label="SSE Transport Mode"
               value={transportMode}
               onChange={(e) => setTransportMode(e.target.value as "bearer" | "stream_ticket")}
-              className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-[11px]"
+              className="ui-input rounded-full px-3 py-1 font-mono-tech text-[11px]"
             >
               <option value="bearer">Bearer Header</option>
               <option value="stream_ticket">Stream Ticket</option>
@@ -242,7 +301,7 @@ export function JobsStreamPage({
               aria-label="Reconnect Job Stream"
               disabled={!selectedJobId}
               onClick={reconnectActiveStream}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] hover:bg-[var(--bg-surface-3)] disabled:opacity-40"
+              className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium"
             >
               <RefreshCw className="h-3 w-3" aria-hidden="true" />
               <span>Reconnect</span>
@@ -254,9 +313,9 @@ export function JobsStreamPage({
               aria-label="Cancel Selected Job"
               disabled={!selectedJobId || !isCancellable || cancelMutation.isPending}
               onClick={() => selectedJobId && cancelMutation.mutate(selectedJobId)}
-              className="inline-flex items-center gap-1 rounded border border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/15 px-2 py-1 text-[11px] font-medium text-[var(--accent-danger)] disabled:opacity-40"
+              className="btn-danger-soft inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold"
             >
-              <Square className="h-3 w-3" aria-hidden="true" />
+              <Square className="h-2.5 w-2.5" aria-hidden="true" />
               <span>Cancel Job</span>
             </button>
           </div>
@@ -266,7 +325,11 @@ export function JobsStreamPage({
           <div
             data-testid="job-cancel-error"
             role="alert"
-            className="mb-2 rounded border border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/10 px-2.5 py-1.5 text-xs text-[var(--accent-danger)]"
+            className="mb-2.5 rounded-xl border px-3 py-2 text-xs text-[var(--accent-danger)]"
+            style={{
+              backgroundColor: "var(--pastel-rose-bg)",
+              borderColor: "var(--pastel-rose-border)",
+            }}
           >
             Cancel failed:{" "}
             {cancelMutation.error instanceof Error
@@ -276,11 +339,11 @@ export function JobsStreamPage({
         ) : null}
 
         {activeTab === "terminal" ? (
-          <div className="flex flex-1 flex-col space-y-2">
+          <div className="flex flex-1 flex-col space-y-2.5">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <div className="relative flex-1">
                 <Search
-                  className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]"
+                  className="pointer-events-none absolute top-2 left-3 h-3.5 w-3.5 text-[var(--text-muted)]"
                   aria-hidden="true"
                 />
                 <input
@@ -290,7 +353,7 @@ export function JobsStreamPage({
                   value={keywordFilter}
                   onChange={(e) => setKeywordFilter(e.target.value)}
                   placeholder="Filter stream frames by keyword..."
-                  className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] py-1 pr-2 pl-8 font-mono-tech text-xs"
+                  className="ui-input w-full rounded-full py-1.5 pr-3 pl-8 font-mono-tech text-xs"
                 />
               </div>
 
@@ -299,45 +362,67 @@ export function JobsStreamPage({
                 data-testid="btn-job-autoscroll"
                 aria-label="Toggle Log Auto-Scroll"
                 onClick={() => setAutoScroll((prev) => !prev)}
-                className={clsx(
-                  "rounded border px-2.5 py-1 font-mono-tech text-[11px]",
+                className="btn-secondary-soft inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono-tech text-[11px]"
+                style={
                   autoScroll
-                    ? "border-[var(--accent-valid)] bg-[var(--accent-valid)]/15 text-[var(--accent-valid)]"
-                    : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                )}
+                    ? {
+                        backgroundColor: "var(--pastel-mint-bg)",
+                        borderColor: "var(--pastel-mint-border)",
+                        color: "var(--accent-valid)",
+                      }
+                    : undefined
+                }
               >
-                Auto-scroll: {autoScroll ? "ON" : "OFF"}
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: autoScroll ? "#10b981" : "#94a3b8" }}
+                  aria-hidden="true"
+                />
+                <span>Auto-scroll: {autoScroll ? "ON" : "OFF"}</span>
               </button>
             </div>
 
-            <div
-              ref={terminalRef}
-              data-testid="job-terminal-output"
-              className="surface-inset h-[440px] overflow-y-auto bg-[var(--bg-canvas)] p-3 font-mono-tech text-xs"
-            >
-              {!selectedJobId ? (
-                <p className="text-[var(--text-muted)]">Select a job to view SSE stream output.</p>
-              ) : filteredEntries.length === 0 ? (
-                <p className="text-[var(--text-muted)]">
-                  No frames captured yet for {selectedJobId} (connection: {connectionStatus}).
-                </p>
-              ) : (
-                <div className="space-y-1">
-                  {filteredEntries.map((entry) => (
-                    <div key={entry.key} className="flex gap-2 leading-5">
-                      <span className="shrink-0 text-[var(--text-muted)]">
-                        #{entry.seq ?? "hb"}
-                      </span>
-                      <span className="shrink-0 text-[var(--accent-track-a)]">
-                        [{entry.eventType}]
-                      </span>
-                      <span className="break-all text-[var(--text-primary)]">
-                        {JSON.stringify(entry.payload)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+            <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70">
+              {/* macOS-style minimal window chrome */}
+              <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-3.5 py-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#fb7185]" aria-hidden="true" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#fbbf24]" aria-hidden="true" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#34d399]" aria-hidden="true" />
+                <span className="ml-2 font-mono-tech text-[10px] text-[var(--text-muted)]">
+                  {selectedJobId ?? "stream-console"}
+                </span>
+              </div>
+              <div
+                ref={terminalRef}
+                data-testid="job-terminal-output"
+                className="h-[410px] overflow-y-auto p-3.5 font-mono-tech text-xs"
+              >
+                {!selectedJobId ? (
+                  <p className="text-[var(--text-muted)]">
+                    &gt; Select a job to view SSE stream output.
+                  </p>
+                ) : filteredEntries.length === 0 ? (
+                  <p className="text-[var(--text-muted)]">
+                    No frames captured yet for {selectedJobId} (connection: {connectionStatus}).
+                  </p>
+                ) : (
+                  <div className="space-y-1">
+                    {filteredEntries.map((entry) => (
+                      <div key={entry.key} className="flex gap-2 leading-5">
+                        <span className="shrink-0 text-[var(--text-muted)]">
+                          #{entry.seq ?? "hb"}
+                        </span>
+                        <span className="shrink-0 font-medium text-[var(--accent-track-a)]">
+                          [{entry.eventType}]
+                        </span>
+                        <span className="break-all text-[var(--text-primary)]">
+                          {JSON.stringify(entry.payload)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         ) : (
@@ -351,21 +436,73 @@ export function JobsStreamPage({
                   </span>
                 </div>
                 {detail.error ? (
-                  <div className="rounded border border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/10 p-3 font-mono-tech">
+                  <div
+                    className="rounded-xl border p-3 font-mono-tech"
+                    style={{
+                      backgroundColor: "var(--pastel-rose-bg)",
+                      borderColor: "var(--pastel-rose-border)",
+                    }}
+                  >
                     <div className="font-semibold text-[var(--accent-danger)]">
                       {detail.error.code}
                     </div>
                     <div className="mt-1 text-[var(--text-primary)]">{detail.error.message}</div>
                   </div>
                 ) : null}
+                {generationalRows.length > 0 ? (
+                  <GenerationalComparisonPanel
+                    testId="job-generational-comparison"
+                    title={t("Generational Comparison Outcome", "代际对比与基线晋升结果")}
+                    subtitle={`${detail.kind} · ${detail.track_id ?? "—"}`}
+                    rows={generationalRows}
+                    chartHeight={180}
+                  />
+                ) : null}
                 <div>
-                  <h3 className="mb-1 font-semibold text-[var(--text-secondary)]">Result Payload</h3>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <h3 className="font-semibold text-[var(--text-secondary)]">Result Payload</h3>
+                    <button
+                      type="button"
+                      data-testid="btn-download-job-json"
+                      aria-label="Download Job Result JSON"
+                      onClick={() => {
+                        const content = JSON.stringify(
+                          {
+                            job_id: detail.job_id,
+                            kind: detail.kind,
+                            status: detail.status,
+                            track_id: detail.track_id,
+                            benchmark_id: detail.benchmark_id,
+                            result_payload: detail.result_payload ?? {},
+                            error: detail.error,
+                          },
+                          null,
+                          2
+                        );
+                        const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+                        const url = URL.createObjectURL(blob);
+                        const anchor = document.createElement("a");
+                        anchor.href = url;
+                        anchor.download = `rsi_job_${detail.job_id}.json`;
+                        document.body.appendChild(anchor);
+                        anchor.click();
+                        anchor.remove();
+                        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      }}
+                      className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium"
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      <span>{t("Download Result (.json)", "下载结果 (.json)")}</span>
+                    </button>
+                  </div>
                   <pre className="surface-inset max-h-64 overflow-auto p-3 font-mono-tech text-xs">
                     {JSON.stringify(detail.result_payload ?? {}, null, 2)}
                   </pre>
                 </div>
                 <div>
-                  <h3 className="mb-1 font-semibold text-[var(--text-secondary)]">Request Payload</h3>
+                  <h3 className="mb-1.5 font-semibold text-[var(--text-secondary)]">
+                    Request Payload
+                  </h3>
                   <pre className="surface-inset max-h-48 overflow-auto p-3 font-mono-tech text-xs">
                     {JSON.stringify(detail.request_payload, null, 2)}
                   </pre>

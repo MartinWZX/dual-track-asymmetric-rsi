@@ -54,8 +54,11 @@ DEFAULT_DROPOUT_RATE: float = 0.10
 
 @dataclass(frozen=True)
 class VisionBlockConfig:
-    """Configuration for lightweight residual depthwise-mixing vision blocks."""
+    """Configuration for lightweight Backbone/Neck/Head vision foundation blocks."""
 
+    backbone_family: str = "detr_fpn"
+    neck_channels: int = 32
+    head_type: str = "detr_sam_head"
     activation_name: str = "silu"
     residual_gate_alpha: float = DEFAULT_RESIDUAL_GATE_ALPHA
     channel_reduction: float = DEFAULT_CHANNEL_REDUCTION

@@ -50,6 +50,13 @@ models:
     cache_read_usd_per_1m_tokens: 0.0
     cache_write_usd_per_1m_tokens: 0.0
     output_usd_per_1m_tokens: 0.0
+  local-cli/codex:
+    provider: local_cli
+    billing_mode: subscription_local_cli
+    input_usd_per_1m_tokens: 0.0
+    cache_read_usd_per_1m_tokens: 0.0
+    cache_write_usd_per_1m_tokens: 0.0
+    output_usd_per_1m_tokens: 0.0
   local-cli/pi:
     provider: local_cli
     billing_mode: subscription_local_cli

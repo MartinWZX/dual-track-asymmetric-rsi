@@ -7,7 +7,6 @@ import json
 import sys
 import types
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -17,16 +16,15 @@ from src.outer.local_cli_provider import LocalCliProvider, _extract_cli_usage
 from src.runtime.hardware_monitor import HardwareMonitor, build_sanitized_env
 from src.runtime.sandbox_runner import SandboxRunner
 from tracks.track_b_vision import runner as track_b_runner
-from tracks.track_b_vision.export_and_kernel import KernelRecipe
+from tracks.track_b_vision.train_vision import TrainRecipe
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_ps2b_agy_arg_mode_usage_cache_read_and_onnx_dynamo_compat(
+def test_ps2b_agy_arg_mode_usage_cache_read_and_pure_training_manifest(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Offline unit checks for PS2b contract amendments."""
+    """Offline unit checks for PS2b contract amendments and pure-training Track B."""
     sys_cfg = load_system_config(_REPO_ROOT / "configs" / "system.yaml")
     pricing_cfg = load_pricing_config(_REPO_ROOT / "configs" / "pricing.yaml")
     agy_spec = sys_cfg.local_cli_agents["agy"]
@@ -57,60 +55,15 @@ def test_ps2b_agy_arg_mode_usage_cache_read_and_onnx_dynamo_compat(
     assert agy_pricing.output_usd_per_1m_tokens == 0.0
     assert LocalCliProvider is not None
 
-    # _try_optional_onnx_export passes dynamo=False only when export signature supports it
-    seen_kwargs: list[dict[str, Any]] = []
-
-    class _FakeLinear:
-        def __init__(self, _in: int, _out: int) -> None:
-            pass
-
-    def _dynamo_export(
-        _m: Any,
-        _x: Any,
-        path_str: str,
-        *,
-        opset_version: int = 17,
-        input_names: list[str] | None = None,
-        output_names: list[str] | None = None,
-        dynamo: bool = True,
-    ) -> None:
-        seen_kwargs.append(
-            {
-                "opset_version": opset_version,
-                "input_names": input_names,
-                "output_names": output_names,
-                "dynamo": dynamo,
-            }
-        )
-        Path(path_str).write_bytes(b"fake-onnx-dynamo-false")
-
-    fake_torch = types.SimpleNamespace(
-        nn=types.SimpleNamespace(Linear=_FakeLinear),
-        onnx=types.SimpleNamespace(export=_dynamo_export),
-        zeros=lambda *shape: shape,
-    )
-    fake_onnx = types.SimpleNamespace(
-        checker=types.SimpleNamespace(check_model=lambda _p: None),
-    )
-
-    def _fake_import(name: str) -> object:
-        if name == "torch":
-            return fake_torch
-        if name == "onnx":
-            return fake_onnx
-        raise ImportError(name)
-
-    monkeypatch.setattr(importlib, "import_module", _fake_import)
-    export_res = track_b_runner._try_optional_onnx_export(tmp_path, KernelRecipe(), mock=False)
-    assert export_res["onnx_exported"] is True
-    assert seen_kwargs == [
-        {
-            "opset_version": KernelRecipe().opset_version,
-            "input_names": ["features"],
-            "output_names": ["logits"],
-            "dynamo": False,
-        }
-    ]
+    # Track B pure-training manifest has zero downstream ONNX/export coupling
+    assert types is not None
+    assert TrainRecipe().training_mode == "full_ft"
+    artifact_dir = tmp_path / "track_b_art"
+    track_b_runner.run_train(expected_root=_REPO_ROOT, artifact_out=artifact_dir, mock=True)
+    manifest = json.loads((artifact_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert "export_status" not in manifest
+    assert manifest["training_mode"] == "full_ft"
+    assert manifest["learning_paradigm"] == "supervised"
 
 
 @pytest.mark.hardware

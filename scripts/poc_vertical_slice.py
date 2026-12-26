@@ -10,7 +10,7 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from src.contracts.exceptions import PatchValidationError
+from src.contracts.exceptions import PatchValidationError, ReadOnlyViolationError
 from src.contracts.redactor import redact_exception_message
 from src.contracts.schemas.common import ReproQuadruple, TrackId
 from src.contracts.schemas.config import (
@@ -177,18 +177,7 @@ def _verify_rollback_paths(
     patch_engine: PatchEngine,
     ratchet: IslandRatchet,
     meta_evolver: MetaEvolver,
-    ledger: SqliteLedger,
-    sandbox: SandboxRunner,
-    judge: JudgeAdapter,
     bench_spec_id: str,
-    benchmarks_cfg: Mapping[str, object],
-    eval_manifest_sha: str,
-    config_sha: str,
-    runner_module: str,
-    judge_module: str,
-    tmp_workspace: Path,
-    repo_root: Path,
-    mock: bool,
 ) -> bool:
     probe_dir = ratchet.prepare_island(
         TrackId.TRACK_B,
@@ -219,72 +208,15 @@ def _verify_rollback_paths(
         file_updates={
             "harnesses/track_b_vision/system_prompt.md": "Candidate prompt probe for rollback.\n"
         },
-        rationale="Probe paired A/B regression rollback",
+        rationale="Probe Part 1 outer coordinator frozen guard",
     )
-    rev_id = meta_evolver.propose_revision(TrackId.TRACK_B, bench_spec_id, proposal)
-    fsm_before = ledger.get_fsm_state(TrackId.TRACK_B)
-    base_harness = fsm_before.base_harness_commit or fsm_before.active_harness_commit
-    cand_harness = fsm_before.cand_harness_commit or fsm_before.active_harness_commit
-    anchor_sha = fsm_before.anchor_code_commit or ratchet.get_frontier_commit(
-        TrackId.TRACK_B, bench_spec_id
-    )
+    outer_frozen_ok = False
+    try:
+        meta_evolver.propose_revision(TrackId.TRACK_B, bench_spec_id, proposal)
+    except ReadOnlyViolationError:
+        outer_frozen_ok = True
 
-    from src.contracts.schemas.config import BenchmarkSpec
-
-    bench_obj = benchmarks_cfg[bench_spec_id]
-    assert isinstance(bench_obj, BenchmarkSpec)
-    tel, preds_path = sandbox.run_two_phase(
-        runner_module=runner_module,
-        workspace_worktree=probe_dir,
-        run_dir=tmp_workspace / "ab_probe_run",
-        inputs_path=repo_root / bench_obj.inputs_path,
-        mock=mock,
-    )
-    repro = ReproQuadruple(
-        code_commit_hash=anchor_sha,
-        harness_commit_hash=base_harness,
-        eval_manifest_sha256=eval_manifest_sha,
-        config_sha256=config_sha,
-    )
-    base_eval = judge.evaluate(
-        benchmark=bench_obj,
-        predictions_path=preds_path,
-        telemetry=tel,
-        repro=repro,
-        island_id="ab-base",
-        judge_module=judge_module,
-    )
-    for trial in range(2):
-        ledger.record_experiment(
-            base_eval.model_copy(
-                update={
-                    "primary_score": 0.70 + 0.05 * float(trial),
-                    "ab_arm": "base",
-                    "meta_revision_id": rev_id,
-                }
-            ),
-            axis_id="data_augment",
-        )
-        ledger.record_experiment(
-            base_eval.model_copy(
-                update={
-                    "primary_score": 0.40,
-                    "repro": repro.model_copy(update={"harness_commit_hash": cand_harness}),
-                    "ab_arm": "cand",
-                    "meta_revision_id": rev_id,
-                }
-            ),
-            axis_id="data_augment",
-        )
-    decision = meta_evolver.evaluate_pending_revision(TrackId.TRACK_B, bench_spec_id)
-    fsm_after = ledger.get_fsm_state(TrackId.TRACK_B)
-    return (
-        patch_rejected
-        and patch_clean
-        and decision.decision == "ROLLBACK_REGRESSION"
-        and fsm_after.active_harness_commit == base_harness
-        and fsm_after.consecutive_rollbacks >= 1
-    )
+    return patch_rejected and patch_clean and outer_frozen_ok
 
 
 def run_poc_vertical_slice(
@@ -514,18 +446,7 @@ def run_poc_vertical_slice(
             patch_engine=patch_engine,
             ratchet=ratchet,
             meta_evolver=meta_evolver,
-            ledger=ledger,
-            sandbox=sandbox,
-            judge=judge,
             bench_spec_id=bench_id,
-            benchmarks_cfg=benches.benchmarks,
-            eval_manifest_sha=manifest_sha,
-            config_sha=config_sha,
-            runner_module=track_spec.runner_module,
-            judge_module=track_spec.judge_module,
-            tmp_workspace=tmp_workspace,
-            repo_root=resolved_root,
-            mock=mock,
         )
         run_spent_usd = router.get_run_spent_usd()
         cli_calls_used = router.get_run_cli_calls()

@@ -30,7 +30,7 @@
 | Risk Vector | Mitigation | Code Location |
 | :--- | :--- | :--- |
 | Token persistence across browser sessions | Memory + optional `sessionStorage` only; zero `localStorage`, cookies, URL queries, or `console.log` | `frontend/src/state/auth.tsx` |
-| Premature UI unlock on unauthenticated `/health` | Auth modal gates unlock on `GET /api/v1/config` HTTP `200` + `ok === true` | `frontend/src/components/AuthModal.tsx` |
+| Login-free local WebUI UX | Direct entry without lockscreen modal; optional Bearer enforcement when `RSI_API_TOKEN` is set on server | `frontend/src/state/auth.tsx` |
 | Unconfirmed real-money LLM / GPU execution | Red Live Danger Modal enforces `run_budget_usd > 0` and verbatim `CONFIRM LIVE` input | `frontend/src/components/LiveDangerModal.tsx` |
 | XSS via untrusted error or diff payloads | Zero `dangerouslySetInnerHTML`, `eval`, or `new Function`; React text interpolation everywhere | `frontend/src/` |
 | External CDN tracking / offline airgap failure | Zero Google Fonts, unpkg, or jsdelivr references; local system font stack & bundled SVG ECharts | `frontend/index.html`, `frontend/src/styles/tokens.css` |

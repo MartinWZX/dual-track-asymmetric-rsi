@@ -214,6 +214,7 @@ function createStatefulMockClient() {
         },
       },
       local_cli_agents: ["agy"],
+      outer_coordinator_frozen: true,
     }),
     getEnvStatus: vi.fn().mockResolvedValue({
       provider: "mock",
@@ -235,6 +236,16 @@ function createStatefulMockClient() {
     getTrackDetail: vi.fn().mockImplementation(async (tid) =>
       tid === "track_b" ? trackBDetail : trackADetail
     ),
+    getTrackAxisFile: vi.fn().mockResolvedValue({
+      track_id: "track_a",
+      axis_id: "prompt_axis",
+      file_path: "tracks/track_a_llm/local_prompt.md",
+      source_ref: "baseline",
+      content: "<!-- EVOLVE-BLOCK-START -->\nhello\n<!-- EVOLVE-BLOCK-END -->",
+      evolve_block_content: "hello\n",
+      evolve_start_line: 1,
+      evolve_end_line: 3,
+    }),
     runTrackBaseline: vi.fn().mockImplementation(async (tid, body) => {
       jobCounter += 1;
       const jobId = `job-base-${jobCounter}`;
@@ -407,6 +418,7 @@ function createStatefulMockClient() {
         },
         track_b: trackBDetail.fsm_state,
       },
+      outer_coordinator_frozen: true,
     })),
     getMetaHarness: vi.fn().mockImplementation(async (tid, ref) => ({
       track_id: tid,
@@ -544,6 +556,11 @@ function createStatefulMockClient() {
       job_id: "job-hist-1",
       ttl_sec: 30,
     }),
+    listExternalRepos: vi.fn().mockResolvedValue({ repos: [] }),
+    validateExternalRepo: vi.fn(),
+    registerExternalRepo: vi.fn(),
+    deleteExternalRepo: vi.fn(),
+    runExternalRepo: vi.fn(),
   };
 
   return client;
@@ -569,10 +586,9 @@ describe("Console Multi-Page Integration E2E", () => {
 
     render(<App initialClientFactory={() => client} sseFetchImpl={sseFetch} />);
 
-    // 1. Auth Unlock + Shell Controls
-    await user.type(await screen.findByTestId("auth-token-input"), "valid-token");
-    await user.click(screen.getByTestId("auth-submit-btn"));
-    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+    // 1. Direct Entry (no login screen) + Shell Controls
+    expect(await screen.findByTestId("page-overview")).toBeInTheDocument();
+    expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId("btn-reverify-manifest"));
     await waitFor(() =>
@@ -633,15 +649,11 @@ describe("Console Multi-Page Integration E2E", () => {
     await user.click(screen.getByTestId("sse-drawer-cancel"));
     await waitFor(() => expect(client.cancelJob).toHaveBeenCalled());
 
-    // 6. Meta & Harness: Propose -> Evaluate + Harness file switcher
+    // 6. Outer Coordinator (Part 1 Frozen): frozen banner + disabled propose/evaluate + read-only harness viewer
     await user.click(screen.getByTestId("nav-meta"));
-    expect(await screen.findByTestId("btn-meta-evaluate")).toBeDisabled();
-    await user.click(screen.getByTestId("btn-open-propose"));
-    await user.type(await screen.findByTestId("propose-rationale-input"), "Tighten reasoning verify");
-    await user.click(screen.getByTestId("btn-submit-propose"));
-    await waitFor(() => expect(screen.getByTestId("btn-meta-evaluate")).toBeEnabled());
-    await user.click(screen.getByTestId("btn-meta-evaluate"));
-    await waitFor(() => expect(screen.getByTestId("btn-open-propose")).toBeEnabled());
+    expect(await screen.findByTestId("outer-frozen-banner")).toBeInTheDocument();
+    expect(screen.getByTestId("btn-open-propose")).toBeDisabled();
+    expect(screen.getByTestId("btn-meta-evaluate")).toBeDisabled();
 
     await user.click(screen.getByTestId("harness-file-planner_policy.yaml"));
     expect(screen.getByTestId("harness-code-viewer")).toHaveTextContent("max_steps: 4");

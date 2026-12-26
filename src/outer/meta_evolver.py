@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from src.contracts.exceptions import MetaCooldownActiveError, MetaStateTransitionError
+from src.contracts.exceptions import (
+    MetaCooldownActiveError,
+    MetaStateTransitionError,
+    ReadOnlyViolationError,
+)
 from src.contracts.interfaces.s1_outer import HarnessRegistryProtocol
 from src.contracts.interfaces.s3_orchestrator import IslandRatchetProtocol
 from src.contracts.interfaces.s6_runtime import LedgerProtocol, LedgerQueryProtocol
@@ -97,6 +101,11 @@ class MetaEvolver:
         proposal: HarnessRevisionProposal,
     ) -> int:
         """Propose a candidate harness revision and enter PENDING_AB_EVAL if IDLE."""
+        if self._config.outer_coordinator_frozen:
+            raise ReadOnlyViolationError(
+                "Part 1 (Outer Coordinator & Track-specific Systematic Prompts) "
+                "is frozen and immutable by design"
+            )
         if proposal.track_id != track_id or proposal.benchmark_id != benchmark_id:
             raise MetaStateTransitionError(
                 f"Proposal ({proposal.track_id.value}, {proposal.benchmark_id}) does not match "
@@ -165,6 +174,11 @@ class MetaEvolver:
         benchmark_id: str,
     ) -> MetaRevisionDecision:
         """Adjudicate an in-flight paired A/B harness revision via zero-intercept OLS."""
+        if self._config.outer_coordinator_frozen:
+            raise ReadOnlyViolationError(
+                "Part 1 (Outer Coordinator & Track-specific Systematic Prompts) "
+                "is frozen and immutable by design"
+            )
         default_active = self._harness_registry.init_or_open(track_id)
         state = self._ledger.get_fsm_state(track_id, default_harness_commit=default_active)
 

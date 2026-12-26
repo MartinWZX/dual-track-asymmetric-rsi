@@ -9,19 +9,22 @@ from dataclasses import dataclass
 DEFAULT_FOCAL_ALPHA: float = 0.25
 DEFAULT_BOX_L1_WEIGHT: float = 0.55
 DEFAULT_GIOU_WEIGHT: float = 0.45
+DEFAULT_MASK_DICE_WEIGHT: float = 0.20
 DEFAULT_LABEL_SMOOTHING: float = 0.05
 DEFAULT_WEIGHT_DECAY: float = 0.01
 
 
 @dataclass(frozen=True)
 class LossAndOptimConfig:
-    """Pure-compute loss weighting and optimizer schedule configuration."""
+    """Pure-compute multi-task detection/segmentation loss and optimizer configuration."""
 
     focal_alpha: float = DEFAULT_FOCAL_ALPHA
     focal_gamma: float = 2.0
     box_l1_weight: float = DEFAULT_BOX_L1_WEIGHT
     giou_weight: float = DEFAULT_GIOU_WEIGHT
+    mask_dice_weight: float = DEFAULT_MASK_DICE_WEIGHT
     label_smoothing: float = DEFAULT_LABEL_SMOOTHING
+    optimizer_name: str = "adamw"
     weight_decay: float = DEFAULT_WEIGHT_DECAY
     min_lr_ratio: float = 0.05
 
@@ -85,14 +88,17 @@ def cosine_lr_schedule(
 
 
 def compute_optim_alignment(cfg: LossAndOptimConfig) -> float:
-    """Compute scalar calibration weight from loss and regularization parameters."""
+    """Compute scalar calibration weight from multi-task loss and regularization parameters."""
+    opt_bonus = 0.05 if cfg.optimizer_name in {"adamw", "lion", "sgd"} else 0.02
     return max(
         0.1,
         min(
             1.5,
-            0.50 * cfg.focal_alpha
-            + 0.30 * cfg.box_l1_weight
-            + 0.20 * cfg.giou_weight
+            0.45 * cfg.focal_alpha
+            + 0.25 * cfg.box_l1_weight
+            + 0.18 * cfg.giou_weight
+            + 0.12 * max(0.0, min(1.0, cfg.mask_dice_weight))
+            + opt_bonus
             - 0.15 * cfg.label_smoothing,
         ),
     )
@@ -104,6 +110,7 @@ __all__ = [
     "DEFAULT_FOCAL_ALPHA",
     "DEFAULT_GIOU_WEIGHT",
     "DEFAULT_LABEL_SMOOTHING",
+    "DEFAULT_MASK_DICE_WEIGHT",
     "DEFAULT_WEIGHT_DECAY",
     "LossAndOptimConfig",
     "compute_focal_box_loss",

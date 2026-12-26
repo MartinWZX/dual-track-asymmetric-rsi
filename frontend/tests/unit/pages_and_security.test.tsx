@@ -104,6 +104,7 @@ function buildPopulatedClient(overrides: Partial<RsiApiClient> = {}): RsiApiClie
         },
       },
       local_cli_agents: ["agy"],
+      outer_coordinator_frozen: false,
     }),
     getEnvStatus: vi.fn().mockResolvedValue({
       provider: "mock",
@@ -123,6 +124,16 @@ function buildPopulatedClient(overrides: Partial<RsiApiClient> = {}): RsiApiClie
     }),
     getTracks: vi.fn().mockResolvedValue({ tracks: [trackDetailA] }),
     getTrackDetail: vi.fn().mockResolvedValue(trackDetailA),
+    getTrackAxisFile: vi.fn().mockResolvedValue({
+      track_id: "track_a",
+      axis_id: "prompt_axis",
+      file_path: "tracks/track_a_llm/local_prompt.md",
+      source_ref: "baseline",
+      content: "<!-- EVOLVE-BLOCK-START -->\n<script>alert(1)</script>\n<!-- EVOLVE-BLOCK-END -->",
+      evolve_block_content: "<script>alert(1)</script>\n",
+      evolve_start_line: 1,
+      evolve_end_line: 3,
+    }),
     runTrackBaseline: vi.fn().mockResolvedValue({
       job_id: "job-base-1",
       kind: "track_baseline",
@@ -251,6 +262,7 @@ function buildPopulatedClient(overrides: Partial<RsiApiClient> = {}): RsiApiClie
           benchmark_axis_cursors: {},
         },
       },
+      outer_coordinator_frozen: false,
     }),
     getMetaHarness: vi.fn().mockResolvedValue({
       track_id: "track_a",
@@ -305,13 +317,22 @@ function buildPopulatedClient(overrides: Partial<RsiApiClient> = {}): RsiApiClie
     }),
     cancelJob: vi.fn(),
     createStreamTicket: vi.fn(),
+    listExternalRepos: vi.fn().mockResolvedValue({ repos: [] }),
+    validateExternalRepo: vi.fn(),
+    registerExternalRepo: vi.fn(),
+    deleteExternalRepo: vi.fn().mockResolvedValue({
+      repo_id: "custom_repo",
+      deleted: true,
+      restored_builtin: false,
+    }),
+    runExternalRepo: vi.fn(),
     ...overrides,
   };
 }
 
 describe("M25/M26 Domain Pages & Security Compliance", () => {
   beforeEach(() => {
-    window.sessionStorage.setItem("rsi_api_token", "test-valid-token");
+    window.sessionStorage.clear();
   });
 
   it("enforces LIVE confirmation modal, surfaces 409 lock banner, and supports theme toggle", async () => {
@@ -328,12 +349,12 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
     const client = buildPopulatedClient({ runTrackEvolution });
 
     render(<App initialClientFactory={() => client} />);
-    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("page-overview")).toBeInTheDocument());
 
-    // Theme toggle switches dark <-> light
-    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
-    await user.click(screen.getByTestId("btn-theme-toggle"));
+    // Theme toggle switches light <-> dark
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    await user.click(screen.getByTestId("btn-theme-toggle"));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
 
     // Navigate to Tracks Studio
     await user.click(screen.getByTestId("nav-tracks"));
@@ -360,7 +381,7 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
     const client = buildPopulatedClient();
 
     render(<App initialClientFactory={() => client} />);
-    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("page-overview")).toBeInTheDocument());
 
     // Pareto & Ledger drawer + Esc close
     await user.click(screen.getByTestId("nav-pareto"));
@@ -464,7 +485,7 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
     });
 
     render(<App initialClientFactory={() => client} />);
-    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("page-overview")).toBeInTheDocument());
 
     // DEF-PS3-002: TracksStudioPage invalid island_id blocks submission with inline error
     await user.click(screen.getByTestId("nav-tracks"));
@@ -520,5 +541,111 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
     expect(await screen.findByTestId("job-cancel-error")).toHaveTextContent(
       "Simulated cancel rejection"
     );
+  });
+
+  it("supports EN/ZH locale toggle, white-box axis file inspector (XSS-safe), and generational comparison panel", async () => {
+    const user = userEvent.setup();
+    const client = buildPopulatedClient({
+      getEnvStatus: vi.fn().mockResolvedValue({
+        provider: "local_cli",
+        local_cli_agent: "agy",
+        openai_api_key_configured: false,
+        anthropic_api_key_configured: false,
+        api_base_url_configured: false,
+        api_token_configured: true,
+        sandbox_mode: "subprocess_pgroup",
+        runtime_profile: "ci_mock",
+        local_cli_agent_available: { agy: true, claude: false },
+        gpu_available: false,
+        webui_bundled: true,
+      }),
+      listJobs: vi.fn().mockResolvedValue({
+        items: [
+          {
+            job_id: "job-gen-1",
+            kind: "track_run",
+            status: "succeeded",
+            track_id: "track_a",
+            benchmark_id: "ci_mock_a",
+            request_payload: { rounds: 2 },
+            result_payload: {
+              track_id: "track_a",
+              benchmark_id: "ci_mock_a",
+              island_id: "island-0",
+              rounds: [
+                {
+                  round: 1,
+                  experiment_id: 1,
+                  valid: true,
+                  primary_score: 0.78,
+                  effective_fps: 12.1,
+                  peak_vram_mb: 256,
+                  code_commit_hash: "abc123456789",
+                  axis_id: "local_prompt_harness",
+                  baseline_score: 0.72,
+                  score_delta: 0.06,
+                  promoted: true,
+                  rolled_back: false,
+                },
+                {
+                  round: 2,
+                  experiment_id: 2,
+                  valid: true,
+                  primary_score: 0.75,
+                  effective_fps: 11.9,
+                  peak_vram_mb: 260,
+                  code_commit_hash: "def123456789",
+                  axis_id: "data_and_training",
+                  baseline_score: 0.78,
+                  score_delta: -0.03,
+                  promoted: false,
+                  rolled_back: true,
+                },
+              ],
+            },
+            error: null,
+            progress: 1,
+            progress_message: "Done",
+            cancel_requested: false,
+            created_utc: "2026-01-01T00:00:00Z",
+            started_utc: "2026-01-01T00:00:01Z",
+            finished_utc: "2026-01-01T00:00:02Z",
+          },
+        ],
+        total: 1,
+        limit: 20,
+        offset: 0,
+      }),
+    });
+
+    const { container } = render(<App initialClientFactory={() => client} />);
+    await waitFor(() => expect(screen.getByTestId("page-overview")).toBeInTheDocument());
+
+    // Live CLI readiness & Web-Only badges visible in Overview & Topbar
+    expect(await screen.findByTestId("topbar-cli-status")).toHaveTextContent("CLI: 1/2");
+    expect(await screen.findByTestId("web-only-badge")).toHaveTextContent("WEB-ONLY");
+    expect(await screen.findByTestId("overview-cli-readiness")).toHaveTextContent("agy:INSTALLED");
+
+    // Locale toggle EN -> ZH -> EN
+    expect(screen.getByTestId("topbar-breadcrumb")).toHaveTextContent("Overview");
+    await user.click(screen.getByTestId("btn-locale-toggle"));
+    expect(screen.getByTestId("topbar-breadcrumb")).toHaveTextContent("总览");
+    expect(screen.getByTestId("web-only-badge")).toHaveTextContent("仅限网页端");
+    await user.click(screen.getByTestId("btn-locale-toggle"));
+    expect(screen.getByTestId("topbar-breadcrumb")).toHaveTextContent("Overview");
+
+    // Navigate to Tracks Studio: Generational Comparison Panel + White-Box Axis Inspector
+    await user.click(screen.getByTestId("nav-tracks"));
+    expect(await screen.findByTestId("tracks-generational-comparison")).toBeInTheDocument();
+    expect(screen.getByTestId("generational-comparison-table")).toHaveTextContent("PROMOTED");
+    expect(screen.getByTestId("generational-comparison-table")).toHaveTextContent("ROLLED BACK");
+
+    await user.click(await screen.findByTestId("btn-inspect-axis-file-0-0"));
+    const inspector = await screen.findByTestId("axis-file-inspector");
+    expect(inspector).toHaveTextContent("EVOLVE-BLOCK: L1–L3");
+    expect(inspector).toHaveTextContent("<script>alert(1)</script>");
+    expect(container.querySelectorAll("script")).toHaveLength(0);
+    await user.click(screen.getByTestId("btn-close-axis-inspector"));
+    expect(screen.queryByTestId("axis-file-inspector")).not.toBeInTheDocument();
   });
 });

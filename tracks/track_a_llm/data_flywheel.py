@@ -8,16 +8,22 @@ from dataclasses import dataclass
 DEFAULT_HARD_CASE_UPSAMPLE: float = 0.60
 DEFAULT_BUCKET_CAP_RATIO: float = 0.45
 DEFAULT_CURRICULUM_TEMPERATURE: float = 0.75
+DEFAULT_CLEAN_NOISE_THRESHOLD: float = 0.15
+DEFAULT_DOMAIN_MIX_RATIO: float = 0.50
+DEFAULT_AUG_DIVERSITY_WEIGHT: float = 0.25
 
 
 @dataclass(frozen=True)
 class FlywheelRecipe:
-    """Pure-compute failure-slice weighting and replay curriculum parameters."""
+    """Pure-compute data cleaning, hard-case mining, mixing, and replay curriculum."""
 
     hard_case_upsample: float = DEFAULT_HARD_CASE_UPSAMPLE
     bucket_cap_ratio: float = DEFAULT_BUCKET_CAP_RATIO
     curriculum_temperature: float = DEFAULT_CURRICULUM_TEMPERATURE
     min_sample_weight: float = 0.25
+    clean_noise_threshold: float = DEFAULT_CLEAN_NOISE_THRESHOLD
+    domain_mix_ratio: float = DEFAULT_DOMAIN_MIX_RATIO
+    aug_diversity_weight: float = DEFAULT_AUG_DIVERSITY_WEIGHT
 
 
 def build_flywheel_recipe(slice_weights: dict[str, float] | None = None) -> FlywheelRecipe:
@@ -37,6 +43,9 @@ def build_flywheel_recipe(slice_weights: dict[str, float] | None = None) -> Flyw
         bucket_cap_ratio=cap_ratio,
         curriculum_temperature=DEFAULT_CURRICULUM_TEMPERATURE,
         min_sample_weight=0.25,
+        clean_noise_threshold=DEFAULT_CLEAN_NOISE_THRESHOLD,
+        domain_mix_ratio=DEFAULT_DOMAIN_MIX_RATIO,
+        aug_diversity_weight=DEFAULT_AUG_DIVERSITY_WEIGHT,
     )
 
 
@@ -67,17 +76,24 @@ def compute_flywheel_gain(recipe: FlywheelRecipe, slice_weights: dict[str, float
     """Compute scalar curriculum calibration factor from flywheel recipe and slice weights."""
     slice_signal = sum(max(0.0, float(v)) for v in slice_weights.values())
     base = (
-        0.52 * recipe.hard_case_upsample
-        + 0.28 * recipe.bucket_cap_ratio
-        + 0.20 * (1.0 - min(0.90, recipe.curriculum_temperature * 0.5))
+        0.045
+        + 0.44 * recipe.hard_case_upsample
+        + 0.22 * recipe.bucket_cap_ratio
+        + 0.14 * (1.0 - min(0.90, recipe.curriculum_temperature * 0.5))
+        + 0.10 * max(0.0, min(1.0, recipe.domain_mix_ratio))
+        + 0.10 * max(0.0, min(1.0, recipe.aug_diversity_weight))
+        - 0.05 * max(0.0, min(0.8, recipe.clean_noise_threshold))
     )
     return max(0.10, min(1.50, base + 0.28 * slice_signal))
 # EVOLVE-BLOCK-END
 
 
 __all__ = [
+    "DEFAULT_AUG_DIVERSITY_WEIGHT",
     "DEFAULT_BUCKET_CAP_RATIO",
+    "DEFAULT_CLEAN_NOISE_THRESHOLD",
     "DEFAULT_CURRICULUM_TEMPERATURE",
+    "DEFAULT_DOMAIN_MIX_RATIO",
     "DEFAULT_HARD_CASE_UPSAMPLE",
     "FlywheelRecipe",
     "build_flywheel_recipe",

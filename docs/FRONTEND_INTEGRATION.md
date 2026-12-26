@@ -14,7 +14,6 @@
 - **后端漂移校验**：
   ```bash
   uv run --frozen python scripts/export_openapi.py --check docs/openapi.json
-  uv run --frozen rsi export-openapi --check --output docs/openapi.json
   ```
 - **前端类型生成与校验**：
   ```bash

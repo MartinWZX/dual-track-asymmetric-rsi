@@ -5,6 +5,12 @@ import type {
   ApiErrorDetail,
   CostSummaryResponse,
   ExperimentDetailRecord,
+  ExternalRepoDeleteResponse,
+  ExternalRepoListResponse,
+  ExternalRepoMountSpec,
+  ExternalRepoRunRequest,
+  ExternalRepoStatusItem,
+  ExternalRepoValidateResponse,
   HealthResponse,
   JobCreateResponse,
   JobKind,
@@ -28,6 +34,7 @@ import type {
   RuntimeEnvStatusResponse,
   StreamTicketPayload,
   SystemConfigSummaryResponse,
+  TrackAxisFileResponse,
   TrackBaselineRequest,
   TrackDetailResponse,
   TrackId,
@@ -143,6 +150,11 @@ export interface RsiApiClient {
 
   getTracks: () => Promise<TrackListResponse>;
   getTrackDetail: (trackId: TrackId) => Promise<TrackDetailResponse>;
+  getTrackAxisFile: (
+    trackId: TrackId,
+    filePath: string,
+    benchmarkId?: string
+  ) => Promise<TrackAxisFileResponse>;
   runTrackBaseline: (trackId: TrackId, body: TrackBaselineRequest) => Promise<JobCreateResponse>;
   runTrackEvolution: (trackId: TrackId, body: TrackRunRequest) => Promise<JobCreateResponse>;
 
@@ -200,6 +212,12 @@ export interface RsiApiClient {
   getJob: (jobId: string) => Promise<JobRecord>;
   cancelJob: (jobId: string) => Promise<JobRecord>;
   createStreamTicket: (jobId: string) => Promise<StreamTicketPayload>;
+
+  listExternalRepos: () => Promise<ExternalRepoListResponse>;
+  validateExternalRepo: (spec: ExternalRepoMountSpec) => Promise<ExternalRepoValidateResponse>;
+  registerExternalRepo: (spec: ExternalRepoMountSpec) => Promise<ExternalRepoStatusItem>;
+  deleteExternalRepo: (repoId: string) => Promise<ExternalRepoDeleteResponse>;
+  runExternalRepo: (repoId: string, body: ExternalRepoRunRequest) => Promise<JobCreateResponse>;
 }
 
 export function createRsiApiClient(options: {
@@ -260,6 +278,21 @@ export function createRsiApiClient(options: {
       });
       return unwrapApiResponse(
         res as { data?: ApiEnvelope<TrackDetailResponse>; error?: unknown; response: Response }
+      );
+    },
+    async getTrackAxisFile(trackId, filePath, benchmarkId) {
+      const res = await client.GET("/api/v1/tracks/{track_id}/axis-file", {
+        headers: authHeaders(),
+        params: {
+          path: { track_id: trackId },
+          query: {
+            file_path: filePath,
+            ...(benchmarkId ? { benchmark_id: benchmarkId } : {}),
+          },
+        },
+      });
+      return unwrapApiResponse(
+        res as { data?: ApiEnvelope<TrackAxisFileResponse>; error?: unknown; response: Response }
       );
     },
     async runTrackBaseline(trackId, body) {
@@ -433,6 +466,49 @@ export function createRsiApiClient(options: {
         job_id: String(raw.job_id ?? jobId),
         ttl_sec: Number(raw.ttl_sec ?? 30),
       };
+    },
+    async listExternalRepos() {
+      const res = await client.GET("/api/v1/external-repos", { headers: authHeaders() });
+      return unwrapApiResponse(
+        res as { data?: ApiEnvelope<ExternalRepoListResponse>; error?: unknown; response: Response }
+      );
+    },
+    async validateExternalRepo(spec) {
+      const res = await client.POST("/api/v1/external-repos/validate", {
+        headers: authHeaders(),
+        body: { spec },
+      });
+      return unwrapApiResponse(
+        res as { data?: ApiEnvelope<ExternalRepoValidateResponse>; error?: unknown; response: Response }
+      );
+    },
+    async registerExternalRepo(spec) {
+      const res = await client.POST("/api/v1/external-repos/register", {
+        headers: authHeaders(),
+        body: { spec },
+      });
+      return unwrapApiResponse(
+        res as { data?: ApiEnvelope<ExternalRepoStatusItem>; error?: unknown; response: Response }
+      );
+    },
+    async deleteExternalRepo(repoId) {
+      const res = await client.POST("/api/v1/external-repos/{repo_id}/delete", {
+        headers: authHeaders(),
+        params: { path: { repo_id: repoId } },
+      });
+      return unwrapApiResponse(
+        res as { data?: ApiEnvelope<ExternalRepoDeleteResponse>; error?: unknown; response: Response }
+      );
+    },
+    async runExternalRepo(repoId, body) {
+      const res = await client.POST("/api/v1/external-repos/{repo_id}/run", {
+        headers: authHeaders(),
+        params: { path: { repo_id: repoId } },
+        body,
+      });
+      return unwrapApiResponse(
+        res as { data?: ApiEnvelope<JobCreateResponse>; error?: unknown; response: Response }
+      );
     },
   };
 }

@@ -13,14 +13,18 @@ DEFAULT_GRAD_CLIP_RATIO: float = 0.80
 
 @dataclass(frozen=True)
 class TrainRecipe:
-    """Pure-compute training loop schedule and EMA stabilization recipe."""
+    """Pure-compute Full FT / PEFT and supervised/RL/self-supervised training recipe."""
 
+    training_mode: str = "full_ft"
+    learning_paradigm: str = "supervised"
     epochs: int = 4
     batch_size: int = 8
     base_lr: float = 0.001
     ema_decay: float = DEFAULT_EMA_DECAY
     warmup_fraction: float = DEFAULT_WARMUP_FRACTION
     grad_clip_ratio: float = DEFAULT_GRAD_CLIP_RATIO
+    pseudo_label_threshold: float = 0.75
+    contrastive_temp: float = 0.07
 
 
 def run_vision_training_loop(
@@ -54,7 +58,22 @@ def run_vision_training_loop(
         ema_state = recipe.ema_decay * ema_state + (1.0 - recipe.ema_decay) * step_val
         running_loss = 0.85 * running_loss + 0.15 * abs(step_target - ema_state)
 
-    box_scale = max(0.45, min(1.45, 0.55 + 0.45 * ema_state + 0.12 * bucket_bias))
+    mode_bonus = 0.04 if recipe.training_mode == "full_ft" else 0.02
+    paradigm_bonus = (
+        0.04
+        if recipe.learning_paradigm in {"self_supervised", "unsupervised"}
+        else (0.03 if recipe.learning_paradigm == "reinforcement" else 0.0)
+    )
+    ssl_term = 0.05 * max(0.1, min(1.0, recipe.pseudo_label_threshold)) - 0.02 * min(
+        1.0, max(0.01, recipe.contrastive_temp)
+    )
+    box_scale = max(
+        0.45,
+        min(
+            1.45,
+            0.55 + 0.45 * ema_state + 0.12 * bucket_bias + mode_bonus + paradigm_bonus + ssl_term,
+        ),
+    )
     box_shift_x = max(-0.20, min(0.20, (recipe.warmup_fraction - 0.15) * 0.4 + 0.06 * slice_signal))
     box_shift_y = max(-0.20, min(0.20, (recipe.grad_clip_ratio - 0.80) * 0.3 - 0.04 * bucket_bias))
     confidence_bias = max(0.05, min(0.95, 0.5 * recipe.ema_decay + 0.15 * bucket_bias))

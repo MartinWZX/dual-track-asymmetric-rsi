@@ -21,11 +21,15 @@ from src.contracts.schemas.common import (
 from src.contracts.schemas.config import BenchmarkSpec, ModelPricing, TrackScheduleConfig, TrackSpec
 from src.contracts.schemas.eval_report import EvalReport, ExperimentRecord
 from src.contracts.schemas.evolution_diff import EvolutionDiffTriplet
+from src.contracts.schemas.external_repo import (
+    ExternalRepoMountSpec,
+    GenerationComparisonResult,
+)
 from src.contracts.schemas.meta_review import FsmStateRecord, MetaDecisionKind
 
 T = TypeVar("T")
 
-JobKind = Literal["knowledge_ingest", "track_baseline", "track_run"]
+JobKind = Literal["knowledge_ingest", "track_baseline", "track_run", "external_repo_run"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 JobEventType = Literal[
     "queued",
@@ -114,6 +118,7 @@ class HealthResponse(StrictContractModel):
     sandbox_mode: SandboxMode
     auth_enabled: bool
     docs_enabled: bool
+    web_only_operations: bool = True
     timestamp_utc: str = Field(min_length=1)
 
 
@@ -154,6 +159,8 @@ class SystemConfigSummaryResponse(StrictContractModel):
     benchmarks: dict[str, BenchmarkSpec]
     available_models: dict[str, ModelPricing]
     local_cli_agents: tuple[str, ...] = ()
+    outer_coordinator_frozen: bool = True
+    web_only_operations: bool = True
 
 
 class RuntimeEnvStatusResponse(StrictContractModel):
@@ -167,6 +174,9 @@ class RuntimeEnvStatusResponse(StrictContractModel):
     api_token_configured: bool
     sandbox_mode: SandboxMode
     runtime_profile: RuntimeProfile
+    local_cli_agent_available: dict[str, bool] = Field(default_factory=dict)
+    gpu_available: bool = False
+    webui_bundled: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -233,6 +243,19 @@ class TrackListResponse(StrictContractModel):
     tracks: tuple[TrackDetailResponse, ...] = ()
 
 
+class TrackAxisFileResponse(StrictContractModel):
+    """White-box source snapshot for a registered evolvable axis target file."""
+
+    track_id: TrackId
+    axis_id: str = Field(min_length=1)
+    file_path: str = Field(min_length=1)
+    source_ref: str = Field(min_length=1)
+    content: str
+    evolve_block_content: str | None = None
+    evolve_start_line: int | None = None
+    evolve_end_line: int | None = None
+
+
 class TrackBaselineRequest(StrictContractModel):
     """Request to execute frozen baseline runner via M16/M17/M18."""
 
@@ -278,6 +301,11 @@ class TrackRunRoundSummary(StrictContractModel):
     effective_fps: float = Field(ge=0.0)
     peak_vram_mb: float = Field(ge=0.0)
     code_commit_hash: str = Field(min_length=1)
+    axis_id: str = ""
+    baseline_score: float = 0.0
+    score_delta: float = 0.0
+    promoted: bool = False
+    rolled_back: bool = False
 
 
 class TrackRunResult(StrictContractModel):
@@ -418,6 +446,7 @@ class MetaStateResponse(StrictContractModel):
     """Current M3/M18 FSM state keyed by TrackId."""
 
     states: dict[TrackId, FsmStateRecord]
+    outer_coordinator_frozen: bool = True
 
 
 class MetaProposeRequest(StrictContractModel):
@@ -498,6 +527,73 @@ class JobEventRecord(StrictContractModel):
     created_utc: str = Field(min_length=1)
 
 
+# ---------------------------------------------------------------------------
+# 7. External GitHub Training Repository Adapter Domain
+# ---------------------------------------------------------------------------
+
+
+class ExternalRepoStatusItem(StrictContractModel):
+    """Registered external GitHub training repository plus live mount validation status."""
+
+    spec: ExternalRepoMountSpec
+    mounted: bool
+    valid: bool
+    issues: tuple[str, ...] = ()
+    is_builtin: bool = False
+
+
+class ExternalRepoDeleteResponse(StrictContractModel):
+    """Outcome of deleting a user-registered external training repository."""
+
+    repo_id: str = Field(min_length=1)
+    deleted: bool
+    restored_builtin: bool = False
+
+
+class ExternalRepoListResponse(StrictContractModel):
+    """All configured and user-registered external training repositories."""
+
+    repos: tuple[ExternalRepoStatusItem, ...] = ()
+
+
+class ExternalRepoValidateRequest(StrictContractModel):
+    """Request to validate an external training repo mount spec without persisting."""
+
+    spec: ExternalRepoMountSpec
+
+
+class ExternalRepoValidateResponse(StrictContractModel):
+    """Result of validating an external training repo mount specification."""
+
+    repo_id: str = Field(min_length=1)
+    mounted: bool
+    valid: bool
+    issues: tuple[str, ...] = ()
+
+
+class ExternalRepoRunRequest(StrictContractModel):
+    """Request to execute bounded generational training rounds on an external repo."""
+
+    rounds: int = Field(default=1, ge=1, le=20)
+    mock: bool = True
+    provider: Literal["mock", "openai", "anthropic", "local_cli"] | None = None
+    cli_agent: str | None = None
+    model: str | None = None
+    confirm_live: bool = False
+    run_budget_usd: float = Field(default=0.0, ge=0.0)
+    mock_delay_ms: int = Field(default=0, ge=0, le=2000)
+
+
+class ExternalRepoRunResult(StrictContractModel):
+    """Completed generational comparison loop result for an external training repo."""
+
+    repo_id: str = Field(min_length=1)
+    track_id: TrackId
+    generations: tuple[GenerationComparisonResult, ...] = ()
+    final_baseline_score: float
+    final_baseline_commit: str = Field(min_length=1)
+
+
 __all__ = [
     "ApiCostLedgerEntry",
     "ApiErrorDetail",
@@ -505,6 +601,13 @@ __all__ = [
     "BaselineRecord",
     "CostSummaryResponse",
     "ExperimentDetailRecord",
+    "ExternalRepoDeleteResponse",
+    "ExternalRepoListResponse",
+    "ExternalRepoRunRequest",
+    "ExternalRepoRunResult",
+    "ExternalRepoStatusItem",
+    "ExternalRepoValidateRequest",
+    "ExternalRepoValidateResponse",
     "HealthResponse",
     "JobCreateResponse",
     "JobEventRecord",
@@ -532,6 +635,7 @@ __all__ = [
     "SystemConfigSummaryResponse",
     "TrackBaselineRequest",
     "TrackBaselineResult",
+    "TrackAxisFileResponse",
     "TrackDetailResponse",
     "TrackListResponse",
     "TrackRunRequest",

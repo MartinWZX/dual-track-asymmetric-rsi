@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { EChartsCoreOption } from "echarts";
-import { Check, Copy, X } from "lucide-react";
+import { Check, Copy, Download, X } from "lucide-react";
 import type { ExperimentRecord, TrackId } from "../api/types";
 import { useAuth } from "../state/auth";
+import { useLocale } from "../state/i18n";
 import {
   EmptyState,
   ErrorBanner,
@@ -14,6 +15,7 @@ import {
 
 export function ParetoLedgerPage(): React.JSX.Element {
   const { apiClient, isUnlocked } = useAuth();
+  const { t } = useLocale();
 
   const [trackFilter, setTrackFilter] = useState<"" | TrackId>("");
   const [benchmarkFilter, setBenchmarkFilter] = useState<string>("");
@@ -66,7 +68,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
         limit: 50,
         offset: 0,
       }),
-    enabled: isUnlocked && activeTab === "baselines",
+    enabled: isUnlocked,
   });
 
   const costsQuery = useQuery({
@@ -218,16 +220,19 @@ export function ParetoLedgerPage(): React.JSX.Element {
     return {
       backgroundColor: "transparent",
       tooltip: { trigger: "axis" },
-      grid: { left: 52, right: 16, top: 20, bottom: 32 },
+      grid: { left: 52, right: 16, top: 40, bottom: 32 },
       xAxis: {
         type: "category",
         data: dates,
-        axisLabel: { color: "#94A3B8", fontSize: 10 },
+        axisLabel: { color: "#64748B", fontSize: 10 },
+        axisLine: { lineStyle: { color: "rgba(148, 163, 184, 0.35)" } },
       },
       yAxis: {
         type: "value",
         name: "USD",
-        axisLabel: { color: "#94A3B8", fontSize: 10 },
+        nameGap: 14,
+        nameTextStyle: { color: "#64748B", fontSize: 10 },
+        axisLabel: { color: "#64748B", fontSize: 10 },
         splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       series: [
@@ -240,6 +245,73 @@ export function ParetoLedgerPage(): React.JSX.Element {
       ],
     };
   }, [costsQuery.data]);
+
+  const trajectoryChartOption = useMemo<EChartsCoreOption>(() => {
+    const ordered = [...experiments].sort((a, b) => a.experiment_id - b.experiment_id);
+    const labels = ordered.map((e) => `#${e.experiment_id}`);
+    const candScores = ordered.map((e) => Number(e.primary_score.toFixed(6)));
+    let runningBest: number | null = null;
+    const ratchetScores = ordered.map((e) => {
+      if (e.valid) {
+        runningBest =
+          runningBest === null ? e.primary_score : Math.max(runningBest, e.primary_score);
+      }
+      return runningBest !== null ? Number(runningBest.toFixed(6)) : null;
+    });
+    const baselineRow = (baselinesQuery.data?.items ?? []).find((b) =>
+      benchmarkFilter ? b.benchmark_id === benchmarkFilter : true
+    );
+    const markLine = baselineRow
+      ? {
+          symbol: ["none", "none"],
+          label: {
+            formatter: `baseline=${baselineRow.primary_score.toFixed(4)}`,
+            color: "#F59E0B",
+          },
+          lineStyle: { color: "#F59E0B", type: "dashed" as const, width: 1.5 },
+          data: [{ yAxis: baselineRow.primary_score }],
+        }
+      : undefined;
+
+    return {
+      backgroundColor: "transparent",
+      tooltip: { trigger: "axis" },
+      legend: { top: 2, textStyle: { color: "#94A3B8", fontSize: 11 } },
+      grid: { left: 56, right: 24, top: 34, bottom: 32 },
+      xAxis: {
+        type: "category",
+        data: labels,
+        axisLabel: { color: "#94A3B8", fontSize: 10 },
+      },
+      yAxis: {
+        type: "value",
+        scale: true,
+        name: t("Primary Score", "核心得分"),
+        axisLabel: { color: "#94A3B8", fontSize: 10 },
+        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
+      },
+      series: [
+        {
+          name: t("Candidate Score", "候选得分"),
+          type: "line",
+          lineStyle: { color: "#38BDF8", width: 1.5 },
+          itemStyle: { color: "#38BDF8" },
+          symbolSize: 6,
+          data: candScores,
+          ...(markLine ? { markLine } : {}),
+        },
+        {
+          name: t("Monotonic Ratchet", "基线棘轮包络"),
+          type: "line",
+          step: "end",
+          lineStyle: { color: "#10B981", width: 2.2 },
+          itemStyle: { color: "#10B981" },
+          symbol: "none",
+          data: ratchetScores,
+        },
+      ],
+    };
+  }, [experiments, baselinesQuery.data, benchmarkFilter, t]);
 
   const allBenchmarks = useMemo(() => {
     const benches = configQuery.data?.benchmarks ?? {};
@@ -254,13 +326,13 @@ export function ParetoLedgerPage(): React.JSX.Element {
   }
 
   return (
-    <div data-testid="page-pareto" className="space-y-5">
+    <div data-testid="page-pareto" className="space-y-4">
       {experimentsQuery.error ? (
         <ErrorBanner error={experimentsQuery.error} title="Ledger Query Failed" />
       ) : null}
 
-      {/* Filter Bar */}
-      <div className="surface-card flex flex-wrap items-center gap-3 p-3 text-xs">
+      {/* Floating Compact Filter Pill Bar */}
+      <div className="flex flex-wrap items-center gap-2.5 text-xs">
         <select
           data-testid="filter-track"
           aria-label="Filter by Track"
@@ -276,7 +348,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
             }
             setOffset(0);
           }}
-          className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+          className="btn-secondary-soft rounded-full px-3.5 py-1.5 font-mono-tech text-xs"
         >
           <option value="">All Tracks</option>
           <option value="track_a">track_a</option>
@@ -291,7 +363,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
             setBenchmarkFilter(e.target.value);
             setOffset(0);
           }}
-          className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+          className="btn-secondary-soft rounded-full px-3.5 py-1.5 font-mono-tech text-xs"
         >
           <option value="">All Benchmarks</option>
           {allBenchmarks.map((bid) => (
@@ -306,7 +378,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
           aria-label="Filter by A/B Arm"
           value={abArmFilter}
           onChange={(e) => setAbArmFilter(e.target.value as "" | "none" | "base" | "cand")}
-          className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+          className="btn-secondary-soft rounded-full px-3.5 py-1.5 font-mono-tech text-xs"
         >
           <option value="">All Arms</option>
           <option value="none">arm: none</option>
@@ -314,7 +386,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
           <option value="cand">arm: cand</option>
         </select>
 
-        <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text-secondary)]">
+        <label className="btn-secondary-soft inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[var(--text-secondary)]">
           <input
             type="checkbox"
             data-testid="filter-valid-only"
@@ -324,7 +396,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
               setValidOnly(e.target.checked);
               setOffset(0);
             }}
-            className="h-3.5 w-3.5 accent-[#10B981]"
+            className="h-3.5 w-3.5 accent-[#059669]"
           />
           <span>Valid only</span>
         </label>
@@ -366,24 +438,61 @@ export function ParetoLedgerPage(): React.JSX.Element {
 
         <section className="surface-card p-4 lg:col-span-4">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">UTC API Spend</h2>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              {t("UTC API Spend", "UTC API 费用统计")}
+            </h2>
             <span className="font-mono-tech text-[11px] text-[var(--text-secondary)]">
               Total ${costsQuery.data?.total_cost_usd.toFixed(4) ?? "0.0000"}
             </span>
           </div>
-          <SvgEChart
-            testId="cost-chart"
-            ariaLabel="UTC Daily Cost Bar Chart"
-            height={300}
-            option={costChartOption}
-          />
+          <div className="relative">
+            <SvgEChart
+              testId="cost-chart"
+              ariaLabel="UTC Daily Cost Bar Chart"
+              height={300}
+              option={costChartOption}
+            />
+            {(costsQuery.data?.entries ?? []).length === 0 ? (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-1 text-xs text-[var(--text-muted)]">
+                  {t("No API spend recorded yet", "暂无 API 费用记录")}
+                </span>
+              </div>
+            ) : null}
+          </div>
         </section>
       </div>
 
+      {/* Multi-Generation Evolution Trajectory */}
+      {experiments.length > 0 ? (
+        <section className="surface-card p-4" data-testid="generation-trajectory-section">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              {t(
+                "Multi-Generation Evolution Trajectory (Candidate vs Monotonic Ratchet)",
+                "多代训练演进轨迹（候选得分 vs 单调棘轮基线）"
+              )}
+            </h2>
+            <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">
+              {t(
+                `${experiments.length} experiment(s) in active view`,
+                `当前视图共 ${experiments.length} 条实验记录`
+              )}
+            </span>
+          </div>
+          <SvgEChart
+            testId="generation-trajectory-chart"
+            ariaLabel="Multi-Generation Evolution Trajectory Chart"
+            height={220}
+            option={trajectoryChartOption}
+          />
+        </section>
+      ) : null}
+
       {/* Tabs: Experiments / Baselines / Costs / Pareto Markdown */}
-      <section className="surface-card p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
-          <div className="flex gap-2">
+      <section className="surface-card p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+          <div className="inline-flex flex-wrap rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1">
             {(
               [
                 ["experiments", "Experiments"],
@@ -400,8 +509,8 @@ export function ParetoLedgerPage(): React.JSX.Element {
                 onClick={() => setActiveTab(tabId)}
                 className={
                   activeTab === tabId
-                    ? "rounded bg-[var(--bg-surface-3)] px-3 py-1 text-xs font-semibold text-[var(--text-primary)]"
-                    : "rounded px-3 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)]"
+                    ? "rounded-lg bg-[var(--bg-surface-solid)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] shadow-xs"
+                    : "rounded-lg px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }
               >
                 {label}
@@ -417,7 +526,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
                 aria-label="Previous Experiments Page"
                 disabled={offset === 0}
                 onClick={() => setOffset(Math.max(0, offset - limit))}
-                className="rounded border border-[var(--border-subtle)] px-2 py-1 disabled:opacity-40"
+                className="btn-secondary-soft rounded-full px-3 py-1 text-xs"
               >
                 Prev
               </button>
@@ -432,7 +541,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
                 aria-label="Next Experiments Page"
                 disabled={offset + limit >= experimentsQuery.data.total}
                 onClick={() => setOffset(offset + limit)}
-                className="rounded border border-[var(--border-subtle)] px-2 py-1 disabled:opacity-40"
+                className="btn-secondary-soft rounded-full px-3 py-1 text-xs"
               >
                 Next
               </button>
@@ -584,12 +693,39 @@ export function ParetoLedgerPage(): React.JSX.Element {
         ) : null}
 
         {activeTab === "markdown" ? (
-          <pre
-            data-testid="pareto-markdown-view"
-            className="surface-inset max-h-96 overflow-auto p-3 font-mono-tech text-xs whitespace-pre-wrap text-[var(--text-primary)]"
-          >
-            {paretoQuery.data?.markdown ?? "No Pareto markdown available."}
-          </pre>
+          <div className="space-y-2">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                data-testid="btn-download-pareto-md"
+                aria-label="Download Pareto Markdown Report"
+                disabled={!paretoQuery.data?.markdown}
+                onClick={() => {
+                  const md = paretoQuery.data?.markdown ?? "";
+                  if (!md) return;
+                  const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+                  const url = URL.createObjectURL(blob);
+                  const anchor = document.createElement("a");
+                  anchor.href = url;
+                  anchor.download = "pareto_dashboard.md";
+                  document.body.appendChild(anchor);
+                  anchor.click();
+                  anchor.remove();
+                  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}
+                className="inline-flex items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-3)] disabled:opacity-40"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t("Download Markdown (.md)", "下载 Markdown 报告 (.md)")}</span>
+              </button>
+            </div>
+            <pre
+              data-testid="pareto-markdown-view"
+              className="surface-inset max-h-96 overflow-auto p-3 font-mono-tech text-xs whitespace-pre-wrap text-[var(--text-primary)]"
+            >
+              {paretoQuery.data?.markdown ?? "No Pareto markdown available."}
+            </pre>
+          </div>
         ) : null}
       </section>
 
@@ -600,7 +736,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
           role="dialog"
           aria-modal="true"
           aria-label={`Experiment ${selectedExpId} Detail Drawer`}
-          className="fixed inset-y-0 right-0 z-40 flex w-full max-w-lg flex-col border-l border-[var(--border-strong)] bg-[var(--bg-surface-1)] shadow-2xl"
+          className="fixed inset-y-3 right-3 z-40 flex w-[calc(100%-24px)] max-w-lg flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
             <h3 className="font-mono-tech text-sm font-semibold text-[var(--text-primary)]">

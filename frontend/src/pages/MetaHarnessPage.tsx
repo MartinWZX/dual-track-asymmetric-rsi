@@ -5,6 +5,7 @@ import { FileCode2, GitCommit, PlayCircle, PlusCircle, X } from "lucide-react";
 import { clsx } from "clsx";
 import type { MetaRevisionDecision, TrackId } from "../api/types";
 import { useAuth } from "../state/auth";
+import { useLocale } from "../state/i18n";
 import {
   EmptyState,
   ErrorBanner,
@@ -15,6 +16,7 @@ import {
 
 export function MetaHarnessPage(): React.JSX.Element {
   const { apiClient, isUnlocked } = useAuth();
+  const { t } = useLocale();
   const queryClient = useQueryClient();
 
   const [selectedTrack, setSelectedTrack] = useState<TrackId>("track_a");
@@ -34,6 +36,12 @@ export function MetaHarnessPage(): React.JSX.Element {
   const configQuery = useQuery({
     queryKey: ["system", "config"],
     queryFn: () => apiClient.getConfig(),
+    enabled: isUnlocked,
+  });
+
+  const envQuery = useQuery({
+    queryKey: ["system", "env"],
+    queryFn: () => apiClient.getEnvStatus(),
     enabled: isUnlocked,
   });
 
@@ -132,6 +140,11 @@ export function MetaHarnessPage(): React.JSX.Element {
   });
 
   const fsm = metaStateQuery.data?.states[selectedTrack];
+  const outerFrozen =
+    metaStateQuery.data?.outer_coordinator_frozen ??
+    configQuery.data?.outer_coordinator_frozen ??
+    true;
+  const cliAgents = configQuery.data?.local_cli_agents ?? ["agy", "claude", "codex"];
   const revisions = revisionsQuery.data?.items ?? [];
   const activeRevision =
     revisions.find((r) => r.revision_id === selectedRevisionId) ?? revisions[0] ?? null;
@@ -173,20 +186,28 @@ export function MetaHarnessPage(): React.JSX.Element {
         subtextStyle: { color: "#94A3B8", fontSize: 10 },
       },
       tooltip: { trigger: "axis" },
-      legend: { top: 42, textStyle: { color: "#94A3B8", fontSize: 11 } },
-      grid: { left: 56, right: 24, top: 76, bottom: 36 },
+      legend: {
+        top: 46,
+        left: 8,
+        itemGap: 14,
+        textStyle: { color: "#64748B", fontSize: 11 },
+      },
+      grid: { left: 66, right: 24, top: 108, bottom: 38 },
       xAxis: {
         type: "category",
         name: "Common Prefix Step (n)",
         nameLocation: "middle",
-        nameGap: 22,
+        nameGap: 24,
         data: xLabels,
-        axisLabel: { color: "#94A3B8" },
+        axisLabel: { color: "#64748B" },
       },
       yAxis: {
         type: "value",
         name: "Fitted Frontier",
-        axisLabel: { color: "#94A3B8" },
+        nameLocation: "middle",
+        nameGap: 44,
+        nameTextStyle: { color: "#64748B", fontSize: 10 },
+        axisLabel: { color: "#64748B" },
         splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       series: [
@@ -224,8 +245,8 @@ export function MetaHarnessPage(): React.JSX.Element {
     return <LoadingState label="Loading outer meta-evolution FSM and harness state..." />;
   }
 
-  const canPropose = fsm?.status === "IDLE" && fsm.cooldown_remaining === 0;
-  const canEvaluate = fsm?.status === "PENDING_AB_EVAL" && Boolean(fsm.ab_benchmark_id);
+  const canPropose = !outerFrozen && fsm?.status === "IDLE" && fsm.cooldown_remaining === 0;
+  const canEvaluate = !outerFrozen && fsm?.status === "PENDING_AB_EVAL" && Boolean(fsm.ab_benchmark_id);
   const cooldownProgress =
     maxCooldown > 0 && fsm ? Math.min(1, fsm.cooldown_remaining / maxCooldown) : 0;
 
@@ -251,10 +272,10 @@ export function MetaHarnessPage(): React.JSX.Element {
   }
 
   return (
-    <div data-testid="page-meta" className="space-y-5">
+    <div data-testid="page-meta" className="space-y-4">
       {/* Track Switch */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1">
+        <div className="pill-segmented inline-flex p-1">
           {(["track_a", "track_b"] as const).map((tid) => (
             <button
               key={tid}
@@ -263,12 +284,12 @@ export function MetaHarnessPage(): React.JSX.Element {
               aria-label={`Select Meta Track ${tid}`}
               onClick={() => setSelectedTrack(tid)}
               className={clsx(
-                "rounded px-3 py-1.5 font-mono-tech text-xs font-semibold transition",
+                "rounded-xl px-3.5 py-1.5 font-mono-tech text-xs font-semibold transition",
                 selectedTrack === tid
                   ? tid === "track_a"
-                    ? "bg-[#38BDF8]/20 text-[#38BDF8]"
-                    : "bg-[#F59E0B]/20 text-[#F59E0B]"
-                  : "text-[var(--text-secondary)]"
+                    ? "btn-primary-soft text-white"
+                    : "bg-[#f59e0b] text-white shadow-xs"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               )}
             >
               {tid === "track_a" ? "Track A · LLM" : "Track B · Vision"}
@@ -289,7 +310,7 @@ export function MetaHarnessPage(): React.JSX.Element {
               setProposeRationale("");
               setProposeModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded bg-[#38BDF8] px-3 py-1.5 text-xs font-semibold text-[#090B10] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn-primary-soft inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
           >
             <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Propose Revision</span>
@@ -305,13 +326,58 @@ export function MetaHarnessPage(): React.JSX.Element {
                 evaluateMutation.mutate(fsm.ab_benchmark_id);
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded border border-[var(--accent-valid)] bg-[var(--accent-valid)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--accent-valid)] hover:bg-[var(--accent-valid)]/25 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn-secondary-soft inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-valid)]"
           >
             <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{evaluateMutation.isPending ? "Evaluating..." : "Evaluate Pending A/B"}</span>
           </button>
         </div>
       </div>
+
+      {outerFrozen ? (
+        <section
+          data-testid="outer-frozen-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-xs shadow-xs"
+          style={{
+            backgroundColor: "var(--pastel-mint-bg)",
+            borderColor: "var(--pastel-mint-border)",
+          }}
+        >
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+              <StatusBadge value="PART 1 FROZEN" variant="valid" />
+              <span>
+                {t(
+                  "Outer Coordinator & Systematic Prompts Are Immutable Infrastructure",
+                  "第一部分外层协调者与双轨专属系统性提示词已锁定为不可变基础设施"
+                )}
+              </span>
+            </div>
+            <div className="text-[var(--text-secondary)]">
+              {t(
+                "Preventing outer/inner dual-variable coupling: frontier AI agent CLIs and Track A/B systematic prompt suites stay fixed while Part 2 evolves pure training layers.",
+                "避免外层与内层双变量耦合：前沿智能体 CLI 与双轨系统性提示词保持固定不变，仅由第二部分纯聚焦训练指标迭代演化。"
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 font-mono-tech text-[11px]">
+            {cliAgents.map((agent) => {
+              const ready = envQuery.data?.local_cli_agent_available?.[agent];
+              const label =
+                ready === undefined
+                  ? `cli:${agent}`
+                  : `cli:${agent} · ${ready ? "READY" : "MISSING"}`;
+              return (
+                <StatusBadge
+                  key={agent}
+                  value={label}
+                  variant={ready ? "valid" : "danger"}
+                />
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {actionError ? <ErrorBanner error={actionError} title="Meta-Evolution Action Rejected" /> : null}
 
@@ -448,7 +514,7 @@ export function MetaHarnessPage(): React.JSX.Element {
                   setSelectedRef(e.target.value);
                 }
               }}
-              className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1 font-mono-tech"
+              className="ui-input rounded-full px-3 py-1 font-mono-tech"
             >
               {availableRefs.map((refOpt) => (
                 <option key={refOpt.value} value={refOpt.value}>
@@ -467,7 +533,7 @@ export function MetaHarnessPage(): React.JSX.Element {
               value={customRefInput}
               onChange={(e) => setCustomRefInput(e.target.value)}
               placeholder="Custom ref or commit..."
-              className="w-40 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-xs"
+              className="ui-input w-44 rounded-full px-3 py-1 font-mono-tech text-xs"
             />
             <button
               type="button"
@@ -475,7 +541,7 @@ export function MetaHarnessPage(): React.JSX.Element {
               aria-label="Load Custom Harness Ref"
               disabled={!customRefInput.trim()}
               onClick={() => setSelectedRef(customRefInput.trim())}
-              className="rounded border border-[var(--border-strong)] px-2.5 py-1 hover:bg-[var(--bg-surface-3)] disabled:opacity-40"
+              className="btn-secondary-soft rounded-full px-3 py-1 text-xs font-medium"
             >
               Load Ref
             </button>

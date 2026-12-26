@@ -5,8 +5,8 @@ import {
   BookOpen,
   Cpu,
   GitBranch,
+  Globe,
   Layers,
-  Lock,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -14,11 +14,12 @@ import {
   ScatterChart,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Sun,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useAuth } from "../state/auth";
-import { useSse } from "../state/sseStore";
+import { useLocale } from "../state/i18n";
 import { SseDrawer } from "./SseDrawer";
 import { StatusBadge } from "./UiPrimitives";
 
@@ -26,17 +27,19 @@ export type AppRoute = "overview" | "tracks" | "pareto" | "meta" | "knowledge" |
 
 interface NavItem {
   id: AppRoute;
-  label: string;
+  shortEn: string;
+  labelEn: string;
+  labelZh: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { id: "overview", label: "Overview", icon: Layers },
-  { id: "tracks", label: "Tracks Studio", icon: Cpu },
-  { id: "pareto", label: "Pareto & Ledger", icon: ScatterChart },
-  { id: "meta", label: "Meta & Harness", icon: GitBranch },
-  { id: "knowledge", label: "Knowledge", icon: BookOpen },
-  { id: "jobs", label: "Jobs & Stream", icon: Activity },
+  { id: "overview", shortEn: "Overview", labelEn: "Overview", labelZh: "总览", icon: Layers },
+  { id: "tracks", shortEn: "Tracks", labelEn: "Tracks Studio", labelZh: "双轨训练台", icon: Cpu },
+  { id: "pareto", shortEn: "Pareto", labelEn: "Pareto & Ledger", labelZh: "帕累托与账本", icon: ScatterChart },
+  { id: "meta", shortEn: "Coordinator", labelEn: "Outer Coordinator", labelZh: "外层协调者", icon: GitBranch },
+  { id: "knowledge", shortEn: "Knowledge", labelEn: "Knowledge", labelZh: "知识库", icon: BookOpen },
+  { id: "jobs", shortEn: "Jobs", labelEn: "Jobs & Stream", labelZh: "任务与实时流", icon: Activity },
 ];
 
 export function AppShell({
@@ -55,10 +58,23 @@ export function AppShell({
     toggleTheme,
     manifestStatus,
     reverifyManifest,
-    lockSession,
   } = useAuth();
-  const { clearAllStreams } = useSse();
+  const { locale, toggleLocale, t } = useLocale();
   const [collapsed, setCollapsed] = useState(false);
+
+  const envQuery = useQuery({
+    queryKey: ["system", "env"],
+    queryFn: () => apiClient.getEnvStatus(),
+    enabled: isUnlocked,
+    staleTime: 15_000,
+  });
+
+  const configQuery = useQuery({
+    queryKey: ["system", "config"],
+    queryFn: () => apiClient.getConfig(),
+    enabled: isUnlocked,
+    staleTime: 30_000,
+  });
 
   const jobsQuery = useQuery({
     queryKey: ["jobs", "summary"],
@@ -91,23 +107,43 @@ export function AppShell({
   const costRatio = dailyCap > 0 ? Math.min(1, todayCost / dailyCap) : 0;
 
   const activeNav = NAV_ITEMS.find((item) => item.id === activeRoute);
+  const cliAvailability = envQuery.data?.local_cli_agent_available ?? {};
+  const cliEntries = Object.entries(cliAvailability);
+  const cliReadyCount = cliEntries.filter(([, ok]) => ok).length;
+  const webOnly = configQuery.data?.web_only_operations ?? true;
+  const activeNavLabel = activeNav ? t(activeNav.labelEn, activeNav.labelZh) : t("Overview", "总览");
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Left Collapsible Sidebar (224px / 64px) */}
+    <div className="app-canvas flex h-screen w-screen gap-3 overflow-hidden p-3 text-[var(--text-primary)]">
+      {/* Left Floating Frosted Sidebar (exact 224px / 64px) */}
       <aside
         data-testid="app-sidebar"
-        className="flex shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface-1)] transition-all duration-150"
+        className="surface-card flex shrink-0 flex-col overflow-hidden transition-all duration-150"
         style={{ width: collapsed ? "64px" : "224px" }}
       >
-        <div className="flex h-[52px] items-center justify-between border-b border-[var(--border-subtle)] px-3">
+        <div
+          className={clsx(
+            "flex h-[56px] items-center border-b border-[var(--border-subtle)]",
+            collapsed ? "justify-center px-2" : "justify-between px-3.5"
+          )}
+        >
           {!collapsed ? (
-            <div className="min-w-0">
-              <div className="truncate text-xs font-bold tracking-wider uppercase text-[var(--accent-track-a)]">
-                RSI Observatory
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div
+                className="icon-orb h-8 w-8 shrink-0 text-white"
+                style={{
+                  background: "linear-gradient(135deg, #6366f1 0%, #3b82f6 55%, #06b6d4 100%)",
+                }}
+              >
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
               </div>
-              <div className="truncate font-mono-tech text-[10px] text-[var(--text-muted)]">
-                Dual-Track L4
+              <div className="min-w-0">
+                <div className="truncate text-[11px] font-bold tracking-wider uppercase text-[var(--text-primary)]">
+                  RSI Observatory
+                </div>
+                <div className="truncate text-[10px] text-[var(--text-muted)]">
+                  Outer-Brain · Dual-Track
+                </div>
               </div>
             </div>
           ) : null}
@@ -116,7 +152,7 @@ export function AppShell({
             data-testid="sidebar-toggle"
             aria-label={collapsed ? "Expand Sidebar" : "Collapse Sidebar"}
             onClick={() => setCollapsed((prev) => !prev)}
-            className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+            className="rounded-xl p-1.5 text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-3)]"
           >
             {collapsed ? (
               <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
@@ -126,22 +162,24 @@ export function AppShell({
           </button>
         </div>
 
-        <nav aria-label="Primary Observatory Navigation" className="flex-1 space-y-1 p-2">
+        <nav aria-label="Primary Observatory Navigation" className="flex-1 space-y-1.5 p-2.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = item.id === activeRoute;
+            const label = t(item.shortEn, item.labelZh);
             return (
               <button
                 key={item.id}
                 type="button"
                 data-testid={`nav-${item.id}`}
-                aria-label={`Navigate to ${item.label}`}
+                aria-label={`Navigate to ${item.labelEn}`}
                 aria-current={isActive ? "page" : undefined}
                 onClick={() => onNavigate(item.id)}
                 className={clsx(
-                  "flex w-full items-center justify-between rounded-md px-2.5 py-2 text-xs font-medium transition",
+                  "flex w-full items-center rounded-xl px-2.5 py-2.5 text-[13px] font-medium transition",
+                  collapsed ? "justify-center" : "justify-between",
                   isActive
-                    ? "bg-[var(--bg-surface-3)] text-[var(--text-primary)]"
+                    ? "bg-gradient-to-r from-[#eff6ff] to-[#e0efff] text-[#1d4ed8] shadow-xs ring-1 ring-[#93c5fd]/50 dark:from-[#2563eb]/25 dark:to-[#3b82f6]/15 dark:text-[#93c5fd]"
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
                 )}
               >
@@ -152,12 +190,12 @@ export function AppShell({
                       isActive ? "text-[var(--accent-track-a)]" : "text-[var(--text-muted)]"
                     )}
                   />
-                  {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                  {!collapsed ? <span className="truncate">{label}</span> : null}
                 </span>
-                {item.id === "jobs" && activeJobs.length > 0 ? (
+                {item.id === "jobs" && activeJobs.length > 0 && !collapsed ? (
                   <span
                     data-testid="nav-jobs-badge"
-                    className="rounded-full bg-[var(--accent-cooldown)] px-1.5 py-0.5 font-mono-tech text-[10px] font-bold text-white"
+                    className="rounded-full bg-[var(--accent-cooldown)] px-2 py-0.5 font-mono-tech text-[10px] font-bold text-white"
                   >
                     {activeJobs.length}
                   </span>
@@ -166,28 +204,58 @@ export function AppShell({
             );
           })}
         </nav>
+
+        {!collapsed ? (
+          <div className="border-t border-[var(--border-subtle)] p-2.5">
+            <div className="flex items-center justify-center gap-2 rounded-xl bg-[var(--bg-surface-2)] px-3 py-1.5 font-mono-tech text-[11px] text-[var(--text-secondary)]">
+              <span className="h-2 w-2 rounded-full bg-[#10b981]" aria-hidden="true" />
+              <span>v0.1.0 · Active</span>
+            </div>
+          </div>
+        ) : null}
       </aside>
 
       {/* Center + Bottom Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top 52px Telemetry Bar */}
-        <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-4">
-          <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        {/* Top Floating Frosted Telemetry Bar */}
+        <header className="surface-card flex h-[56px] shrink-0 items-center justify-between gap-3 px-4">
+          <div className="flex min-w-0 items-center gap-2.5">
             <span
               data-testid="topbar-breadcrumb"
-              className="truncate text-sm font-semibold text-[var(--text-primary)]"
+              className="truncate text-base font-semibold tracking-tight text-[var(--text-primary)]"
             >
-              {activeNav?.label ?? "Overview"}
+              {activeNavLabel}
             </span>
 
-            {/* eval_readonly shield badge + manual re-verify */}
-            <div className="flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 py-1 text-[11px]">
+            {/* eval_readonly shield pill + manual re-verify */}
+            <div
+              className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px]"
+              style={{
+                backgroundColor:
+                  manifestStatus === "verified"
+                    ? "var(--pastel-mint-bg)"
+                    : "var(--pastel-rose-bg)",
+                borderColor:
+                  manifestStatus === "verified"
+                    ? "var(--pastel-mint-border)"
+                    : "var(--pastel-rose-border)",
+              }}
+            >
               {manifestStatus === "verified" ? (
                 <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent-valid)]" aria-hidden="true" />
               ) : (
                 <ShieldAlert className="h-3.5 w-3.5 text-[var(--accent-danger)]" aria-hidden="true" />
               )}
-              <span data-testid="manifest-shield-badge" className="font-mono-tech">
+              <span
+                data-testid="manifest-shield-badge"
+                className="font-mono-tech font-medium"
+                style={{
+                  color:
+                    manifestStatus === "verified"
+                      ? "var(--accent-valid)"
+                      : "var(--accent-danger)",
+                }}
+              >
                 eval_readonly: {manifestStatus.toUpperCase()}
               </span>
               <button
@@ -195,7 +263,7 @@ export function AppShell({
                 data-testid="btn-reverify-manifest"
                 aria-label="Manually Re-verify eval_readonly Manifest"
                 onClick={() => void reverifyManifest()}
-                className="ml-1 rounded p-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                className="ml-0.5 rounded-full p-0.5 text-[var(--text-secondary)] hover:bg-white/60"
               >
                 <RefreshCw
                   className={clsx("h-3 w-3", manifestStatus === "checking" && "animate-spin")}
@@ -204,8 +272,8 @@ export function AppShell({
               </button>
             </div>
 
-            {/* Dual-track lock pills */}
-            <div className="hidden items-center gap-1.5 lg:flex">
+            {/* Dual-track lock & readiness pills */}
+            <div className="hidden items-center gap-1.5 xl:flex">
               <StatusBadge
                 testId="lock-pill-track_a"
                 value={`track_a: ${trackALockJob ? "LOCKED" : (metaStateQuery.data?.states.track_a?.status ?? "IDLE")}`}
@@ -216,28 +284,41 @@ export function AppShell({
                 value={`track_b: ${trackBLockJob ? "LOCKED" : (metaStateQuery.data?.states.track_b?.status ?? "IDLE")}`}
                 variant={trackBLockJob ? "danger" : "track_b"}
               />
+              {cliEntries.length > 0 ? (
+                <StatusBadge
+                  testId="topbar-cli-status"
+                  value={`CLI: ${cliReadyCount}/${cliEntries.length}`}
+                  variant={cliReadyCount > 0 ? "valid" : "neutral"}
+                />
+              ) : null}
+              {webOnly ? (
+                <StatusBadge
+                  testId="web-only-badge"
+                  value={t("WEB-ONLY", "仅限网页端")}
+                  variant="valid"
+                />
+              ) : null}
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* UTC Cost Progress Bar */}
+          <div className="flex shrink-0 items-center gap-2">
+            {/* UTC Cost Progress Pill */}
             <div
               data-testid="topbar-cost-progress"
-              className="hidden items-center gap-2 sm:flex"
+              className="hidden items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-1 sm:flex"
               aria-label="UTC Daily API Cost Budget"
             >
-              <div className="text-right font-mono-tech text-[11px]">
-                <span className="text-[var(--text-secondary)]">UTC </span>
+              <div className="font-mono-tech text-[11px] whitespace-nowrap">
                 <span className="font-semibold text-[var(--text-primary)]">
                   ${todayCost.toFixed(4)}
                 </span>
                 <span className="text-[var(--text-muted)]"> / ${dailyCap.toFixed(2)}</span>
               </div>
-              <div className="h-2 w-20 overflow-hidden rounded-full bg-[var(--bg-surface-3)]">
+              <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[var(--border-subtle)]">
                 <div
                   className={clsx(
-                    "h-full transition-all",
-                    costRatio > 0.85 ? "bg-[var(--accent-danger)]" : "bg-[var(--accent-valid)]"
+                    "h-full rounded-full transition-all",
+                    costRatio > 0.85 ? "bg-[var(--accent-danger)]" : "bg-[#10b981]"
                   )}
                   style={{ width: `${Math.round(costRatio * 100)}%` }}
                 />
@@ -246,10 +327,21 @@ export function AppShell({
 
             <button
               type="button"
+              data-testid="btn-locale-toggle"
+              aria-label={locale === "en" ? "Switch language to Chinese" : "Switch language to English"}
+              onClick={toggleLocale}
+              className="btn-secondary-soft inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono-tech text-[11px] font-medium"
+            >
+              <Globe className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+              <span>{locale === "en" ? "中文" : "EN"}</span>
+            </button>
+
+            <button
+              type="button"
               data-testid="btn-theme-toggle"
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               onClick={toggleTheme}
-              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+              className="btn-secondary-soft rounded-full p-2 text-[var(--text-secondary)]"
             >
               {theme === "dark" ? (
                 <Sun className="h-4 w-4" aria-hidden="true" />
@@ -257,27 +349,13 @@ export function AppShell({
                 <Moon className="h-4 w-4" aria-hidden="true" />
               )}
             </button>
-
-            <button
-              type="button"
-              data-testid="btn-lock-session"
-              aria-label="Clear Credentials and Lock Console"
-              onClick={() => {
-                clearAllStreams();
-                lockSession();
-              }}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-danger)]/50 hover:text-[var(--accent-danger)]"
-            >
-              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Lock</span>
-            </button>
           </div>
         </header>
 
         {/* Main Scrollable Content */}
-        <main className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">{children}</main>
+        <main className="min-h-0 flex-1 overflow-y-auto px-0.5 pb-1">{children}</main>
 
-        {/* Bottom Global SSE Drawer */}
+        {/* Bottom Floating Frosted SSE Drawer (exact 36px / 280px) */}
         <SseDrawer
           onOpenJobsPage={(jobId) => onNavigate("jobs", jobId ? { jobId } : undefined)}
         />

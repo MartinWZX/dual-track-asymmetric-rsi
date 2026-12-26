@@ -14,7 +14,6 @@ The FastAPI backend deterministically generates its OpenAPI 3.1 schema via `src/
 - **Backend Drift Verification**:
   ```bash
   uv run --frozen python scripts/export_openapi.py --check docs/openapi.json
-  uv run --frozen rsi export-openapi --check --output docs/openapi.json
   ```
 - **Frontend Type Generation & Drift Check**:
   ```bash

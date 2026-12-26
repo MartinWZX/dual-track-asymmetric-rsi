@@ -14,7 +14,6 @@ from .data_flywheel import (
     compute_flywheel_gain,
     compute_sample_weights,
 )
-from .infra_config import InfraRecipe, compute_infra_efficiency
 from .local_harness import (
     HarnessConfig,
     compute_harness_score,
@@ -22,6 +21,7 @@ from .local_harness import (
     prune_visual_tokens,
     should_retry_answer,
 )
+from .loss_and_optim import LlmLossAndOptimConfig, compute_llm_optim_alignment
 from .proxy_arch import ProxyArchConfig, ProxyAttentionMixer, compute_proxy_capacity_factor
 from .train_lora import LoraTrainRecipe, run_lora_training_loop
 
@@ -258,15 +258,15 @@ def run_train(
     lora_state = run_lora_training_loop(train_rows, slice_weights, lora_cfg)
     proxy_cfg = ProxyArchConfig()
     proxy_factor = compute_proxy_capacity_factor(proxy_cfg)
-    infra_cfg = InfraRecipe()
-    infra_eff = compute_infra_efficiency(infra_cfg)
+    loss_cfg = LlmLossAndOptimConfig()
+    loss_align = compute_llm_optim_alignment(loss_cfg)
 
     combined_calibration = round(
         0.22 * harness_score
         + 0.22 * flywheel_gain
         + 0.20 * lora_state["adapter_scale"]
         + 0.18 * proxy_factor
-        + 0.18 * infra_eff,
+        + 0.18 * loss_align,
         6,
     )
 
@@ -274,6 +274,8 @@ def run_train(
     manifest: dict[str, object] = {
         "track_id": "track_a",
         "mock": mock,
+        "training_mode": lora_cfg.training_mode,
+        "learning_paradigm": lora_cfg.learning_paradigm,
         "prompt_mode": prompt_mode,
         "prompt_directives": prompt_directives,
         "slice_weights": slice_weights,
@@ -281,20 +283,23 @@ def run_train(
         "flywheel_gain": flywheel_gain,
         "lora_state": lora_state,
         "proxy_factor": proxy_factor,
-        "infra_eff": infra_eff,
+        "loss_align": loss_align,
+        "train_loss": lora_state["train_loss"],
         "combined_calibration": combined_calibration,
         "train_sample_weight_mean": (
             sum(sample_weights) / float(len(sample_weights)) if sample_weights else 1.0
         ),
-        "infra_recipe": {
-            "weight_bits": infra_cfg.weight_bits,
-            "kv_cache_dtype": infra_cfg.kv_cache_dtype,
-            "kv_group_size": infra_cfg.kv_group_size,
-            "sink_retention_ratio": infra_cfg.sink_retention_ratio,
-            "eviction_threshold": infra_cfg.eviction_threshold,
-            "quant_calibration_scale": infra_cfg.quant_calibration_scale,
-            "prefill_chunk_tokens": infra_cfg.prefill_chunk_tokens,
-            "max_batch_tokens": infra_cfg.max_batch_tokens,
+        "loss_and_optim": {
+            "sft_ce_weight": loss_cfg.sft_ce_weight,
+            "rl_kl_weight": loss_cfg.rl_kl_weight,
+            "self_sup_weight": loss_cfg.self_sup_weight,
+            "label_smoothing": loss_cfg.label_smoothing,
+            "optimizer_name": loss_cfg.optimizer_name,
+            "weight_decay": loss_cfg.weight_decay,
+            "grad_clip_norm": loss_cfg.grad_clip_norm,
+            "lr_schedule": loss_cfg.lr_schedule,
+            "warmup_ratio": loss_cfg.warmup_ratio,
+            "min_lr_ratio": loss_cfg.min_lr_ratio,
         },
     }
     (artifact_out / "manifest.json").write_text(
@@ -355,15 +360,15 @@ def run_infer(
     proxy_cfg = ProxyArchConfig()
     proxy_mixer = ProxyAttentionMixer(proxy_cfg)
     proxy_factor = compute_proxy_capacity_factor(proxy_cfg)
-    infra_cfg = InfraRecipe()
-    infra_eff = compute_infra_efficiency(infra_cfg)
+    loss_cfg = LlmLossAndOptimConfig()
+    loss_align = compute_llm_optim_alignment(loss_cfg)
 
     live_cal = (
         0.22 * harness_score
         + 0.22 * flywheel_gain
         + 0.20 * live_lora["adapter_scale"]
         + 0.18 * proxy_factor
-        + 0.18 * infra_eff
+        + 0.18 * loss_align
     )
     raw_manifest_cal = manifest_raw.get("combined_calibration", live_cal)
     manifest_cal = (

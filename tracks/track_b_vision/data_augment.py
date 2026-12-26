@@ -11,17 +11,21 @@ DEFAULT_SMALL_OBJECT_OVERSAMPLE: float = 0.40
 DEFAULT_PHOTOMETRIC_JITTER: float = 0.15
 DEFAULT_OCCLUSION_CUTOUT: float = 0.20
 DEFAULT_HORIZONTAL_FLIP_PROB: float = 0.50
+DEFAULT_DENOISE_SCORE_FLOOR: float = 0.15
+DEFAULT_LOW_LIGHT_RAIN_FOG_PROB: float = 0.20
 
 
 @dataclass(frozen=True)
 class AugmentRecipe:
-    """Pure-compute augmentation hyperparameters for hard-case vision targets."""
+    """Pure-compute cleaning, denoising, and vision augmentation hyperparameters."""
 
     scale_jitter: float = DEFAULT_SCALE_JITTER
     small_object_oversample: float = DEFAULT_SMALL_OBJECT_OVERSAMPLE
     photometric_jitter: float = DEFAULT_PHOTOMETRIC_JITTER
     occlusion_cutout: float = DEFAULT_OCCLUSION_CUTOUT
     horizontal_flip_prob: float = DEFAULT_HORIZONTAL_FLIP_PROB
+    denoise_score_floor: float = DEFAULT_DENOISE_SCORE_FLOOR
+    low_light_rain_fog_prob: float = DEFAULT_LOW_LIGHT_RAIN_FOG_PROB
 
 
 def build_augment_recipe(slice_weights: dict[str, float] | None = None) -> AugmentRecipe:
@@ -36,6 +40,8 @@ def build_augment_recipe(slice_weights: dict[str, float] | None = None) -> Augme
         photometric_jitter=DEFAULT_PHOTOMETRIC_JITTER,
         occlusion_cutout=min(0.95, DEFAULT_OCCLUSION_CUTOUT + occ_boost),
         horizontal_flip_prob=DEFAULT_HORIZONTAL_FLIP_PROB,
+        denoise_score_floor=DEFAULT_DENOISE_SCORE_FLOOR,
+        low_light_rain_fog_prob=min(0.85, DEFAULT_LOW_LIGHT_RAIN_FOG_PROB + 0.15 * occ_boost),
     )
 
 
@@ -68,10 +74,12 @@ def compute_augment_gain(recipe: AugmentRecipe, slice_weights: dict[str, float])
     small_w = float(slice_weights.get("small_object_box", 0.0))
     occ_w = float(slice_weights.get("occlusion_boundary", 0.0))
     base = (
-        0.45 * recipe.scale_jitter
-        + 0.30 * recipe.small_object_oversample
-        + 0.15 * recipe.occlusion_cutout
-        + 0.10 * recipe.photometric_jitter
+        0.38 * recipe.scale_jitter
+        + 0.25 * recipe.small_object_oversample
+        + 0.14 * recipe.occlusion_cutout
+        + 0.08 * recipe.photometric_jitter
+        + 0.10 * max(0.0, min(1.0, recipe.low_light_rain_fog_prob))
+        + 0.05 * max(0.0, min(1.0, recipe.denoise_score_floor))
     )
     return max(0.05, min(1.5, base + 0.25 * small_w + 0.20 * occ_w))
 # EVOLVE-BLOCK-END
@@ -79,7 +87,9 @@ def compute_augment_gain(recipe: AugmentRecipe, slice_weights: dict[str, float])
 
 __all__ = [
     "AugmentRecipe",
+    "DEFAULT_DENOISE_SCORE_FLOOR",
     "DEFAULT_HORIZONTAL_FLIP_PROB",
+    "DEFAULT_LOW_LIGHT_RAIN_FOG_PROB",
     "DEFAULT_OCCLUSION_CUTOUT",
     "DEFAULT_PHOTOMETRIC_JITTER",
     "DEFAULT_SCALE_JITTER",

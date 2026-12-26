@@ -154,6 +154,8 @@ export function SseProvider({
     void queryClient.invalidateQueries({ queryKey: ["ledger"] });
     void queryClient.invalidateQueries({ queryKey: ["meta"] });
     void queryClient.invalidateQueries({ queryKey: ["knowledge"] });
+    void queryClient.invalidateQueries({ queryKey: ["external-repos"] });
+    void queryClient.invalidateQueries({ queryKey: ["system", "env"] });
   }, [queryClient]);
 
   const stopStream = useCallback(() => {
@@ -191,7 +193,7 @@ export function SseProvider({
   }, [isUnlocked]);
 
   useEffect(() => {
-    if (!isUnlocked || !token || !activeJobId) {
+    if (!isUnlocked || !activeJobId) {
       return;
     }
 
@@ -226,6 +228,9 @@ export function SseProvider({
         }));
       },
       onEntry: (entry) => {
+        if (entry.eventType === "progress") {
+          void queryClient.invalidateQueries({ queryKey: ["jobs", "summary"] });
+        }
         setEntriesByJob((prev) => {
           const existing = prev[activeJobId] ?? [];
           if (entry.seq !== null && existing.some((item) => item.seq === entry.seq)) {

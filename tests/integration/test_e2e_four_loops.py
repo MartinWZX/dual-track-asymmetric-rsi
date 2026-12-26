@@ -2,21 +2,23 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 import re
 import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import httpx
 import pytest
 import yaml
-from typer.testing import CliRunner
+from fastapi.testclient import TestClient
 
+from src.api.app import create_app
+from src.api.config import ApiConfig
 from src.contracts.exceptions import (
     CloudEgressPrivacyError,
     MetaCooldownActiveError,
@@ -246,6 +248,65 @@ class _ControlledAbPlanner:
         )
 
 
+_E2E_WEB_TOKEN = "e2e-four-loops-" + ("0" * 16)
+
+
+def _make_web_client(repo_root: Path) -> TestClient:
+    app = create_app(ApiConfig(repo_root=repo_root, api_token=_E2E_WEB_TOKEN))
+    return TestClient(app)
+
+
+def _wait_web_job(client: TestClient, job_id: str, timeout_sec: float = 40.0) -> dict[str, object]:
+    headers = {"Authorization": f"Bearer {_E2E_WEB_TOKEN}"}
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        res = client.get(f"/api/v1/jobs/{job_id}", headers=headers)
+        assert res.status_code == 200
+        data = res.json()["data"]
+        assert isinstance(data, dict)
+        if data["status"] in {"succeeded", "failed", "cancelled"}:
+            return {str(k): v for k, v in data.items()}
+        time.sleep(0.05)
+    raise AssertionError(f"Web job {job_id} did not finish within {timeout_sec}s")
+
+
+def _web_ingest(client: TestClient, *, drop_post_cutoff: bool) -> dict[str, object]:
+    headers = {"Authorization": f"Bearer {_E2E_WEB_TOKEN}"}
+    res = client.post(
+        "/api/v1/knowledge/ingest",
+        json={"drop_post_cutoff": drop_post_cutoff},
+        headers=headers,
+    )
+    assert res.status_code == 202, res.text
+    return _wait_web_job(client, str(res.json()["data"]["job_id"]))
+
+
+def _web_baseline(client: TestClient, track_str: str, bench_id: str) -> dict[str, object]:
+    headers = {"Authorization": f"Bearer {_E2E_WEB_TOKEN}"}
+    res = client.post(
+        f"/api/v1/tracks/{track_str}/baseline",
+        json={"benchmark_id": bench_id, "mock": True},
+        headers=headers,
+    )
+    assert res.status_code == 202, res.text
+    job = _wait_web_job(client, str(res.json()["data"]["job_id"]))
+    assert job["status"] == "succeeded", f"Web baseline failed for {track_str}/{bench_id}: {job}"
+    return job
+
+
+def _web_run(client: TestClient, track_str: str, bench_id: str, rounds: int) -> dict[str, object]:
+    headers = {"Authorization": f"Bearer {_E2E_WEB_TOKEN}"}
+    res = client.post(
+        f"/api/v1/tracks/{track_str}/run",
+        json={"benchmark_id": bench_id, "rounds": rounds, "mock": True},
+        headers=headers,
+    )
+    assert res.status_code == 202, res.text
+    job = _wait_web_job(client, str(res.json()["data"]["job_id"]))
+    assert job["status"] == "succeeded", f"Web run failed for {track_str}/{bench_id}: {job}"
+    return job
+
+
 def test_l1_ingest_drop_post_cutoff_and_dual_layer_baselines(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -255,19 +316,30 @@ def test_l1_ingest_drop_post_cutoff_and_dual_layer_baselines(
     tmp_repo, _, ledger_db, knowledge_db = _build_isolated_repo(tmp_path)
     monkeypatch.chdir(tmp_repo)
 
-    cli_mod = importlib.import_module("src.cli")
-    runner = CliRunner()
+    with _make_web_client(tmp_repo) as client:
+        fail_ingest = _web_ingest(client, drop_post_cutoff=False)
+        assert fail_ingest["status"] == "failed", "Default ingest must fail closed on post-cutoff"
 
-    fail_ingest = runner.invoke(cli_mod.app, ["ingest", "--repo-root", str(tmp_repo)])
-    assert fail_ingest.exit_code != 0, "Default rsi ingest must fail closed on post-cutoff seeds"
+        ok_ingest = _web_ingest(client, drop_post_cutoff=True)
+        assert ok_ingest["status"] == "succeeded", f"Web ingest failed: {ok_ingest}"
+        ingest_payload = ok_ingest["result_payload"]
+        assert isinstance(ingest_payload, dict)
+        assert ingest_payload["quarantined_post_cutoff_count"] == 4
+        assert knowledge_db.is_file()
 
-    ok_ingest = runner.invoke(
-        cli_mod.app,
-        ["ingest", "--drop-post-cutoff", "--repo-root", str(tmp_repo)],
-    )
-    assert ok_ingest.exit_code == 0, f"rsi ingest --drop-post-cutoff failed: {ok_ingest.output}"
-    assert "quarantined_post_cutoff=4" in ok_ingest.output
-    assert knowledge_db.is_file()
+        combos = (
+            ("track_a", "ood_bench_llm"),
+            ("track_a", "lineage_bench_llm"),
+            ("track_b", "ood_bench_vision"),
+            ("track_b", "lineage_bench_vision"),
+        )
+        for track_str, bench_id in combos:
+            job = _web_baseline(client, track_str, bench_id)
+            payload = job["result_payload"]
+            assert isinstance(payload, dict)
+            assert payload["track_id"] == track_str
+            assert payload["benchmark_id"] == bench_id
+            assert payload["report"]["valid"] is True
 
     with sqlite3.connect(knowledge_db) as kconn:
         indexed_ids = {
@@ -291,32 +363,6 @@ def test_l1_ingest_drop_post_cutoff_and_dual_layer_baselines(
     assert expected_pre <= fts_ids
     assert indexed_ids.isdisjoint(expected_post)
     assert fts_ids.isdisjoint(expected_post)
-
-    combos = (
-        ("track_a", "ood_bench_llm"),
-        ("track_a", "lineage_bench_llm"),
-        ("track_b", "ood_bench_vision"),
-        ("track_b", "lineage_bench_vision"),
-    )
-    for track_str, bench_id in combos:
-        res = runner.invoke(
-            cli_mod.app,
-            [
-                "baseline",
-                "--track",
-                track_str,
-                "--benchmark",
-                bench_id,
-                "--mock",
-                "--repo-root",
-                str(tmp_repo),
-            ],
-        )
-        assert res.exit_code == 0, f"rsi baseline failed for {track_str}/{bench_id}: {res.output}"
-        payload = json.loads(res.output.strip())
-        assert payload["track_id"] == track_str
-        assert payload["benchmark_id"] == bench_id
-        assert payload["valid"] is True
 
     with sqlite3.connect(ledger_db) as lconn:
         rows = lconn.execute(
@@ -351,136 +397,51 @@ def test_l2_dual_track_ratchet_isolation_and_crash_recovery(
     tmp_repo, tmp_workspace, ledger_db, _ = _build_isolated_repo(tmp_path)
     monkeypatch.chdir(tmp_repo)
 
-    cli_mod = importlib.import_module("src.cli")
-    runner = CliRunner()
+    with _make_web_client(tmp_repo) as client:
+        ok_ing = _web_ingest(client, drop_post_cutoff=True)
+        assert ok_ing["status"] == "succeeded"
+        for track_str, bench_id in (
+            ("track_a", "ood_bench_llm"),
+            ("track_a", "lineage_bench_llm"),
+            ("track_b", "ood_bench_vision"),
+            ("track_b", "lineage_bench_vision"),
+        ):
+            _web_baseline(client, track_str, bench_id)
 
-    assert runner.invoke(
-        cli_mod.app, ["ingest", "--drop-post-cutoff", "--repo-root", str(tmp_repo)]
-    ).exit_code == 0
-    for track_str, bench_id in (
-        ("track_a", "ood_bench_llm"),
-        ("track_a", "lineage_bench_llm"),
-        ("track_b", "ood_bench_vision"),
-        ("track_b", "lineage_bench_vision"),
-    ):
-        assert (
-            runner.invoke(
-                cli_mod.app,
-                [
-                    "baseline",
-                    "--track",
-                    track_str,
-                    "--benchmark",
-                    bench_id,
-                    "--mock",
-                    "--repo-root",
-                    str(tmp_repo),
-                ],
-            ).exit_code
-            == 0
+        # 2 + 1 + 2 + 1 = 6 rounds across Track A & Track B over Layer A & Layer B
+        _web_run(client, "track_a", "ood_bench_llm", 2)
+        ledger = SqliteLedger(ledger_db)
+        fsm_a_after_ood = ledger.get_fsm_state(TrackId.TRACK_A)
+        assert fsm_a_after_ood.benchmark_axis_cursors == {"ood_bench_llm": 2}
+        frontier_a_before = _git(
+            tmp_workspace / "track_a" / "track_repo",
+            "rev-parse",
+            "refs/heads/frontier-ood_bench_llm",
         )
 
-    # 2 + 1 + 2 + 1 = 6 rounds across Track A & Track B over Layer A & Layer B
-    assert (
-        runner.invoke(
-            cli_mod.app,
-            [
-                "run",
-                "--track",
-                "track_a",
-                "--benchmark",
-                "ood_bench_llm",
-                "--rounds",
-                "2",
-                "--mock",
-                "--repo-root",
-                str(tmp_repo),
-            ],
-        ).exit_code
-        == 0
-    )
-    ledger = SqliteLedger(ledger_db)
-    fsm_a_after_ood = ledger.get_fsm_state(TrackId.TRACK_A)
-    assert fsm_a_after_ood.benchmark_axis_cursors == {"ood_bench_llm": 2}
-    frontier_a_before = _git(
-        tmp_workspace / "track_a" / "track_repo",
-        "rev-parse",
-        "refs/heads/frontier-ood_bench_llm",
-    )
+        _web_run(client, "track_a", "lineage_bench_llm", 1)
+        fsm_a_after_lin = ledger.get_fsm_state(TrackId.TRACK_A)
+        assert fsm_a_after_lin.benchmark_axis_cursors == {
+            "ood_bench_llm": 2,
+            "lineage_bench_llm": 1,
+        }
 
-    assert (
-        runner.invoke(
-            cli_mod.app,
-            [
-                "run",
-                "--track",
-                "track_a",
-                "--benchmark",
-                "lineage_bench_llm",
-                "--rounds",
-                "1",
-                "--mock",
-                "--repo-root",
-                str(tmp_repo),
-            ],
-        ).exit_code
-        == 0
-    )
-    fsm_a_after_lin = ledger.get_fsm_state(TrackId.TRACK_A)
-    assert fsm_a_after_lin.benchmark_axis_cursors == {
-        "ood_bench_llm": 2,
-        "lineage_bench_llm": 1,
-    }
+        _web_run(client, "track_b", "ood_bench_vision", 2)
+        fsm_b_after_ood = ledger.get_fsm_state(TrackId.TRACK_B)
+        # Track B has 2 training layers (no prompt layer), so 2 rounds wrap cursor back to 0.
+        assert fsm_b_after_ood.benchmark_axis_cursors == {"ood_bench_vision": 0}
+        frontier_b_before = _git(
+            tmp_workspace / "track_b" / "track_repo",
+            "rev-parse",
+            "refs/heads/frontier-ood_bench_vision",
+        )
 
-    assert (
-        runner.invoke(
-            cli_mod.app,
-            [
-                "run",
-                "--track",
-                "track_b",
-                "--benchmark",
-                "ood_bench_vision",
-                "--rounds",
-                "2",
-                "--mock",
-                "--repo-root",
-                str(tmp_repo),
-            ],
-        ).exit_code
-        == 0
-    )
-    fsm_b_after_ood = ledger.get_fsm_state(TrackId.TRACK_B)
-    assert fsm_b_after_ood.benchmark_axis_cursors == {"ood_bench_vision": 2}
-    frontier_b_before = _git(
-        tmp_workspace / "track_b" / "track_repo",
-        "rev-parse",
-        "refs/heads/frontier-ood_bench_vision",
-    )
-
-    assert (
-        runner.invoke(
-            cli_mod.app,
-            [
-                "run",
-                "--track",
-                "track_b",
-                "--benchmark",
-                "lineage_bench_vision",
-                "--rounds",
-                "1",
-                "--mock",
-                "--repo-root",
-                str(tmp_repo),
-            ],
-        ).exit_code
-        == 0
-    )
-    fsm_b_after_lin = ledger.get_fsm_state(TrackId.TRACK_B)
-    assert fsm_b_after_lin.benchmark_axis_cursors == {
-        "ood_bench_vision": 2,
-        "lineage_bench_vision": 1,
-    }
+        _web_run(client, "track_b", "lineage_bench_vision", 1)
+        fsm_b_after_lin = ledger.get_fsm_state(TrackId.TRACK_B)
+        assert fsm_b_after_lin.benchmark_axis_cursors == {
+            "ood_bench_vision": 0,
+            "lineage_bench_vision": 1,
+        }
 
     experiments = ledger.list_experiments()
     assert len(experiments) == 6
@@ -726,13 +687,8 @@ def test_l3_hyphenated_slice_fts5_to_m12_m14_zero_egress_leak(
     tmp_repo, tmp_workspace, ledger_db, knowledge_db = _build_isolated_repo(tmp_path)
     monkeypatch.chdir(tmp_repo)
 
-    cli_mod = importlib.import_module("src.cli")
-    assert (
-        CliRunner()
-        .invoke(cli_mod.app, ["ingest", "--drop-post-cutoff", "--repo-root", str(tmp_repo)])
-        .exit_code
-        == 0
-    )
+    with _make_web_client(tmp_repo) as client:
+        assert _web_ingest(client, drop_post_cutoff=True)["status"] == "succeeded"
 
     retriever = KnowledgeRetriever(knowledge_db)
     for tid, hyphen_query, expected_id in (
@@ -772,7 +728,7 @@ def test_l3_hyphenated_slice_fts5_to_m12_m14_zero_egress_leak(
         triplets = list(ctx["retrieved_triplets"])
         cited = [str(t["triplet_id"]) for t in triplets[:2]]
 
-        if axis_val == "data_train_arch":
+        if axis_val == "data_and_training" and track_val == "track_a":
             target = "tracks/track_a_llm/data_flywheel.py"
             body = _extract_py_evolve_body(file_contents[target])
             mutated = body.replace(
@@ -782,7 +738,7 @@ def test_l3_hyphenated_slice_fts5_to_m12_m14_zero_egress_leak(
                 "DEFAULT_BUCKET_CAP_RATIO: float = 0.45",
                 "DEFAULT_BUCKET_CAP_RATIO: float = 0.78",
             )
-        elif axis_val == "data_augment":
+        elif axis_val == "data_and_training" and track_val == "track_b":
             target = "tracks/track_b_vision/data_augment.py"
             body = _extract_py_evolve_body(file_contents[target])
             buckets = dict(ctx["slice_summary"]["error_buckets"])
@@ -917,14 +873,14 @@ def test_l3_hyphenated_slice_fts5_to_m12_m14_zero_egress_leak(
     assert len(captured_requests) == 4
     m12_ctx = captured_requests[1]
     m14_ctx = captured_requests[3]
-    assert m12_ctx["axis_id"] == "data_train_arch"
+    assert m12_ctx["axis_id"] == "data_and_training"
     assert m12_ctx["slice_summary"]["error_buckets"]["tool-parse-error"] == 3  # type: ignore[index]
     assert m12_ctx["slice_summary"]["error_buckets"]["quant-drop"] == 2  # type: ignore[index]
     m12_triplet_ids = {t["triplet_id"] for t in m12_ctx["retrieved_triplets"]}  # type: ignore[attr-defined]
     assert "llm_t1_tool_retry" in m12_triplet_ids
     assert "llm_t3_quant_sink" in m12_triplet_ids
 
-    assert m14_ctx["axis_id"] == "data_augment"
+    assert m14_ctx["axis_id"] == "data_and_training"
     assert m14_ctx["slice_summary"]["error_buckets"]["small-object-miss"] == 4  # type: ignore[index]
     m14_triplet_ids = {t["triplet_id"] for t in m14_ctx["retrieved_triplets"]}  # type: ignore[attr-defined]
     assert "vis_t1_copy_paste" in m14_triplet_ids
@@ -943,13 +899,13 @@ def test_l3_hyphenated_slice_fts5_to_m12_m14_zero_egress_leak(
         tmp_workspace
         / "track_a"
         / "runs"
-        / f"ood_bench_llm_l3-a_harness_prompt_{rep_a1.repro.code_commit_hash[:12]}"
+        / f"ood_bench_llm_l3-a_local_prompt_harness_{rep_a1.repro.code_commit_hash[:12]}"
     )
     run_a2 = (
         tmp_workspace
         / "track_a"
         / "runs"
-        / f"ood_bench_llm_l3-a_data_train_arch_{rep_a2.repro.code_commit_hash[:12]}"
+        / f"ood_bench_llm_l3-a_data_and_training_{rep_a2.repro.code_commit_hash[:12]}"
     )
     m_a1 = json.loads((run_a1 / "phase1_out" / "artifact" / "manifest.json").read_text())
     m_a2 = json.loads((run_a2 / "phase1_out" / "artifact" / "manifest.json").read_text())
@@ -959,13 +915,13 @@ def test_l3_hyphenated_slice_fts5_to_m12_m14_zero_egress_leak(
         tmp_workspace
         / "track_b"
         / "runs"
-        / f"ood_bench_vision_l3-b_data_augment_{rep_b1.repro.code_commit_hash[:12]}"
+        / f"ood_bench_vision_l3-b_data_and_training_{rep_b1.repro.code_commit_hash[:12]}"
     )
     run_b2 = (
         tmp_workspace
         / "track_b"
         / "runs"
-        / f"ood_bench_vision_l3-b_data_augment_{rep_b2.repro.code_commit_hash[:12]}"
+        / f"ood_bench_vision_l3-b_data_and_training_{rep_b2.repro.code_commit_hash[:12]}"
     )
     m_b1 = json.loads((run_b1 / "phase1_out" / "artifact" / "manifest.json").read_text())
     m_b2 = json.loads((run_b2 / "phase1_out" / "artifact" / "manifest.json").read_text())
@@ -1027,25 +983,8 @@ def test_l4_consecutive_paired_ab_accept_then_rollback_cooldown(
     tmp_repo, tmp_workspace, ledger_db, _ = _build_isolated_repo(tmp_path)
     monkeypatch.chdir(tmp_repo)
 
-    cli_mod = importlib.import_module("src.cli")
-    assert (
-        CliRunner()
-        .invoke(
-            cli_mod.app,
-            [
-                "baseline",
-                "--track",
-                "track_a",
-                "--benchmark",
-                "ood_bench_llm",
-                "--mock",
-                "--repo-root",
-                str(tmp_repo),
-            ],
-        )
-        .exit_code
-        == 0
-    )
+    with _make_web_client(tmp_repo) as client:
+        _web_baseline(client, "track_a", "ood_bench_llm")
 
     base_cfg = load_system_config(tmp_repo / "configs" / "system.yaml")
     cfg = base_cfg.model_copy(
@@ -1055,6 +994,7 @@ def test_l4_consecutive_paired_ab_accept_then_rollback_cooldown(
             "min_valid_rate_floor": 0.6,
             "max_consecutive_rollbacks": 1,
             "cooldown_cycles": 2,
+            "outer_coordinator_frozen": False,
         }
     )
     benches = load_extrapolation_bench_config(tmp_repo / "configs" / "extrapolation_bench.yaml")
@@ -1322,58 +1262,26 @@ def test_cli_report_scripts_and_repro_quadruple(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify rsi report, export_pareto_dashboard, smoke_live_check, poc_vertical_slice, repro."""
+    """Verify Web Pareto report, export_pareto_dashboard, smoke_live_check, poc, repro."""
     ws_before = _workspace_snapshot()
     tmp_repo, _, ledger_db, _ = _build_isolated_repo(tmp_path)
     monkeypatch.chdir(tmp_repo)
 
-    cli_mod = importlib.import_module("src.cli")
-    runner = CliRunner()
+    with _make_web_client(tmp_repo) as client:
+        assert _web_ingest(client, drop_post_cutoff=True)["status"] == "succeeded"
+        for track_str, bench_id in (
+            ("track_a", "ood_bench_llm"),
+            ("track_b", "ood_bench_vision"),
+        ):
+            _web_baseline(client, track_str, bench_id)
+            _web_run(client, track_str, bench_id, 2)
 
-    assert (
-        runner.invoke(
-            cli_mod.app, ["ingest", "--drop-post-cutoff", "--repo-root", str(tmp_repo)]
-        ).exit_code
-        == 0
-    )
-    for track_str, bench_id in (
-        ("track_a", "ood_bench_llm"),
-        ("track_b", "ood_bench_vision"),
-    ):
-        assert (
-            runner.invoke(
-                cli_mod.app,
-                [
-                    "baseline",
-                    "--track",
-                    track_str,
-                    "--benchmark",
-                    bench_id,
-                    "--mock",
-                    "--repo-root",
-                    str(tmp_repo),
-                ],
-            ).exit_code
-            == 0
+        rep_res = client.get(
+            "/api/v1/ledger/pareto",
+            headers={"Authorization": f"Bearer {_E2E_WEB_TOKEN}"},
         )
-        assert (
-            runner.invoke(
-                cli_mod.app,
-                [
-                    "run",
-                    "--track",
-                    track_str,
-                    "--benchmark",
-                    bench_id,
-                    "--rounds",
-                    "2",
-                    "--mock",
-                    "--repo-root",
-                    str(tmp_repo),
-                ],
-            ).exit_code
-            == 0
-        )
+        assert rep_res.status_code == 200, rep_res.text
+        rep_md = str(rep_res.json()["data"]["markdown"])
 
     ledger = SqliteLedger(ledger_db)
     experiments = ledger.list_experiments()
@@ -1381,12 +1289,10 @@ def test_cli_report_scripts_and_repro_quadruple(
     for exp in experiments:
         _assert_valid_repro_quadruple(exp)
 
-    rep_res = runner.invoke(cli_mod.app, ["report", "--repo-root", str(tmp_repo)])
-    assert rep_res.exit_code == 0, f"rsi report failed: {rep_res.output}"
-    assert "# Pareto Frontier Dashboard" in rep_res.output
-    assert "track_a / ood_bench_llm" in rep_res.output
-    assert "track_b / ood_bench_vision" in rep_res.output
-    assert "FRONTIER" in rep_res.output
+    assert "# Pareto Frontier Dashboard" in rep_md
+    assert "track_a / ood_bench_llm" in rep_md
+    assert "track_b / ood_bench_vision" in rep_md
+    assert "FRONTIER" in rep_md
 
     exported_md = tmp_path / "pareto_dashboard.md"
     export_proc = subprocess.run(

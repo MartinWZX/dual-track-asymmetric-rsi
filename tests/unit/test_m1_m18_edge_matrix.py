@@ -130,6 +130,7 @@ def _make_system_config(**overrides: Any) -> SystemConfig:
         "fixed_val_subset": True,
         "knowledge_cutoff_date": "2026-01-01",
         "tracks": tracks,
+        "outer_coordinator_frozen": False,
     }
     base.update(overrides)
     return SystemConfig(**base)
@@ -1788,9 +1789,9 @@ _AXIS_EDITS: tuple[tuple[TrackId, str, str, str], ...] = (
     ),
     (
         TrackId.TRACK_A,
-        "tracks/track_a_llm/infra_config.py",
-        "DEFAULT_KV_SINK_RETENTION_RATIO: float = 0.55",
-        "DEFAULT_KV_SINK_RETENTION_RATIO: float = 0.90",
+        "tracks/track_a_llm/loss_and_optim.py",
+        "DEFAULT_SFT_CE_WEIGHT: float = 0.60",
+        "DEFAULT_SFT_CE_WEIGHT: float = 0.90",
     ),
     (
         TrackId.TRACK_B,
@@ -1815,12 +1816,6 @@ _AXIS_EDITS: tuple[tuple[TrackId, str, str, str], ...] = (
         "tracks/track_b_vision/train_vision.py",
         "DEFAULT_EMA_DECAY: float = 0.92",
         "DEFAULT_EMA_DECAY: float = 0.75",
-    ),
-    (
-        TrackId.TRACK_B,
-        "tracks/track_b_vision/export_and_kernel.py",
-        "DEFAULT_INT8_CALIBRATION_SCALE: float = 0.85",
-        "DEFAULT_INT8_CALIBRATION_SCALE: float = 0.50",
     ),
 )
 

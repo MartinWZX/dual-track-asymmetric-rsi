@@ -2,9 +2,19 @@ import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, Cpu, Database, GitBranch, Layers } from "lucide-react";
 import { useAuth } from "../state/auth";
+import { useLocale } from "../state/i18n";
 import { useSse } from "../state/sseStore";
 import type { AppRoute } from "../components/AppShell";
 import { EmptyState, ErrorBanner, LoadingState, StatusBadge } from "../components/UiPrimitives";
+
+function providerBadgeVariant(
+  provider: string
+): "track_a" | "track_b" | "valid" | "neutral" {
+  if (provider === "openai") return "track_a";
+  if (provider === "anthropic") return "track_b";
+  if (provider === "local_cli") return "valid";
+  return "neutral";
+}
 
 export function OverviewPage({
   onNavigate,
@@ -12,6 +22,7 @@ export function OverviewPage({
   onNavigate: (route: AppRoute, options?: { jobId?: string }) => void;
 }): React.JSX.Element {
   const { apiClient, isUnlocked } = useAuth();
+  const { t } = useLocale();
   const { openJobStream } = useSse();
 
   const configQuery = useQuery({
@@ -54,6 +65,11 @@ export function OverviewPage({
     queryFn: () => apiClient.getTracks(),
     enabled: isUnlocked,
   });
+  const externalReposQuery = useQuery({
+    queryKey: ["external-repos", "list"],
+    queryFn: () => apiClient.listExternalRepos(),
+    enabled: isUnlocked,
+  });
 
   if (configQuery.isLoading || metaQuery.isLoading) {
     return <LoadingState label="Loading system telemetry and loop posture..." />;
@@ -81,82 +97,130 @@ export function OverviewPage({
   const frontierCount = paretoGroups.reduce((acc, grp) => acc + grp.frontier_experiments.length, 0);
   const recentJobs = jobsQuery.data?.items ?? [];
   const totalJobs = jobsQuery.data?.total ?? 0;
-  const activeJobsCount = recentJobs.filter((j) => j.status === "queued" || j.status === "running").length;
+  const activeJobsCount = recentJobs.filter(
+    (j) => j.status === "queued" || j.status === "running"
+  ).length;
   const states = metaQuery.data?.states;
   const tracks = tracksQuery.data?.tracks ?? [];
+  const externalRepos = externalReposQuery.data?.repos ?? [];
+  const outerFrozen =
+    metaQuery.data?.outer_coordinator_frozen ?? cfg?.outer_coordinator_frozen ?? true;
+  const trackADetail = tracks.find((tr) => tr.spec.track_id === "track_a");
+  const trackBDetail = tracks.find((tr) => tr.spec.track_id === "track_b");
 
   return (
-    <div data-testid="page-overview" className="space-y-6">
+    <div data-testid="page-overview" className="space-y-4">
       {firstError ? <ErrorBanner error={firstError} title="Partial Telemetry Warning" /> : null}
 
-      {/* 4 KPI Cards */}
+      {/* 4 KPI Cards with Soft Gradient Icon Orbs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="surface-card p-4" data-testid="kpi-knowledge">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>Knowledge Triplets</span>
-            <Database className="h-4 w-4 text-[var(--accent-track-a)]" aria-hidden="true" />
+        <div className="surface-card flex items-center gap-3.5 p-4" data-testid="kpi-knowledge">
+          <div
+            className="icon-orb h-12 w-12 shrink-0 text-white"
+            style={{ background: "linear-gradient(135deg, #60a5fa 0%, #2563eb 100%)" }}
+          >
+            <Database className="h-5 w-5" aria-hidden="true" />
           </div>
-          <div className="mt-2 font-mono-tech text-2xl font-bold text-[var(--text-primary)]">
-            {kStats?.total_triplets ?? 0}
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-            {kStats?.db_exists
-              ? `Latest date: ${kStats.latest_published_date ?? "none"}`
-              : "FTS5 store uninitialized"}
-          </div>
-        </div>
-
-        <div className="surface-card p-4" data-testid="kpi-experiments">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>Experiments / Frontier</span>
-            <Layers className="h-4 w-4 text-[var(--accent-valid)]" aria-hidden="true" />
-          </div>
-          <div className="mt-2 font-mono-tech text-2xl font-bold text-[var(--text-primary)]">
-            {expTotal} <span className="text-base text-[var(--accent-valid)]">/ {frontierCount}</span>
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-            Across {paretoGroups.length} track-benchmark pairs
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-[var(--text-secondary)]">
+              {t("Knowledge Triplets", "知识库三元组")}
+            </div>
+            <div className="mt-0.5 font-mono-tech text-2xl font-bold text-[var(--text-primary)]">
+              {kStats?.total_triplets ?? 0}
+            </div>
+            <div className="truncate text-[11px] text-[var(--text-muted)]">
+              {kStats?.db_exists
+                ? `${t("Latest", "最新")}: ${kStats.latest_published_date ?? "none"}`
+                : t("Uninitialized", "未初始化")}
+            </div>
           </div>
         </div>
 
-        <div className="surface-card p-4" data-testid="kpi-meta-fsm">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>Outer Meta FSM</span>
-            <GitBranch className="h-4 w-4 text-[var(--accent-cooldown)]" aria-hidden="true" />
+        <div className="surface-card flex items-center gap-3.5 p-4" data-testid="kpi-experiments">
+          <div
+            className="icon-orb h-12 w-12 shrink-0 text-white"
+            style={{ background: "linear-gradient(135deg, #38bdf8 0%, #0284c7 100%)" }}
+          >
+            <Layers className="h-5 w-5" aria-hidden="true" />
           </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <StatusBadge value={`A:${states?.track_a?.status ?? "IDLE"}`} />
-            <StatusBadge value={`B:${states?.track_b?.status ?? "IDLE"}`} />
-          </div>
-          <div className="mt-2 text-[11px] text-[var(--text-muted)]">
-            Cooldown A:{states?.track_a?.cooldown_remaining ?? 0} · B:
-            {states?.track_b?.cooldown_remaining ?? 0}
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-[var(--text-secondary)]">
+              {t("Experiments / Frontier", "实验总数 / 前沿")}
+            </div>
+            <div className="mt-0.5 font-mono-tech text-2xl font-bold text-[var(--text-primary)]">
+              {expTotal}{" "}
+              <span className="text-base text-[var(--accent-valid)]">/ {frontierCount}</span>
+            </div>
+            <div className="truncate text-[11px] text-[var(--text-muted)]">
+              {t(
+                `Across ${paretoGroups.length} track-benchmark pairs`,
+                `覆盖 ${paretoGroups.length} 组轨道基准`
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="surface-card p-4" data-testid="kpi-jobs">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>Control Plane Jobs</span>
-            <Cpu className="h-4 w-4 text-[var(--accent-track-b)]" aria-hidden="true" />
+        <div className="surface-card flex items-center gap-3.5 p-4" data-testid="kpi-meta-fsm">
+          <div
+            className="icon-orb h-12 w-12 shrink-0 text-white"
+            style={{ background: "linear-gradient(135deg, #a78bfa 0%, #7c3aed 100%)" }}
+          >
+            <GitBranch className="h-5 w-5" aria-hidden="true" />
           </div>
-          <div className="mt-2 font-mono-tech text-2xl font-bold text-[var(--text-primary)]">
-            {totalJobs}
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-[var(--text-secondary)]">
+              {t("Outer Coordinator", "外层协调者")}
+            </div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              <StatusBadge
+                value={outerFrozen ? "FROZEN" : "UNLOCKED"}
+                variant={outerFrozen ? "cooldown" : "track_b"}
+              />
+              <StatusBadge value={`A:${states?.track_a?.status ?? "IDLE"}`} />
+              <StatusBadge value={`B:${states?.track_b?.status ?? "IDLE"}`} />
+            </div>
+            <div className="mt-1 truncate text-[11px] text-[var(--text-muted)]">
+              {(cfg?.local_cli_agents ?? ["agy", "claude", "codex"]).length}{" "}
+              {t("CLI presets", "个 CLI 预设")}
+            </div>
           </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-            Active queued/running (recent slice): {activeJobsCount}
+        </div>
+
+        <div className="surface-card flex items-center gap-3.5 p-4" data-testid="kpi-jobs">
+          <div
+            className="icon-orb h-12 w-12 shrink-0 text-white"
+            style={{ background: "linear-gradient(135deg, #fbbf24 0%, #d97706 100%)" }}
+          >
+            <Cpu className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-[var(--text-secondary)]">
+              {t("Control Plane Jobs", "控制面任务")}
+            </div>
+            <div className="mt-0.5 font-mono-tech text-2xl font-bold text-[var(--text-primary)]">
+              {totalJobs}
+            </div>
+            <div className="truncate text-[11px] text-[var(--text-muted)]">
+              {activeJobsCount > 0
+                ? t(`${activeJobsCount} active`, `${activeJobsCount} 个运行中`)
+                : t("No active jobs", "暂无运行中任务")}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* L1-L4 Four-Loop Matrix */}
-      <section className="surface-card p-4" data-testid="four-loop-matrix">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      {/* Dual-Track Architecture Matrix */}
+      <section className="surface-card p-5" data-testid="four-loop-matrix">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              L1–L4 Four-Loop Live Matrix
+              {t("Dual-Track Architecture", "双轨非对称优化架构")}
             </h2>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Derived directly from live Knowledge, Ledger, Tracks, Meta FSM, and Jobs endpoints.
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              {t(
+                "Part 1 Outer Coordinator drives pure-training Part 2 asymmetric tracks & external GitHub repos.",
+                "第一部分（外层协调者）保持冻结不变，持续驱动第二部分双轨纯训练优化与外部 GitHub 仓库。"
+              )}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -165,9 +229,9 @@ export function OverviewPage({
               data-testid="quick-nav-tracks"
               aria-label="Open Tracks Studio"
               onClick={() => onNavigate("tracks")}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--bg-surface-3)]"
+              className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium"
             >
-              <span>Tracks Studio</span>
+              <span>{t("Tracks Studio", "双轨训练台")}</span>
               <ArrowRight className="h-3 w-3" aria-hidden="true" />
             </button>
             <button
@@ -175,105 +239,163 @@ export function OverviewPage({
               data-testid="quick-nav-pareto"
               aria-label="Open Pareto and Ledger"
               onClick={() => onNavigate("pareto")}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--bg-surface-3)]"
+              className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium"
             >
-              <span>Pareto & Ledger</span>
+              <span>{t("Pareto & Ledger", "帕累托与账本")}</span>
               <ArrowRight className="h-3 w-3" aria-hidden="true" />
             </button>
             <button
               type="button"
               data-testid="quick-nav-meta"
-              aria-label="Open Meta and Harness"
+              aria-label="Open Outer Coordinator"
               onClick={() => onNavigate("meta")}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--bg-surface-3)]"
+              className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium"
             >
-              <span>Meta & Harness</span>
+              <span>{t("Outer Coordinator", "外层协调者")}</span>
               <ArrowRight className="h-3 w-3" aria-hidden="true" />
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <div className="surface-inset p-3">
-            <div className="text-[11px] font-semibold uppercase text-[var(--accent-track-a)]">
-              Loop 1 · Knowledge Sanitizer
+          <div
+            className="rounded-2xl border p-4"
+            style={{
+              backgroundColor: "var(--pastel-lavender-bg)",
+              borderColor: "var(--pastel-lavender-border)",
+            }}
+          >
+            <div className="text-xs font-semibold text-[var(--text-primary)]">
+              {t("Part 1 · Outer Coordinator", "第一部分 · 外层协调者")}
             </div>
-            <div className="mt-1 font-mono-tech text-xs text-[var(--text-primary)]">
-              Cutoff: {cfg?.knowledge_cutoff_date ?? "—"}
+            <div className="mt-1.5">
+              <StatusBadge
+                value={outerFrozen ? "IMMUTABLE (FROZEN)" : "UNLOCKED"}
+                variant={outerFrozen ? "cooldown" : "track_b"}
+              />
             </div>
-            <div className="mt-1 text-xs text-[var(--text-secondary)]">
-              Indexed: {kStats?.total_triplets ?? 0} triplets (A:
-              {kStats?.triplets_by_track?.track_a ?? 0}, B:{kStats?.triplets_by_track?.track_b ?? 0})
-            </div>
-          </div>
-
-          <div className="surface-inset p-3">
-            <div className="text-[11px] font-semibold uppercase text-[var(--accent-track-b)]">
-              Loop 2 · Alternating Axis Evolution
-            </div>
-            <div className="mt-1 font-mono-tech text-xs text-[var(--text-primary)]">
-              Tracks registered: {tracks.length}
-            </div>
-            <div className="mt-1 text-xs text-[var(--text-secondary)]">
-              Axes: {tracks.map((t) => `${t.spec.track_id}(${t.schedule.axes.length})`).join(" · ") || "—"}
-            </div>
-          </div>
-
-          <div className="surface-inset p-3">
-            <div className="text-[11px] font-semibold uppercase text-[var(--accent-valid)]">
-              Loop 3 · Pareto & Sandbox Gate
-            </div>
-            <div className="mt-1 font-mono-tech text-xs text-[var(--text-primary)]">
-              Sandbox: {cfg?.sandbox_mode ?? "—"}
-            </div>
-            <div className="mt-1 text-xs text-[var(--text-secondary)]">
-              Frontier sets: {frontierCount} non-dominated candidates
+            <div className="mt-2 text-xs text-[var(--text-secondary)]">
+              {t(
+                "Claude Code / agy / Codex + fixed Track A & B systematic prompts",
+                "Claude Code / agy / Codex + 固化双轨系统性提示词"
+              )}
             </div>
           </div>
 
-          <div className="surface-inset p-3">
-            <div className="text-[11px] font-semibold uppercase text-[var(--accent-cooldown)]">
-              Loop 4 · OLS Meta-Evolver
+          <div
+            className="rounded-2xl border p-4"
+            style={{
+              backgroundColor: "var(--pastel-sky-bg)",
+              borderColor: "var(--pastel-sky-border)",
+            }}
+          >
+            <div className="text-xs font-semibold text-[var(--text-primary)]">
+              {t("Track A · Local LLM (Qwen)", "Track A · 本地大模型 (Qwen)")}
             </div>
-            <div className="mt-1 font-mono-tech text-xs text-[var(--text-primary)]">
-              min_trials={cfg?.min_trials ?? "—"} · eps={cfg?.slope_epsilon ?? "—"}
+            <div className="mt-1.5">
+              <StatusBadge
+                value={`${trackADetail?.schedule.axes.length ?? 3} Optimization Layers`}
+                variant="track_a"
+              />
             </div>
-            <div className="mt-1 text-xs text-[var(--text-secondary)]">
-              Rollbacks max={cfg?.max_consecutive_rollbacks ?? "—"} · cooldown={cfg?.cooldown_cycles ?? "—"}
+            <div className="mt-2 text-xs text-[var(--text-secondary)]">
+              {t(
+                "Prompt/Harness · Data & Training · Arch/Loss/Optim",
+                "本地提示词/Harness · 数据与训练 · 架构/损失/优化器"
+              )}
+            </div>
+          </div>
+
+          <div
+            className="rounded-2xl border p-4"
+            style={{
+              backgroundColor: "var(--pastel-amber-bg)",
+              borderColor: "var(--pastel-amber-border)",
+            }}
+          >
+            <div className="text-xs font-semibold text-[var(--text-primary)]">
+              {t("Track B · Vision (DETR / SAM)", "Track B · 视觉模型 (DETR / SAM)")}
+            </div>
+            <div className="mt-1.5">
+              <StatusBadge
+                value={`${trackBDetail?.schedule.axes.length ?? 2} Layers (No Prompt Layer)`}
+                variant="track_b"
+              />
+            </div>
+            <div className="mt-2 text-xs text-[var(--text-secondary)]">
+              {t(
+                "Data & Training · Arch/Loss/Optim (zero export coupling)",
+                "数据与训练 · 架构/损失/优化器（无提示词层）"
+              )}
+            </div>
+          </div>
+
+          <div
+            className="rounded-2xl border p-4"
+            style={{
+              backgroundColor: "var(--pastel-mint-bg)",
+              borderColor: "var(--pastel-mint-border)",
+            }}
+          >
+            <div className="text-xs font-semibold text-[var(--text-primary)]">
+              {t("External Repos & Ratchet", "外部 GitHub 仓库与棘轮")}
+            </div>
+            <div className="mt-1.5">
+              <StatusBadge
+                value={`${externalRepos.length} Repos · ${frontierCount} Promotions`}
+                variant="valid"
+              />
+            </div>
+            <div className="mt-2 text-xs text-[var(--text-secondary)]">
+              {t(
+                `Knowledge cutoff: ${cfg?.knowledge_cutoff_date ?? "—"} · Indexed: ${kStats?.total_triplets ?? 0}`,
+                `时间截断：${cfg?.knowledge_cutoff_date ?? "—"} · 已索引：${kStats?.total_triplets ?? 0}`
+              )}
             </div>
           </div>
         </div>
       </section>
 
-      {/* Config Posture + Recent Jobs */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <section className="surface-card p-4" data-testid="overview-config-posture">
+      {/* Runtime & Pricing + Recent Jobs */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <section
+          className="surface-card p-5 lg:col-span-7"
+          data-testid="overview-config-posture"
+        >
           <h2 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
-            Redacted Runtime Config & Pricing Posture
+            {t("Runtime & Pricing", "运行环境与模型费率")}
           </h2>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="surface-inset p-2">
-              <div className="text-[var(--text-muted)]">Profile / Sandbox</div>
-              <div className="font-mono-tech font-medium text-[var(--text-primary)]">
+          <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+            <div className="surface-inset p-3">
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {t("Sandbox", "沙盒模式")}
+              </div>
+              <div className="mt-1 font-mono-tech font-medium text-[var(--text-primary)]">
                 {cfg?.runtime_profile} / {cfg?.sandbox_mode}
               </div>
             </div>
-            <div className="surface-inset p-2">
-              <div className="text-[var(--text-muted)]">Active Provider / Agent</div>
-              <div className="font-mono-tech font-medium text-[var(--text-primary)]">
+            <div className="surface-inset p-3">
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {t("Active Provider", "当前协调器")}
+              </div>
+              <div className="mt-1 font-mono-tech font-medium text-[var(--text-primary)]">
                 {envStatus?.provider ?? "—"} / {envStatus?.local_cli_agent ?? "—"}
               </div>
             </div>
-            <div className="surface-inset p-2">
-              <div className="text-[var(--text-muted)]">Daily / Run Cap</div>
-              <div className="font-mono-tech font-medium text-[var(--text-primary)]">
+            <div className="surface-inset p-3">
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {t("Daily / Run Cap", "日/单次预算")}
+              </div>
+              <div className="mt-1 font-mono-tech font-medium text-[var(--text-primary)]">
                 ${cfg?.daily_budget_usd?.toFixed(2) ?? "—"} / $
                 {cfg?.run_budget_usd?.toFixed(2) ?? "—"}
               </div>
             </div>
-            <div className="surface-inset p-2">
-              <div className="text-[var(--text-muted)]">Credentials Configured (Boolean)</div>
-              <div className="mt-0.5 flex flex-wrap gap-1 font-mono-tech text-[10px]">
+            <div className="surface-inset p-3">
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {t("Readiness", "环境状态")}
+              </div>
+              <div className="mt-1 flex flex-wrap gap-1 font-mono-tech text-[10px]">
                 <StatusBadge
                   value={`OAI:${envStatus?.openai_api_key_configured ? "YES" : "NO"}`}
                   variant={envStatus?.openai_api_key_configured ? "valid" : "neutral"}
@@ -282,30 +404,62 @@ export function OverviewPage({
                   value={`ANT:${envStatus?.anthropic_api_key_configured ? "YES" : "NO"}`}
                   variant={envStatus?.anthropic_api_key_configured ? "valid" : "neutral"}
                 />
+                <StatusBadge
+                  value={`GPU:${envStatus?.gpu_available ? "READY" : "CPU"}`}
+                  variant={envStatus?.gpu_available ? "valid" : "neutral"}
+                />
+                <StatusBadge
+                  value={envStatus?.webui_bundled ? "UI:BUNDLED" : "UI:PROXY"}
+                  variant={envStatus?.webui_bundled ? "valid" : "neutral"}
+                />
               </div>
             </div>
           </div>
 
+          {envStatus?.local_cli_agent_available &&
+          Object.keys(envStatus.local_cli_agent_available).length > 0 ? (
+            <div
+              className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]"
+              data-testid="overview-cli-readiness"
+            >
+              <span className="mr-1 font-medium text-[var(--text-muted)]">
+                {t("Frontier Agent CLIs:", "前沿智能体 CLI:")}
+              </span>
+              {Object.entries(envStatus.local_cli_agent_available).map(([name, ready]) => (
+                <StatusBadge
+                  key={name}
+                  value={`${name}:${ready ? "INSTALLED" : "MISSING"}`}
+                  variant={ready ? "valid" : "neutral"}
+                />
+              ))}
+            </div>
+          ) : null}
+
           {cfg ? (
-            <div className="mt-3 overflow-x-auto">
+            <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                <thead className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
                   <tr>
-                    <th className="py-1.5 pr-2">Model</th>
-                    <th className="py-1.5 pr-2">Provider</th>
-                    <th className="py-1.5 pr-2 text-right">In / 1M</th>
-                    <th className="py-1.5 text-right">Out / 1M</th>
+                    <th className="py-2 pr-3 font-medium">Model</th>
+                    <th className="py-2 pr-3 font-medium">Provider</th>
+                    <th className="py-2 pr-3 text-right font-medium">In / 1M</th>
+                    <th className="py-2 text-right font-medium">Out / 1M</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)] font-mono-tech">
                   {Object.entries(cfg.available_models).map(([modelName, pricing]) => (
-                    <tr key={modelName}>
-                      <td className="py-1.5 pr-2 text-[var(--text-primary)]">{modelName}</td>
-                      <td className="py-1.5 pr-2 text-[var(--text-secondary)]">{pricing.provider}</td>
-                      <td className="py-1.5 pr-2 text-right">
+                    <tr key={modelName} className="hover:bg-[var(--bg-surface-2)]/60">
+                      <td className="py-2 pr-3 text-[var(--text-primary)]">{modelName}</td>
+                      <td className="py-2 pr-3">
+                        <StatusBadge
+                          value={pricing.provider}
+                          variant={providerBadgeVariant(pricing.provider)}
+                        />
+                      </td>
+                      <td className="py-2 pr-3 text-right">
                         ${pricing.input_usd_per_1m_tokens.toFixed(2)}
                       </td>
-                      <td className="py-1.5 text-right">
+                      <td className="py-2 text-right">
                         ${pricing.output_usd_per_1m_tokens.toFixed(2)}
                       </td>
                     </tr>
@@ -316,41 +470,51 @@ export function OverviewPage({
           ) : null}
         </section>
 
-        <section className="surface-card p-4" data-testid="overview-recent-jobs">
+        <section
+          className="surface-card flex flex-col p-5 lg:col-span-5"
+          data-testid="overview-recent-jobs"
+        >
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Recent 5 Jobs</h2>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              {t("Recent Jobs", "最近任务")}
+            </h2>
             <button
               type="button"
               data-testid="overview-view-all-jobs"
               aria-label="View All Jobs"
               onClick={() => onNavigate("jobs")}
-              className="text-xs text-[var(--accent-track-a)] hover:underline"
+              className="btn-secondary-soft rounded-full px-3 py-1 text-xs font-medium text-[var(--accent-track-a)]"
             >
-              Open Jobs & Stream
+              {t("Open Jobs & Stream", "查看全部任务")}
             </button>
           </div>
 
           {recentJobs.length === 0 ? (
-            <EmptyState
-              title="No Jobs Recorded Yet"
-              description="Launch a baseline, evolution run, or knowledge ingestion job to observe live progress."
-            />
+            <div className="flex flex-1 flex-col justify-center">
+              <EmptyState
+                title={t("No Jobs Recorded Yet", "暂无任务记录")}
+                description={t(
+                  "Launch a baseline, evolution run, or knowledge ingestion job to observe live progress.",
+                  "在双轨训练台或知识库发起任务后，可在此实时追踪进度。"
+                )}
+              />
+            </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {recentJobs.map((job) => (
                 <div
                   key={job.job_id}
-                  className="surface-inset flex items-center justify-between gap-2 p-2.5 text-xs"
+                  className="surface-inset flex items-center justify-between gap-2.5 p-3 text-xs transition hover:border-[var(--border-strong)]"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate font-mono-tech font-medium text-[var(--text-primary)]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate font-mono-tech font-semibold text-[var(--text-primary)]">
                         {job.kind}
                       </span>
                       {job.track_id ? <StatusBadge value={job.track_id} /> : null}
                       <StatusBadge value={job.status} />
                     </div>
-                    <div className="mt-0.5 truncate font-mono-tech text-[11px] text-[var(--text-muted)]">
+                    <div className="mt-1 truncate font-mono-tech text-[11px] text-[var(--text-muted)]">
                       {job.job_id} · {job.progress_message || job.created_utc}
                     </div>
                   </div>
@@ -363,10 +527,10 @@ export function OverviewPage({
                       openJobStream(job.job_id);
                       onNavigate("jobs", { jobId: job.job_id });
                     }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                    className="btn-secondary-soft inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium"
                   >
                     <CheckCircle2 className="h-3 w-3 text-[var(--accent-track-a)]" aria-hidden="true" />
-                    <span>Inspect</span>
+                    <span>{t("Inspect", "查看")}</span>
                   </button>
                 </div>
               ))}

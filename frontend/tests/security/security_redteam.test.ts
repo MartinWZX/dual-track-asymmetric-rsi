@@ -103,6 +103,7 @@ function buildRedteamApiClient(overrides: Partial<RsiApiClient> = {}): RsiApiCli
       benchmarks: { ci_mock_a: trackDetailA.benchmarks[0] },
       available_models: {},
       local_cli_agents: ["agy"],
+      outer_coordinator_frozen: true,
     }),
     getEnvStatus: vi.fn().mockResolvedValue({
       provider: "mock",
@@ -122,6 +123,7 @@ function buildRedteamApiClient(overrides: Partial<RsiApiClient> = {}): RsiApiCli
     }),
     getTracks: vi.fn().mockResolvedValue({ tracks: [trackDetailA] }),
     getTrackDetail: vi.fn().mockResolvedValue(trackDetailA),
+    getTrackAxisFile: vi.fn(),
     runTrackBaseline: vi.fn(),
     runTrackEvolution: vi.fn(),
     listExperiments: vi.fn().mockResolvedValue({
@@ -191,6 +193,7 @@ function buildRedteamApiClient(overrides: Partial<RsiApiClient> = {}): RsiApiCli
         track_a: trackDetailA.fsm_state,
         track_b: { ...trackDetailA.fsm_state, track_id: "track_b" },
       },
+      outer_coordinator_frozen: true,
     }),
     getMetaHarness: vi.fn().mockResolvedValue({ track_id: "track_a", ref: "active", files: {} }),
     proposeMetaRevision: vi.fn(),
@@ -263,6 +266,11 @@ function buildRedteamApiClient(overrides: Partial<RsiApiClient> = {}): RsiApiCli
     }),
     cancelJob: vi.fn(),
     createStreamTicket: vi.fn(),
+    listExternalRepos: vi.fn().mockResolvedValue({ repos: [] }),
+    validateExternalRepo: vi.fn(),
+    registerExternalRepo: vi.fn(),
+    deleteExternalRepo: vi.fn(),
+    runExternalRepo: vi.fn(),
     ...overrides,
   };
 }
@@ -307,7 +315,7 @@ describe("Frontend Security Red-Team Suite", () => {
         sseFetchImpl: sseFetch as typeof fetch,
       })
     );
-    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("page-overview")).toBeInTheDocument());
 
     // 1. Knowledge lineage renderer escapes XSS
     await user.click(screen.getByTestId("nav-knowledge"));
@@ -399,7 +407,6 @@ describe("Frontend Security Red-Team Suite", () => {
   });
 
   it("prevents token leakage into localStorage, URL query params, or console.log", async () => {
-    const user = userEvent.setup();
     const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
 
@@ -435,15 +442,12 @@ describe("Frontend Security Red-Team Suite", () => {
     await api.getKnowledgeStats();
 
     render(React.createElement(App, { initialClientFactory: () => client }));
-    await user.type(await screen.findByTestId("auth-token-input"), "ephem-tok-val");
-    await user.click(screen.getByTestId("auth-submit-btn"));
-    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+    expect(await screen.findByTestId("page-overview")).toBeInTheDocument();
 
     expect(window.location.search).toBe("");
     for (const call of consoleSpy.mock.calls) {
       expect(JSON.stringify(call)).not.toContain("ephem-tok-val");
     }
-    expect(setItemSpy).toHaveBeenCalledWith("rsi_api_token", "ephem-tok-val");
     const ls = Reflect.get(window, "localStorage") as Storage;
     expect(ls.getItem("rsi_api_token")).toBeNull();
 
@@ -465,7 +469,7 @@ describe("Frontend Security Red-Team Suite", () => {
     const client = buildRedteamApiClient({ runTrackEvolution });
 
     render(React.createElement(App, { initialClientFactory: () => client }));
-    await waitFor(() => expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("page-overview")).toBeInTheDocument());
 
     await user.click(screen.getByTestId("nav-tracks"));
     await user.click(await screen.findByTestId("mode-switch-live"));

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.util
+import shutil
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, Request
@@ -42,6 +44,7 @@ def get_health(
         sandbox_mode=sys_cfg.sandbox_mode,
         auth_enabled=bool(services.config.api_token),
         docs_enabled=services.config.enable_docs,
+        web_only_operations=sys_cfg.web_only_operations,
         timestamp_utc=utc_now_iso(),
     )
     return make_api_response(request, payload)
@@ -130,6 +133,8 @@ def get_config_summary(
         benchmarks=benches.benchmarks,
         available_models=pricing.models,
         local_cli_agents=tuple(sorted(sys_cfg.local_cli_agents.keys())),
+        outer_coordinator_frozen=sys_cfg.outer_coordinator_frozen,
+        web_only_operations=sys_cfg.web_only_operations,
     )
     return make_api_response(request, payload)
 
@@ -147,6 +152,17 @@ def get_env_status(
     sys_cfg, _, _, env_vars = services.load_effective_configs()
     provider = (env_vars.get("RSI_PROVIDER") or "mock").strip() or "mock"
     local_agent = (env_vars.get("RSI_LOCAL_CLI_AGENT") or "agy").strip() or "agy"
+    cli_availability = {
+        name: (shutil.which(agent_spec.executable) is not None)
+        for name, agent_spec in sorted(sys_cfg.local_cli_agents.items())
+    }
+    gpu_available = bool(
+        importlib.util.find_spec("pynvml") is not None or shutil.which("nvidia-smi") is not None
+    )
+    webui_bundled = bool(
+        services.config.web_dist_dir is not None
+        and (services.config.web_dist_dir / "index.html").is_file()
+    )
     payload = RuntimeEnvStatusResponse(
         provider=provider,
         local_cli_agent=local_agent,
@@ -156,6 +172,9 @@ def get_env_status(
         api_token_configured=bool(services.config.api_token),
         sandbox_mode=sys_cfg.sandbox_mode,
         runtime_profile=sys_cfg.runtime_profile,
+        local_cli_agent_available=cli_availability,
+        gpu_available=gpu_available,
+        webui_bundled=webui_bundled,
     )
     return make_api_response(request, payload)
 

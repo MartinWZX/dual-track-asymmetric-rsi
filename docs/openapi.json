@@ -201,6 +201,190 @@
         "title": "ApiResponse[ExperimentDetailRecord]",
         "type": "object"
       },
+      "ApiResponse_ExternalRepoDeleteResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalRepoDeleteResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ExternalRepoDeleteResponse]",
+        "type": "object"
+      },
+      "ApiResponse_ExternalRepoListResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalRepoListResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ExternalRepoListResponse]",
+        "type": "object"
+      },
+      "ApiResponse_ExternalRepoStatusItem_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalRepoStatusItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ExternalRepoStatusItem]",
+        "type": "object"
+      },
+      "ApiResponse_ExternalRepoValidateResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExternalRepoValidateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[ExternalRepoValidateResponse]",
+        "type": "object"
+      },
       "ApiResponse_HealthResponse_": {
         "additionalProperties": false,
         "properties": {
@@ -983,6 +1167,52 @@
         "title": "ApiResponse[SystemConfigSummaryResponse]",
         "type": "object"
       },
+      "ApiResponse_TrackAxisFileResponse_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackAxisFileResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "request_id": {
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "timestamp_utc": {
+            "minLength": 1,
+            "title": "Timestamp Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "ok",
+          "timestamp_utc"
+        ],
+        "title": "ApiResponse[TrackAxisFileResponse]",
+        "type": "object"
+      },
       "ApiResponse_TrackDetailResponse_": {
         "additionalProperties": false,
         "properties": {
@@ -1723,6 +1953,408 @@
         "title": "ExperimentRecord",
         "type": "object"
       },
+      "ExternalMetricsMapping": {
+        "additionalProperties": false,
+        "description": "Maps JSON keys emitted by an external training repo into standardized metrics.",
+        "properties": {
+          "aux_metric_keys": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Aux Metric Keys",
+            "type": "array"
+          },
+          "effective_fps_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "effective_fps",
+            "title": "Effective Fps Key"
+          },
+          "error_buckets_key": {
+            "default": "error_buckets",
+            "minLength": 1,
+            "title": "Error Buckets Key",
+            "type": "string"
+          },
+          "higher_is_better": {
+            "default": true,
+            "title": "Higher Is Better",
+            "type": "boolean"
+          },
+          "peak_vram_mb_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "peak_vram_mb",
+            "title": "Peak Vram Mb Key"
+          },
+          "primary_score_key": {
+            "default": "primary_score",
+            "minLength": 1,
+            "title": "Primary Score Key",
+            "type": "string"
+          },
+          "train_loss_key": {
+            "default": "train_loss",
+            "minLength": 1,
+            "title": "Train Loss Key",
+            "type": "string"
+          },
+          "val_loss_key": {
+            "default": "val_loss",
+            "minLength": 1,
+            "title": "Val Loss Key",
+            "type": "string"
+          }
+        },
+        "title": "ExternalMetricsMapping",
+        "type": "object"
+      },
+      "ExternalRepoDeleteResponse": {
+        "additionalProperties": false,
+        "description": "Outcome of deleting a user-registered external training repository.",
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "repo_id": {
+            "minLength": 1,
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "restored_builtin": {
+            "default": false,
+            "title": "Restored Builtin",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "repo_id",
+          "deleted"
+        ],
+        "title": "ExternalRepoDeleteResponse",
+        "type": "object"
+      },
+      "ExternalRepoListResponse": {
+        "additionalProperties": false,
+        "description": "All configured and user-registered external training repositories.",
+        "properties": {
+          "repos": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExternalRepoStatusItem"
+            },
+            "title": "Repos",
+            "type": "array"
+          }
+        },
+        "title": "ExternalRepoListResponse",
+        "type": "object"
+      },
+      "ExternalRepoMountSpec": {
+        "additionalProperties": false,
+        "description": "Declarative mount specification for an external GitHub training repository.",
+        "properties": {
+          "display_name": {
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "eval_entrypoint": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eval Entrypoint"
+          },
+          "git_ref": {
+            "default": "main",
+            "minLength": 1,
+            "title": "Git Ref",
+            "type": "string"
+          },
+          "github_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Url"
+          },
+          "learning_paradigms": {
+            "default": [
+              "supervised"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Learning Paradigms",
+            "type": "array"
+          },
+          "license_spdx": {
+            "default": "Apache-2.0",
+            "minLength": 1,
+            "title": "License Spdx",
+            "type": "string"
+          },
+          "local_path": {
+            "minLength": 1,
+            "title": "Local Path",
+            "type": "string"
+          },
+          "metrics_mapping": {
+            "$ref": "#/components/schemas/ExternalMetricsMapping"
+          },
+          "metrics_output_path": {
+            "default": "metrics.json",
+            "minLength": 1,
+            "title": "Metrics Output Path",
+            "type": "string"
+          },
+          "model_family": {
+            "default": "custom",
+            "minLength": 1,
+            "title": "Model Family",
+            "type": "string"
+          },
+          "mutable_axes": {
+            "items": {
+              "$ref": "#/components/schemas/AxisSpec"
+            },
+            "minItems": 1,
+            "title": "Mutable Axes",
+            "type": "array"
+          },
+          "repo_id": {
+            "minLength": 1,
+            "pattern": "^[a-z0-9_-]+$",
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          },
+          "train_entrypoint": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Train Entrypoint",
+            "type": "array"
+          },
+          "training_modes": {
+            "default": [
+              "full_ft",
+              "peft_lora"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Training Modes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "repo_id",
+          "track_id",
+          "display_name",
+          "local_path",
+          "train_entrypoint",
+          "mutable_axes"
+        ],
+        "title": "ExternalRepoMountSpec",
+        "type": "object"
+      },
+      "ExternalRepoRunRequest": {
+        "additionalProperties": false,
+        "description": "Request to execute bounded generational training rounds on an external repo.",
+        "properties": {
+          "cli_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cli Agent"
+          },
+          "confirm_live": {
+            "default": false,
+            "title": "Confirm Live",
+            "type": "boolean"
+          },
+          "mock": {
+            "default": true,
+            "title": "Mock",
+            "type": "boolean"
+          },
+          "mock_delay_ms": {
+            "default": 0,
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Mock Delay Ms",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mock",
+                  "openai",
+                  "anthropic",
+                  "local_cli"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "rounds": {
+            "default": 1,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "run_budget_usd": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Run Budget Usd",
+            "type": "number"
+          }
+        },
+        "title": "ExternalRepoRunRequest",
+        "type": "object"
+      },
+      "ExternalRepoStatusItem": {
+        "additionalProperties": false,
+        "description": "Registered external GitHub training repository plus live mount validation status.",
+        "properties": {
+          "is_builtin": {
+            "default": false,
+            "title": "Is Builtin",
+            "type": "boolean"
+          },
+          "issues": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "mounted": {
+            "title": "Mounted",
+            "type": "boolean"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ExternalRepoMountSpec"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "spec",
+          "mounted",
+          "valid"
+        ],
+        "title": "ExternalRepoStatusItem",
+        "type": "object"
+      },
+      "ExternalRepoValidateRequest": {
+        "additionalProperties": false,
+        "description": "Request to validate an external training repo mount spec without persisting.",
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/ExternalRepoMountSpec"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "title": "ExternalRepoValidateRequest",
+        "type": "object"
+      },
+      "ExternalRepoValidateResponse": {
+        "additionalProperties": false,
+        "description": "Result of validating an external training repo mount specification.",
+        "properties": {
+          "issues": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "mounted": {
+            "title": "Mounted",
+            "type": "boolean"
+          },
+          "repo_id": {
+            "minLength": 1,
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "repo_id",
+          "mounted",
+          "valid"
+        ],
+        "title": "ExternalRepoValidateResponse",
+        "type": "object"
+      },
       "FsmStateRecord": {
         "additionalProperties": false,
         "description": "Persisted M18 fsm_state table representation for one track.",
@@ -1892,6 +2524,11 @@
             "minLength": 1,
             "title": "Version",
             "type": "string"
+          },
+          "web_only_operations": {
+            "default": true,
+            "title": "Web Only Operations",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1935,7 +2572,8 @@
             "enum": [
               "knowledge_ingest",
               "track_baseline",
-              "track_run"
+              "track_run",
+              "external_repo_run"
             ],
             "title": "Kind",
             "type": "string"
@@ -2026,7 +2664,8 @@
             "enum": [
               "knowledge_ingest",
               "track_baseline",
-              "track_run"
+              "track_run",
+              "external_repo_run"
             ],
             "title": "Kind",
             "type": "string"
@@ -2637,6 +3276,11 @@
         "additionalProperties": false,
         "description": "Current M3/M18 FSM state keyed by TrackId.",
         "properties": {
+          "outer_coordinator_frozen": {
+            "default": true,
+            "title": "Outer Coordinator Frozen",
+            "type": "boolean"
+          },
           "states": {
             "additionalProperties": {
               "$ref": "#/components/schemas/FsmStateRecord"
@@ -2932,10 +3576,22 @@
             "title": "Api Token Configured",
             "type": "boolean"
           },
+          "gpu_available": {
+            "default": false,
+            "title": "Gpu Available",
+            "type": "boolean"
+          },
           "local_cli_agent": {
             "minLength": 1,
             "title": "Local Cli Agent",
             "type": "string"
+          },
+          "local_cli_agent_available": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Local Cli Agent Available",
+            "type": "object"
           },
           "openai_api_key_configured": {
             "title": "Openai Api Key Configured",
@@ -2961,6 +3617,11 @@
             ],
             "title": "Sandbox Mode",
             "type": "string"
+          },
+          "webui_bundled": {
+            "default": false,
+            "title": "Webui Bundled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3073,6 +3734,11 @@
             "title": "Min Valid Rate Floor",
             "type": "number"
           },
+          "outer_coordinator_frozen": {
+            "default": true,
+            "title": "Outer Coordinator Frozen",
+            "type": "boolean"
+          },
           "run_budget_usd": {
             "anyOf": [
               {
@@ -3115,6 +3781,11 @@
             },
             "title": "Tracks",
             "type": "object"
+          },
+          "web_only_operations": {
+            "default": true,
+            "title": "Web Only Operations",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3135,6 +3806,76 @@
           "available_models"
         ],
         "title": "SystemConfigSummaryResponse",
+        "type": "object"
+      },
+      "TrackAxisFileResponse": {
+        "additionalProperties": false,
+        "description": "White-box source snapshot for a registered evolvable axis target file.",
+        "properties": {
+          "axis_id": {
+            "minLength": 1,
+            "title": "Axis Id",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "evolve_block_content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolve Block Content"
+          },
+          "evolve_end_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolve End Line"
+          },
+          "evolve_start_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolve Start Line"
+          },
+          "file_path": {
+            "minLength": 1,
+            "title": "File Path",
+            "type": "string"
+          },
+          "source_ref": {
+            "minLength": 1,
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "track_id": {
+            "$ref": "#/components/schemas/TrackId"
+          }
+        },
+        "required": [
+          "track_id",
+          "axis_id",
+          "file_path",
+          "source_ref",
+          "content"
+        ],
+        "title": "TrackAxisFileResponse",
         "type": "object"
       },
       "TrackBaselineRequest": {
@@ -3497,6 +4238,208 @@
         ]
       }
     },
+    "/api/v1/external-repos": {
+      "get": {
+        "description": "List configured and user-registered external GitHub training repositories.",
+        "operationId": "list_external_repos_api_v1_external_repos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExternalRepoListResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List External Repos",
+        "tags": [
+          "external-repos"
+        ]
+      }
+    },
+    "/api/v1/external-repos/register": {
+      "post": {
+        "description": "Register or update an external GitHub training repository mount specification.",
+        "operationId": "register_external_repo_api_v1_external_repos_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalRepoValidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExternalRepoStatusItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register External Repo",
+        "tags": [
+          "external-repos"
+        ]
+      }
+    },
+    "/api/v1/external-repos/validate": {
+      "post": {
+        "description": "Validate an external training repository mount spec without persisting it.",
+        "operationId": "validate_external_repo_api_v1_external_repos_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalRepoValidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExternalRepoValidateResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate External Repo",
+        "tags": [
+          "external-repos"
+        ]
+      }
+    },
+    "/api/v1/external-repos/{repo_id}/delete": {
+      "post": {
+        "description": "Delete a user-registered external repo (or revert an overridden built-in template).",
+        "operationId": "delete_external_repo_api_v1_external_repos__repo_id__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repo_id",
+            "required": true,
+            "schema": {
+              "title": "Repo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ExternalRepoDeleteResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete External Repo",
+        "tags": [
+          "external-repos"
+        ]
+      }
+    },
+    "/api/v1/external-repos/{repo_id}/run": {
+      "post": {
+        "description": "Enqueue an async generational comparison run for a mounted external training repo.",
+        "operationId": "run_external_repo_api_v1_external_repos__repo_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repo_id",
+            "required": true,
+            "schema": {
+              "title": "Repo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalRepoRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_JobCreateResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run External Repo",
+        "tags": [
+          "external-repos"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "description": "Sole public liveness and non-secret runtime posture probe.",
@@ -3557,7 +4500,8 @@
                   "enum": [
                     "knowledge_ingest",
                     "track_baseline",
-                    "track_run"
+                    "track_run",
+                    "external_repo_run"
                   ],
                   "type": "string"
                 },
@@ -4748,6 +5692,75 @@
           }
         },
         "summary": "Get Track Detail",
+        "tags": [
+          "tracks"
+        ]
+      }
+    },
+    "/api/v1/tracks/{track_id}/axis-file": {
+      "get": {
+        "description": "Read a white-box evolvable axis target file and locate its EVOLVE-BLOCK.",
+        "operationId": "get_track_axis_file_api_v1_tracks__track_id__axis_file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file_path",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "File Path",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "benchmark_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Benchmark Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TrackAxisFileResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Track Axis File",
         "tags": [
           "tracks"
         ]

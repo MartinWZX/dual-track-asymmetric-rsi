@@ -161,8 +161,10 @@ def require_bearer_auth(
     request: Request,
     services: Annotated[ApiServices, Depends(get_services)],
 ) -> None:
-    """Fail-closed Bearer authentication guard rejecting query-string credentials."""
+    """Enforce Bearer auth when api_token is configured; allow direct local access when empty."""
     reject_query_token(request)
+    if not services.config.api_token:
+        return
     verify_bearer_token(request.headers.get("authorization"), services.config.api_token)
 
 
@@ -172,8 +174,10 @@ def require_sse_auth(
     services: Annotated[ApiServices, Depends(get_services)],
     ticket: Annotated[str | None, Query()] = None,
 ) -> None:
-    """SSE auth accepting Bearer header OR single-use job-bound stream ticket."""
+    """SSE auth: open when api_token is empty; else Bearer header or single-use stream ticket."""
     reject_query_token(request)
+    if not services.config.api_token:
+        return
     if ticket is not None:
         if services.stream_tickets.consume_ticket(ticket, job_id):
             return

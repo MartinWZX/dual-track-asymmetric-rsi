@@ -38,7 +38,7 @@ _PY_AXIS_FILENAMES: tuple[str, ...] = (
     "data_flywheel.py",
     "train_lora.py",
     "proxy_arch.py",
-    "infra_config.py",
+    "loss_and_optim.py",
 )
 _ALL_MUTABLE_FILENAMES: tuple[str, ...] = ("local_prompt.md", *_PY_AXIS_FILENAMES)
 _BANNED_FRAMEWORKS: frozenset[str] = frozenset(

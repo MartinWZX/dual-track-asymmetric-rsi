@@ -68,13 +68,18 @@ from tracks.track_a_llm.data_flywheel import (
     compute_flywheel_gain,
     compute_sample_weights,
 )
-from tracks.track_a_llm.infra_config import InfraRecipe, compute_infra_efficiency
 from tracks.track_a_llm.local_harness import (
     HarnessConfig,
     compute_harness_score,
     extract_structured_answer,
     prune_visual_tokens,
     should_retry_answer,
+)
+from tracks.track_a_llm.loss_and_optim import (
+    LlmLossAndOptimConfig,
+    compute_llm_lr_scale,
+    compute_llm_optim_alignment,
+    compute_llm_training_loss,
 )
 from tracks.track_a_llm.proxy_arch import (
     ProxyArchConfig,
@@ -87,11 +92,6 @@ from tracks.track_b_vision.data_augment import (
     augment_sample_features,
     build_augment_recipe,
     compute_augment_gain,
-)
-from tracks.track_b_vision.export_and_kernel import (
-    KernelRecipe,
-    apply_soft_nms,
-    decode_and_calibrate_boxes,
 )
 from tracks.track_b_vision.loss_and_optim import (
     LossAndOptimConfig,
@@ -609,15 +609,17 @@ def test_track_a_runner_inprocess_and_compute_helpers(tmp_path: Path) -> None:
     weights = compute_sample_weights([{"error_bucket": "quant-drop"}], {"quant-drop": 1.0}, recipe)
     assert len(weights) == 1 and weights[0] > 0.0
     assert compute_flywheel_gain(recipe, {"quant-drop": 1.0}) > 0.0
-    assert compute_infra_efficiency(InfraRecipe()) > 0.0
+    llm_loss_cfg = LlmLossAndOptimConfig()
+    assert compute_llm_optim_alignment(llm_loss_cfg) > 0.0
+    assert compute_llm_training_loss(0.8, 0.2, 0.3, llm_loss_cfg) > 0.0
+    assert compute_llm_lr_scale(2, 10, llm_loss_cfg) > 0.0
     assert compute_proxy_capacity_factor(ProxyArchConfig()) > 0.0
     assert len(ProxyAttentionMixer().forward_vector([0.2, 0.4, 0.6, 0.8])) > 0
     assert "adapter_scale" in run_lora_training_loop([], {"quant-drop": 1.0}, LoraTrainRecipe())
 
 
-def test_track_b_runner_inprocess_and_onnx_and_compute_helpers(
+def test_track_b_runner_inprocess_and_compute_helpers(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     inputs = _REPO_ROOT / "eval_readonly" / "datasets" / "ood_bench_vision_inputs.jsonl"
     slices = tmp_path / "slices_b.json"
@@ -671,36 +673,6 @@ def test_track_b_runner_inprocess_and_onnx_and_compute_helpers(
     )
     assert len(preds_path.read_text(encoding="utf-8").strip().splitlines()) == 12
 
-    # Mocked torch + onnx path in _try_optional_onnx_export
-    exported_files: list[str] = []
-
-    class _FakeLinear:
-        def __init__(self, _in: int, _out: int) -> None:
-            pass
-
-    def _fake_export(_m: Any, _x: Any, path_str: str, **_kw: Any) -> None:
-        Path(path_str).write_bytes(b"fake-onnx")
-        exported_files.append(path_str)
-
-    fake_torch = types.SimpleNamespace(
-        nn=types.SimpleNamespace(Linear=_FakeLinear),
-        onnx=types.SimpleNamespace(export=_fake_export),
-        zeros=lambda *shape: shape,
-    )
-    fake_onnx = types.SimpleNamespace(checker=types.SimpleNamespace(check_model=lambda _p: None))
-
-    def _fake_import(name: str) -> object:
-        if name == "torch":
-            return fake_torch
-        if name == "onnx":
-            return fake_onnx
-        raise ImportError(name)
-
-    monkeypatch.setattr(importlib, "import_module", _fake_import)
-    export_res = track_b_runner._try_optional_onnx_export(tmp_path, KernelRecipe(), mock=False)
-    assert export_res["onnx_exported"] is True
-    assert (tmp_path / "model.onnx").is_file()
-
     # Pure compute helpers
     aug_recipe = build_augment_recipe({"small-object-miss": 1.0})
     assert compute_augment_gain(aug_recipe, {"small-object-miss": 1.0}) > 0.0
@@ -722,11 +694,9 @@ def test_track_b_runner_inprocess_and_onnx_and_compute_helpers(
         >= 0.0
     )
     assert "box_scale" in run_vision_training_loop([], {"small-object-miss": 1.0}, TrainRecipe())
-    boxes = decode_and_calibrate_boxes(
-        [(32.0, 32.0, 12.0, 12.0)], [0.85], 64.0, 64.0, KernelRecipe()
-    )
+    boxes = track_b_runner._decode_boxes([(32.0, 32.0, 12.0, 12.0)], [0.85], 64.0, 64.0)
     assert len(boxes) == 1
-    nms_res = apply_soft_nms([(1.0, 1.0, 10.0, 10.0)], [0.9], KernelRecipe())
+    nms_res = track_b_runner._apply_soft_nms([(1.0, 1.0, 10.0, 10.0)], [0.9])
     assert len(nms_res) == 1
 
     b_spec = BenchmarkSpec(
@@ -957,76 +927,33 @@ def test_harness_registry_planner_patch_engine_and_redactor_edges(tmp_path: Path
 
 
 def test_cli_error_exit_codes_and_report_filtering(tmp_path: Path) -> None:
+    from src.api.routers.ledger import _filter_dashboard_sections
+
     runner = CliRunner()
 
-    # verify with missing config fails with exit code 1
-    res_verify = runner.invoke(
-        cli_mod.app,
-        ["verify", "--repo-root", str(tmp_path), "--config", "missing.yaml"],
-    )
-    assert res_verify.exit_code == 1
-
-    # ingest with missing seed dir fails with exit code 1
-    res_ingest = runner.invoke(
-        cli_mod.app,
-        ["ingest", "--repo-root", str(tmp_path), "--seed-dir", "no_seeds"],
-    )
-    assert res_ingest.exit_code == 1
-
-    # baseline with unknown benchmark and track mismatch fails with exit code 1
-    res_base_bad = runner.invoke(
+    # Missing UI dist dir fails cleanly with exit code 1
+    res_missing_ui = runner.invoke(
         cli_mod.app,
         [
-            "baseline",
-            "--track",
-            "a",
-            "--benchmark",
-            "ood_bench_vision",
-            "--mock",
+            "serve",
+            "--serve-ui",
+            "--ui-dir",
+            str(tmp_path / "missing_dist"),
             "--repo-root",
-            str(_REPO_ROOT),
+            str(tmp_path),
         ],
     )
-    assert res_base_bad.exit_code == 1
+    assert res_missing_ui.exit_code == 1
 
-    res_run_bad = runner.invoke(
-        cli_mod.app,
-        [
-            "run",
-            "--track",
-            "z",
-            "--benchmark",
-            "ci_mock_a",
-            "--mock",
-            "--repo-root",
-            str(_REPO_ROOT),
-        ],
-    )
-    assert res_run_bad.exit_code == 1
+    # Operational subcommands are removed in Web-Only mode and return non-zero exit codes
+    for removed in ("verify", "ingest", "baseline", "run", "report", "external", "export-openapi"):
+        res_removed = runner.invoke(cli_mod.app, [removed, "--repo-root", str(tmp_path)])
+        assert res_removed.exit_code != 0
 
-    # report filtering on empty/matching sections
-    ledger_db = tmp_path / "report_ledger.sqlite"
-    SqliteLedger(ledger_db)
-    res_rep = runner.invoke(
-        cli_mod.app,
-        [
-            "report",
-            "--track",
-            "track_a",
-            "--benchmark",
-            "ci_mock_a",
-            "--ledger-db",
-            str(ledger_db),
-            "--repo-root",
-            str(_REPO_ROOT),
-        ],
-    )
-    assert res_rep.exit_code == 0
-
-    filtered_none = cli_mod._filter_dashboard_sections(
+    filtered_none = _filter_dashboard_sections(
         "# Pareto Frontier Dashboard\n\n## track_b / ci_mock_b\n| id |\n",
         track_id=TrackId.TRACK_A,
-        benchmark="ci_mock_a",
+        benchmark_id="ci_mock_a",
     )
     assert "No matching experiments recorded." in filtered_none
 

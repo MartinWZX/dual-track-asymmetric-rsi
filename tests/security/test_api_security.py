@@ -131,17 +131,15 @@ def test_every_api_v1_route_enforces_auth_except_health(tmp_path: Path) -> None:
             )
             assert basic_auth.status_code == 401
 
-        # Empty configured server token also fails closed on protected routes
+        # Empty configured server token enables direct local WebUI access (auth_enabled=False)
         app_no_token = create_app(ApiConfig(repo_root=repo, api_token=""))
         with TestClient(app_no_token) as unconfigured_client:
             h_res = unconfigured_client.get("/api/v1/health")
             assert h_res.status_code == 200
             assert h_res.json()["data"]["auth_enabled"] is False
-            cfg_res = unconfigured_client.get(
-                "/api/v1/config",
-                headers=_auth_headers(_REDTEAM_TOKEN),
-            )
-            assert cfg_res.status_code == 401
+            cfg_res = unconfigured_client.get("/api/v1/config")
+            assert cfg_res.status_code == 200
+            assert cfg_res.json()["ok"] is True
 
 
 def test_query_token_and_api_key_rejected_across_rest_and_sse(tmp_path: Path) -> None:
@@ -723,12 +721,36 @@ def test_subprocess_poc_and_smoke_isolation_strips_tokens_and_cloud_keys(
 
 
 def test_meta_propose_rejects_nul_bytes_in_file_updates_and_rationale(tmp_path: Path) -> None:
-    """Verify DEF-PS3-001: POST /api/v1/meta/propose rejects NUL bytes in updates and rationale."""
+    """Verify Part 1 frozen 403 and DEF-PS3-001 NUL rejection when unfrozen in test config."""
     repo = _build_isolated_repo(tmp_path)
     cfg = ApiConfig(repo_root=repo, api_token=_REDTEAM_TOKEN)
     app = create_app(cfg)
 
     with TestClient(app) as client:
+        frozen_resp = client.post(
+            "/api/v1/meta/propose",
+            json={
+                "track_id": "track_b",
+                "benchmark_id": "ood_bench_vision",
+                "file_updates": {"harnesses/track_b_vision/system_prompt.md": "# clean content\n"},
+                "rationale": "frozen guard check",
+            },
+            headers=_auth_headers(),
+        )
+        assert frozen_resp.status_code == 403
+        assert frozen_resp.json()["error"]["code"] == "READ_ONLY_VIOLATION"
+
+    sys_yaml = repo / "configs" / "system.yaml"
+    sys_yaml.write_text(
+        sys_yaml.read_text(encoding="utf-8").replace(
+            "outer_coordinator_frozen: true", "outer_coordinator_frozen: false"
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    app_unfrozen = create_app(ApiConfig(repo_root=repo, api_token=_REDTEAM_TOKEN))
+
+    with TestClient(app_unfrozen) as client:
         resp_val = client.post(
             "/api/v1/meta/propose",
             json={

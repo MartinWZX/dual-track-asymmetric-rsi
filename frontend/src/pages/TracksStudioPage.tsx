@@ -1,14 +1,70 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, ChevronRight, Play, ShieldAlert, Zap } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  Edit3,
+  GitBranch,
+  Play,
+  PlusCircle,
+  ShieldAlert,
+  Trash2,
+  X,
+  Zap,
+} from "lucide-react";
 import { clsx } from "clsx";
 import { RsiApiClientError } from "../api/client";
-import type { TrackId, TrackRunRequest } from "../api/types";
+import type { AxisSpec, ExternalRepoMountSpec, TrackId, TrackRunRequest } from "../api/types";
 import { useAuth } from "../state/auth";
+import { useLocale } from "../state/i18n";
 import { useSse } from "../state/sseStore";
 import type { AppRoute } from "../components/AppShell";
+import {
+  GenerationalComparisonPanel,
+  extractGenerationalRows,
+} from "../components/GenerationalComparisonPanel";
 import { LiveDangerModal } from "../components/LiveDangerModal";
 import { EmptyState, ErrorBanner, LoadingState, StatusBadge } from "../components/UiPrimitives";
+
+const TRAINING_MODE_OPTIONS = ["full_ft", "peft_lora", "qlora", "adapter"] as const;
+const LEARNING_PARADIGM_OPTIONS = ["supervised", "rl_grpo", "rl_ppo", "rl_dpo", "unsupervised"] as const;
+const ALLOWED_LICENSES = ["Apache-2.0", "MIT", "BSD-3-Clause", "ISC"] as const;
+
+function defaultAxesForTrack(trackId: TrackId): AxisSpec[] {
+  if (trackId === "track_a") {
+    return [
+      {
+        axis_id: "local_prompt_harness",
+        mutable_files: ["prompts/system_prompt.md"],
+        description: "Layer 1: Local prompt & harness",
+      },
+      {
+        axis_id: "data_and_training",
+        mutable_files: ["recipes/train_config.py"],
+        description: "Layer 2: Data & training",
+      },
+      {
+        axis_id: "model_arch_loss_optim",
+        mutable_files: ["recipes/loss_and_optim.py"],
+        description: "Layer 3: Arch, loss & optimizer",
+      },
+    ];
+  }
+  return [
+    {
+      axis_id: "data_and_training",
+      mutable_files: ["data/augment.py"],
+      description: "Layer 1 (no prompt): Vision data & training",
+    },
+    {
+      axis_id: "model_arch_loss_optim",
+      mutable_files: ["models/loss.py"],
+      description: "Layer 2 (no prompt): Arch, loss & optimizer",
+    },
+  ];
+}
 
 export function TracksStudioPage({
   onNavigate,
@@ -16,6 +72,7 @@ export function TracksStudioPage({
   onNavigate: (route: AppRoute, options?: { jobId?: string }) => void;
 }): React.JSX.Element {
   const { apiClient, isUnlocked } = useAuth();
+  const { t } = useLocale();
   const { openJobStream } = useSse();
   const queryClient = useQueryClient();
 
@@ -28,11 +85,33 @@ export function TracksStudioPage({
 
   const [rounds, setRounds] = useState<number>(1);
   const [islandId, setIslandId] = useState<string>("island-0");
-  const [provider, setProvider] = useState<NonNullable<TrackRunRequest["provider"]>>("openai");
+  const [provider, setProvider] = useState<NonNullable<TrackRunRequest["provider"]>>("local_cli");
   const [cliAgent, setCliAgent] = useState<string>("agy");
   const [selectedModel, setSelectedModel] = useState<string>("");
   const [mockDelayMs, setMockDelayMs] = useState<number>(0);
   const [showDiagnostics, setShowDiagnostics] = useState<boolean>(false);
+  const [inspectedFile, setInspectedFile] = useState<string | null>(null);
+
+  const [extModalOpen, setExtModalOpen] = useState<boolean>(false);
+  const [extEditingRepoId, setExtEditingRepoId] = useState<string | null>(null);
+  const [extRepoId, setExtRepoId] = useState<string>("");
+  const [extDisplayName, setExtDisplayName] = useState<string>("");
+  const [extModelFamily, setExtModelFamily] = useState<string>("custom");
+  const [extGithubUrl, setExtGithubUrl] = useState<string>("");
+  const [extLocalPath, setExtLocalPath] = useState<string>("workspace/mounted_repos/custom_repo");
+  const [extGitRef, setExtGitRef] = useState<string>("main");
+  const [extLicense, setExtLicense] = useState<string>("Apache-2.0");
+  const [extEntrypoint, setExtEntrypoint] = useState<string>(
+    "python train.py --metrics-out {metrics_path}"
+  );
+  const [extMetricsPath, setExtMetricsPath] = useState<string>("metrics.json");
+  const [extPrimaryKey, setExtPrimaryKey] = useState<string>("primary_score");
+  const [extHigherBetter, setExtHigherBetter] = useState<boolean>(true);
+  const [extTrainingModes, setExtTrainingModes] = useState<string[]>(["full_ft", "peft_lora"]);
+  const [extParadigms, setExtParadigms] = useState<string[]>(["supervised"]);
+  const [extAxes, setExtAxes] = useState<AxisSpec[]>(() => defaultAxesForTrack("track_a"));
+  const [extModalValidation, setExtModalValidation] = useState<string>("");
+  const [extValidationMsg, setExtValidationMsg] = useState<string>("");
   const [conflictInfo, setConflictInfo] = useState<{
     activeJobId: string;
     lockKey: string;
@@ -46,6 +125,13 @@ export function TracksStudioPage({
     enabled: isUnlocked,
   });
 
+  const envQuery = useQuery({
+    queryKey: ["system", "env"],
+    queryFn: () => apiClient.getEnvStatus(),
+    enabled: isUnlocked,
+    staleTime: 15_000,
+  });
+
   const detailQuery = useQuery({
     queryKey: ["tracks", "detail", selectedTrack],
     queryFn: () => apiClient.getTrackDetail(selectedTrack),
@@ -56,6 +142,29 @@ export function TracksStudioPage({
     queryKey: ["ledger", "pareto", selectedTrack],
     queryFn: () => apiClient.getParetoDashboard({ track_id: selectedTrack }),
     enabled: isUnlocked,
+  });
+
+  const externalReposQuery = useQuery({
+    queryKey: ["external-repos", "list"],
+    queryFn: () => apiClient.listExternalRepos(),
+    enabled: isUnlocked,
+  });
+
+  const recentJobsQuery = useQuery({
+    queryKey: ["jobs", "recent", "tracks"],
+    queryFn: () => apiClient.listJobs({ limit: 20, offset: 0 }),
+    enabled: isUnlocked,
+  });
+
+  const axisFileQuery = useQuery({
+    queryKey: ["tracks", "axis-file", selectedTrack, inspectedFile, selectedBenchmark],
+    queryFn: () =>
+      apiClient.getTrackAxisFile(
+        selectedTrack,
+        inspectedFile ?? "",
+        selectedBenchmark || undefined
+      ),
+    enabled: isUnlocked && Boolean(inspectedFile),
   });
 
   useEffect(() => {
@@ -124,6 +233,187 @@ export function TracksStudioPage({
     onError: handleJobError,
   });
 
+  const runExternalMutation = useMutation({
+    mutationFn: (repoId: string) =>
+      apiClient.runExternalRepo(repoId, {
+        rounds,
+        mock: isMock,
+        provider: isMock ? "mock" : provider,
+        cli_agent: !isMock && provider === "local_cli" ? cliAgent : null,
+        model: !isMock && selectedModel ? selectedModel : null,
+        confirm_live: !isMock && liveConfirmed,
+        run_budget_usd: !isMock ? liveBudgetUsd : 0,
+        mock_delay_ms: isMock ? mockDelayMs : 0,
+      }),
+    onSuccess: (res) => handleJobSuccess(res.job_id),
+    onError: handleJobError,
+  });
+
+  useEffect(() => {
+    setInspectedFile(null);
+  }, [selectedTrack]);
+
+  useEffect(() => {
+    if (!inspectedFile && !extModalOpen) {
+      return;
+    }
+    function onKeyDown(e: KeyboardEvent): void {
+      if (e.key === "Escape") {
+        if (extModalOpen) {
+          setExtModalOpen(false);
+        } else {
+          setInspectedFile(null);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inspectedFile, extModalOpen]);
+
+  function openCreateExternalModal(): void {
+    setExtEditingRepoId(null);
+    setExtRepoId("");
+    setExtDisplayName("");
+    setExtModelFamily("custom");
+    setExtGithubUrl("");
+    setExtLocalPath("workspace/mounted_repos/custom_repo");
+    setExtGitRef("main");
+    setExtLicense("Apache-2.0");
+    setExtEntrypoint("python train.py --metrics-out {metrics_path}");
+    setExtMetricsPath("metrics.json");
+    setExtPrimaryKey("primary_score");
+    setExtHigherBetter(true);
+    setExtTrainingModes(["full_ft", "peft_lora"]);
+    setExtParadigms(["supervised"]);
+    setExtAxes(defaultAxesForTrack(selectedTrack));
+    setExtModalValidation("");
+    setExtModalOpen(true);
+  }
+
+  function openEditExternalModal(spec: ExternalRepoMountSpec): void {
+    setExtEditingRepoId(spec.repo_id);
+    setExtRepoId(spec.repo_id);
+    setExtDisplayName(spec.display_name);
+    setExtModelFamily(spec.model_family);
+    setExtGithubUrl(spec.github_url ?? "");
+    setExtLocalPath(spec.local_path);
+    setExtGitRef(spec.git_ref);
+    setExtLicense(spec.license_spdx);
+    setExtEntrypoint(spec.train_entrypoint.join(" "));
+    setExtMetricsPath(spec.metrics_output_path);
+    setExtPrimaryKey(spec.metrics_mapping?.primary_score_key ?? "primary_score");
+    setExtHigherBetter(spec.metrics_mapping?.higher_is_better ?? true);
+    setExtTrainingModes([...spec.training_modes]);
+    setExtParadigms([...spec.learning_paradigms]);
+    setExtAxes(spec.mutable_axes.map((a) => ({ ...a, mutable_files: [...a.mutable_files] })));
+    setExtModalValidation("");
+    setExtModalOpen(true);
+  }
+
+  function buildExternalSpec(): ExternalRepoMountSpec {
+    const entrypointParts = extEntrypoint
+      .trim()
+      .split(/\s+/)
+      .filter((part) => part.length > 0);
+    return {
+      repo_id: extRepoId.trim(),
+      track_id: selectedTrack,
+      display_name: extDisplayName.trim(),
+      model_family: extModelFamily.trim() || "custom",
+      github_url: extGithubUrl.trim() || null,
+      local_path: extLocalPath.trim(),
+      git_ref: extGitRef.trim() || "main",
+      license_spdx: extLicense,
+      train_entrypoint:
+        entrypointParts.length > 0
+          ? entrypointParts
+          : ["python", "train.py", "--metrics-out", "{metrics_path}"],
+      eval_entrypoint: null,
+      metrics_output_path: extMetricsPath.trim() || "metrics.json",
+      metrics_mapping: {
+        primary_score_key: extPrimaryKey.trim() || "primary_score",
+        train_loss_key: "train_loss",
+        val_loss_key: "val_loss",
+        effective_fps_key: "effective_fps",
+        peak_vram_mb_key: "peak_vram_mb",
+        error_buckets_key: "error_buckets",
+        aux_metric_keys: [],
+        higher_is_better: extHigherBetter,
+      },
+      mutable_axes: extAxes.map((ax) => ({
+        axis_id: ax.axis_id.trim(),
+        mutable_files: ax.mutable_files.map((f) => f.trim()).filter(Boolean),
+        description: ax.description ?? "",
+      })),
+      training_modes: extTrainingModes.length > 0 ? extTrainingModes : ["full_ft"],
+      learning_paradigms: extParadigms.length > 0 ? extParadigms : ["supervised"],
+      enabled: true,
+    };
+  }
+
+  const validateExternalMutation = useMutation({
+    mutationFn: (spec: ExternalRepoMountSpec) => apiClient.validateExternalRepo(spec),
+    onSuccess: (res) => {
+      const msg = res.valid
+        ? `${res.repo_id}: valid & mounted`
+        : `${res.repo_id}: ${res.issues.join("; ") || "not mounted"}`;
+      setExtValidationMsg(msg);
+      if (extModalOpen) {
+        setExtModalValidation(msg);
+      }
+    },
+    onError: (err) => setSubmitError(err),
+  });
+
+  const registerExternalMutation = useMutation({
+    mutationFn: (spec: ExternalRepoMountSpec) => apiClient.registerExternalRepo(spec),
+    onSuccess: (item) => {
+      setExtModalOpen(false);
+      setExtEditingRepoId(null);
+      setExtRepoId("");
+      setExtDisplayName("");
+      setExtGithubUrl("");
+      setExtModalValidation("");
+      setExtValidationMsg(
+        item.valid
+          ? `${item.spec.repo_id}: registered & ready`
+          : `${item.spec.repo_id}: registered (${item.issues.join("; ") || "pending local clone"})`
+      );
+      void queryClient.invalidateQueries({ queryKey: ["external-repos"] });
+    },
+    onError: (err) => setSubmitError(err),
+  });
+
+  const deleteExternalMutation = useMutation({
+    mutationFn: (repoId: string) => apiClient.deleteExternalRepo(repoId),
+    onSuccess: (res) => {
+      setExtValidationMsg(
+        res.restored_builtin
+          ? `${res.repo_id}: reverted to built-in template`
+          : `${res.repo_id}: removed from registry`
+      );
+      void queryClient.invalidateQueries({ queryKey: ["external-repos"] });
+    },
+    onError: (err) => setSubmitError(err),
+  });
+
+  const latestComparison = useMemo(() => {
+    const items = recentJobsQuery.data?.items ?? [];
+    for (const job of items) {
+      if (
+        job.status === "succeeded" &&
+        job.track_id === selectedTrack &&
+        (job.kind === "track_run" || job.kind === "external_repo_run")
+      ) {
+        const rows = extractGenerationalRows(job.kind, job.result_payload);
+        if (rows.length > 0) {
+          return { job, rows };
+        }
+      }
+    }
+    return null;
+  }, [recentJobsQuery.data?.items, selectedTrack]);
+
   if (detailQuery.isLoading) {
     return <LoadingState label={`Loading ${selectedTrack} metadata and schedules...`} />;
   }
@@ -151,10 +441,10 @@ export function TracksStudioPage({
   );
 
   return (
-    <div data-testid="page-tracks" className="space-y-5">
+    <div data-testid="page-tracks" className="space-y-4">
       {/* Track Segmented Switch & Mock/Live Mode Switch */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1">
+        <div className="pill-segmented inline-flex p-1">
           {(["track_a", "track_b"] as const).map((tid) => (
             <button
               key={tid}
@@ -166,20 +456,22 @@ export function TracksStudioPage({
                 setConflictInfo(null);
               }}
               className={clsx(
-                "rounded px-3 py-1.5 font-mono-tech text-xs font-semibold transition",
+                "rounded-xl px-3.5 py-1.5 font-mono-tech text-xs font-semibold transition",
                 selectedTrack === tid
                   ? tid === "track_a"
-                    ? "bg-[#38BDF8]/20 text-[#38BDF8]"
-                    : "bg-[#F59E0B]/20 text-[#F59E0B]"
+                    ? "btn-primary-soft text-white"
+                    : "bg-[#f59e0b] text-white shadow-xs"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               )}
             >
-              {tid === "track_a" ? "Track A · LLM" : "Track B · Vision"}
+              {tid === "track_a"
+                ? "Track A · LLM (Qwen · 3 Layers)"
+                : "Track B · Vision (DETR/SAM · 2 Layers · No Prompt)"}
             </button>
           ))}
         </div>
 
-        <div className="inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1">
+        <div className="pill-segmented inline-flex items-center p-1">
           <button
             type="button"
             data-testid="mode-switch-mock"
@@ -189,11 +481,18 @@ export function TracksStudioPage({
               setLiveConfirmed(false);
             }}
             className={clsx(
-              "rounded px-3 py-1.5 font-mono-tech text-xs font-semibold transition",
+              "rounded-xl px-3.5 py-1.5 font-mono-tech text-xs font-semibold transition",
               isMock
-                ? "bg-[var(--accent-valid)]/20 text-[var(--accent-valid)]"
+                ? "text-[var(--accent-valid)] shadow-xs"
                 : "text-[var(--text-secondary)]"
             )}
+            style={
+              isMock
+                ? {
+                    backgroundColor: "var(--pastel-mint-bg)",
+                  }
+                : undefined
+            }
           >
             MOCK
           </button>
@@ -203,10 +502,8 @@ export function TracksStudioPage({
             aria-label="Arm Live Execution Mode"
             onClick={() => setIsDangerModalOpen(true)}
             className={clsx(
-              "rounded px-3 py-1.5 font-mono-tech text-xs font-semibold transition",
-              !isMock
-                ? "bg-[var(--accent-danger)]/20 text-[var(--accent-danger)]"
-                : "text-[var(--text-secondary)]"
+              "rounded-xl px-3.5 py-1.5 font-mono-tech text-xs font-semibold transition",
+              !isMock ? "btn-danger-soft text-white" : "text-[var(--text-secondary)]"
             )}
           >
             LIVE {!isMock ? `($${liveBudgetUsd.toFixed(2)})` : ""}
@@ -418,26 +715,47 @@ export function TracksStudioPage({
                       onChange={(e) => setCliAgent(e.target.value)}
                       className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-xs"
                     >
-                      {(configQuery.data?.local_cli_agents ?? ["agy"]).map((ag) => (
-                        <option key={ag} value={ag}>
-                          {ag}
-                        </option>
-                      ))}
+                      {(configQuery.data?.local_cli_agents ?? ["agy"]).map((ag) => {
+                        const ready = envQuery.data?.local_cli_agent_available?.[ag];
+                        const suffix =
+                          ready === undefined
+                            ? ""
+                            : ready
+                              ? " (installed)"
+                              : " (not on PATH)";
+                        return (
+                          <option key={ag} value={ag}>
+                            {ag}
+                            {suffix}
+                          </option>
+                        );
+                      })}
                     </select>
+                    {envQuery.data?.local_cli_agent_available?.[cliAgent] === false ? (
+                      <div
+                        data-testid="cli-missing-hint"
+                        className="mt-1 text-[11px] text-[var(--accent-track-b)]"
+                      >
+                        {t(
+                          `CLI '${cliAgent}' is not currently detected on PATH.`,
+                          `当前 PATH 未检测到 CLI '${cliAgent}'，请先安装或切换其它智能体。`
+                        )}
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2 pt-1">
+          <div className="flex flex-wrap gap-2.5 pt-1">
             <button
               type="button"
               data-testid="btn-run-baseline"
               aria-label="Run Frozen Baseline"
               disabled={!selectedBenchmark || baselineMutation.isPending}
               onClick={() => baselineMutation.mutate()}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-3)] disabled:opacity-50"
+              className="btn-secondary-soft inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold"
             >
               <Play className="h-3.5 w-3.5 text-[var(--accent-valid)]" aria-hidden="true" />
               <span>{baselineMutation.isPending ? "Enqueuing..." : "Baseline"}</span>
@@ -449,7 +767,7 @@ export function TracksStudioPage({
               aria-label="Run Evolution Cycle"
               disabled={!selectedBenchmark || !isIslandIdValid || runMutation.isPending}
               onClick={() => runMutation.mutate()}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-[#38BDF8] px-3 py-2 text-xs font-semibold text-[#090B10] transition hover:opacity-90 disabled:opacity-50"
+              className="btn-primary-soft inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold"
             >
               <Zap className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{runMutation.isPending ? "Enqueuing..." : "Run Evolution"}</span>
@@ -524,8 +842,22 @@ export function TracksStudioPage({
                             </span>
                           ) : null}
                         </td>
-                        <td className="py-2 pr-3 font-mono-tech text-[11px] text-[var(--accent-track-a)]">
-                          {axis.mutable_files.join(", ")}
+                        <td className="py-2 pr-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            {axis.mutable_files.map((filePath, fileIdx) => (
+                              <button
+                                key={filePath}
+                                type="button"
+                                data-testid={`btn-inspect-axis-file-${idx}-${fileIdx}`}
+                                aria-label={`Inspect ${filePath}`}
+                                onClick={() => setInspectedFile(filePath)}
+                                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 font-mono-tech text-[11px] text-[var(--accent-track-a)] hover:border-[var(--accent-track-a)]"
+                              >
+                                <Code2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                <span>{filePath}</span>
+                              </button>
+                            ))}
+                          </div>
                         </td>
                         <td className="py-2 text-[var(--text-secondary)]">
                           {axis.description || "—"}
@@ -573,8 +905,539 @@ export function TracksStudioPage({
               })}
             </div>
           </section>
+
+          <section className="surface-card p-4" data-testid="external-repos-panel">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <GitBranch className="h-4 w-4 text-[var(--accent-track-a)]" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  External GitHub Training Repositories ({selectedTrack})
+                </h2>
+              </div>
+              <button
+                type="button"
+                data-testid="btn-open-external-modal"
+                aria-label="Mount External GitHub Training Repo"
+                onClick={openCreateExternalModal}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-3)]"
+              >
+                <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t("Mount Repo", "挂载外部仓库")}</span>
+              </button>
+            </div>
+
+            {extValidationMsg ? (
+              <div
+                data-testid="external-repo-validation-msg"
+                className="surface-inset mb-3 px-2.5 py-1.5 font-mono-tech text-[11px] text-[var(--text-secondary)]"
+              >
+                {extValidationMsg}
+              </div>
+            ) : null}
+
+            <div className="space-y-2">
+              {(externalReposQuery.data?.repos ?? [])
+                .filter((item) => item.spec.track_id === selectedTrack)
+                .map((item) => (
+                  <div
+                    key={item.spec.repo_id}
+                    data-testid={`external-repo-card-${item.spec.repo_id}`}
+                    className="surface-inset flex flex-col gap-2 p-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono-tech font-semibold text-[var(--text-primary)]">
+                            {item.spec.display_name}
+                          </span>
+                          <StatusBadge
+                            value={item.valid ? "MOUNTED" : "TEMPLATE"}
+                            variant={item.valid ? "valid" : "neutral"}
+                          />
+                          <StatusBadge
+                            value={item.is_builtin ? "BUILTIN" : "CUSTOM"}
+                            variant={item.is_builtin ? "neutral" : "track_a"}
+                          />
+                          <StatusBadge value={`${item.spec.mutable_axes.length} LAYERS`} />
+                        </div>
+                        <div className="font-mono-tech text-[11px] text-[var(--text-muted)]">
+                          {item.spec.repo_id} · family={item.spec.model_family} · license=
+                          {item.spec.license_spdx}
+                        </div>
+                        <div className="flex flex-wrap gap-1 font-mono-tech text-[10px] text-[var(--text-secondary)]">
+                          <span>modes: {item.spec.training_modes.join(", ")}</span>
+                          <span>·</span>
+                          <span>paradigms: {item.spec.learning_paradigms.join(", ")}</span>
+                        </div>
+                        <div className="truncate font-mono-tech text-[10px] text-[var(--text-muted)]">
+                          cmd: {item.spec.train_entrypoint.join(" ")}
+                        </div>
+                        {item.issues.length > 0 ? (
+                          <div className="text-[11px] text-[var(--accent-track-b)]">
+                            {item.issues.join("; ")}
+                          </div>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          data-testid={`btn-edit-ext-${item.spec.repo_id}`}
+                          aria-label={`Edit ${item.spec.repo_id}`}
+                          onClick={() => openEditExternalModal(item.spec)}
+                          className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                        >
+                          <Edit3 className="h-3 w-3" aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+                        {!item.is_builtin ? (
+                          <button
+                            type="button"
+                            data-testid={`btn-delete-ext-${item.spec.repo_id}`}
+                            aria-label={`Delete ${item.spec.repo_id}`}
+                            disabled={deleteExternalMutation.isPending}
+                            onClick={() => deleteExternalMutation.mutate(item.spec.repo_id)}
+                            className="inline-flex items-center gap-1 rounded border border-[var(--accent-danger)]/50 px-2 py-1 text-[11px] text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/15 disabled:opacity-40"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            <span>Delete</span>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          data-testid={`btn-validate-ext-${item.spec.repo_id}`}
+                          onClick={() => validateExternalMutation.mutate(item.spec)}
+                          className="rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                        >
+                          Validate
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`btn-run-ext-${item.spec.repo_id}`}
+                          disabled={runExternalMutation.isPending}
+                          onClick={() => runExternalMutation.mutate(item.spec.repo_id)}
+                          className="btn-primary-soft rounded-full px-3 py-1 text-[11px] font-semibold"
+                        >
+                          Run External Loop
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </section>
         </div>
       </div>
+
+      {latestComparison ? (
+        <GenerationalComparisonPanel
+          testId="tracks-generational-comparison"
+          title={t(
+            `Latest Generational Comparison (${selectedTrack})`,
+            `最近一次代际对比结果（${selectedTrack}）`
+          )}
+          subtitle={`${latestComparison.job.kind} · job ${latestComparison.job.job_id.slice(0, 12)}`}
+          rows={latestComparison.rows}
+        />
+      ) : null}
+
+      {/* White-Box Axis File Inspector Drawer */}
+      {inspectedFile ? (
+        <div
+          data-testid="axis-file-inspector"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Inspect ${inspectedFile}`}
+          className="fixed inset-y-3 right-3 z-40 flex w-[calc(100%-24px)] max-w-2xl flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] shadow-2xl"
+        >
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
+            <div className="min-w-0">
+              <div className="truncate font-mono-tech text-sm font-semibold text-[var(--text-primary)]">
+                {inspectedFile}
+              </div>
+              {axisFileQuery.data ? (
+                <div className="mt-0.5 flex flex-wrap gap-2 font-mono-tech text-[11px] text-[var(--text-muted)]">
+                  <span>axis: {axisFileQuery.data.axis_id}</span>
+                  <span>ref: {axisFileQuery.data.source_ref}</span>
+                  {axisFileQuery.data.evolve_start_line !== null &&
+                  axisFileQuery.data.evolve_end_line !== null ? (
+                    <span className="text-[var(--accent-valid)]">
+                      EVOLVE-BLOCK: L{axisFileQuery.data.evolve_start_line}–L
+                      {axisFileQuery.data.evolve_end_line}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              data-testid="btn-close-axis-inspector"
+              aria-label="Close Axis File Inspector"
+              onClick={() => setInspectedFile(null)}
+              className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-4 font-mono-tech text-xs">
+            {axisFileQuery.isLoading ? (
+              <LoadingState label="Loading white-box axis file..." />
+            ) : axisFileQuery.error ? (
+              <ErrorBanner error={axisFileQuery.error} title="Failed to Load Axis File" />
+            ) : axisFileQuery.data ? (
+              <div className="surface-inset overflow-x-auto bg-[var(--bg-canvas)] p-3">
+                {axisFileQuery.data.content.split(/\r?\n/).map((line, i) => {
+                  const lineNo = i + 1;
+                  const s = axisFileQuery.data?.evolve_start_line;
+                  const e = axisFileQuery.data?.evolve_end_line;
+                  const inEvolveBlock = s != null && e != null && lineNo >= s && lineNo <= e;
+                  return (
+                    <div
+                      key={lineNo}
+                      className={clsx(
+                        "flex gap-3 whitespace-pre px-1 leading-5",
+                        inEvolveBlock && "bg-[#10B981]/10"
+                      )}
+                    >
+                      <span className="w-8 shrink-0 select-none text-right text-[var(--text-muted)]">
+                        {lineNo}
+                      </span>
+                      <span
+                        className={
+                          inEvolveBlock
+                            ? "text-[var(--text-primary)]"
+                            : "text-[var(--text-secondary)]"
+                        }
+                      >
+                        {line}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {extModalOpen ? (
+        <div
+          data-testid="external-repo-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mount External GitHub Training Repo"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+        >
+          <div className="surface-card max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto p-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                {extEditingRepoId
+                  ? t(`Edit External Repo (${extEditingRepoId})`, `编辑外部训练仓库（${extEditingRepoId}）`)
+                  : t(
+                      `Mount External GitHub Training Repository (${selectedTrack})`,
+                      `挂载外部 GitHub 训练仓库（${selectedTrack}）`
+                    )}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close Mount External Repo Modal"
+                onClick={() => setExtModalOpen(false)}
+                className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {selectedTrack === "track_b" ? (
+              <div className="rounded border border-[var(--accent-track-b)]/40 bg-[var(--accent-track-b)]/10 px-3 py-1.5 text-[11px] text-[var(--text-secondary)]">
+                {t(
+                  "Track B enforces a maximum of 2 pure-training layers with zero prompt/harness layer.",
+                  "Track B（视觉基础模型）严格限制最多 2 层纯训练优化，不包含提示词/Harness 层。"
+                )}
+              </div>
+            ) : null}
+
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">Repo ID</label>
+                  <input
+                    type="text"
+                    data-testid="ext-repo-id-input"
+                    value={extRepoId}
+                    disabled={Boolean(extEditingRepoId)}
+                    onChange={(e) => setExtRepoId(e.target.value)}
+                    placeholder="my_qwen_or_detr_repo"
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">Display Name</label>
+                  <input
+                    type="text"
+                    data-testid="ext-display-name-input"
+                    value={extDisplayName}
+                    onChange={(e) => setExtDisplayName(e.target.value)}
+                    placeholder="Custom Training Repo"
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">Model Family</label>
+                  <input
+                    type="text"
+                    data-testid="ext-model-family-input"
+                    value={extModelFamily}
+                    onChange={(e) => setExtModelFamily(e.target.value)}
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">Git Ref</label>
+                  <input
+                    type="text"
+                    data-testid="ext-git-ref-input"
+                    value={extGitRef}
+                    onChange={(e) => setExtGitRef(e.target.value)}
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">License (SPDX)</label>
+                  <select
+                    data-testid="ext-license-select"
+                    value={extLicense}
+                    onChange={(e) => setExtLicense(e.target.value)}
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  >
+                    {ALLOWED_LICENSES.map((lic) => (
+                      <option key={lic} value={lic}>
+                        {lic}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    GitHub URL (https)
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="ext-github-url-input"
+                    value={extGithubUrl}
+                    onChange={(e) => setExtGithubUrl(e.target.value)}
+                    placeholder="https://github.com/org/repo"
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Local Mounted Path
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="ext-local-path-input"
+                    value={extLocalPath}
+                    onChange={(e) => setExtLocalPath(e.target.value)}
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[var(--text-secondary)]">
+                  Train Entrypoint Command
+                </label>
+                <input
+                  type="text"
+                  data-testid="ext-entrypoint-input"
+                  value={extEntrypoint}
+                  onChange={(e) => setExtEntrypoint(e.target.value)}
+                  className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Metrics JSON Path
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="ext-metrics-path-input"
+                    value={extMetricsPath}
+                    onChange={(e) => setExtMetricsPath(e.target.value)}
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Primary Score Key
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="ext-primary-key-input"
+                    value={extPrimaryKey}
+                    onChange={(e) => setExtPrimaryKey(e.target.value)}
+                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  />
+                </div>
+                <label className="mt-5 flex cursor-pointer items-center gap-2 text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={extHigherBetter}
+                    onChange={(e) => setExtHigherBetter(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#38BDF8]"
+                  />
+                  <span>higher_is_better</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 text-[var(--text-secondary)]">Training Modes</div>
+                  <div className="flex flex-wrap gap-2">
+                    {TRAINING_MODE_OPTIONS.map((mode) => (
+                      <label key={mode} className="flex items-center gap-1 font-mono-tech text-[11px]">
+                        <input
+                          type="checkbox"
+                          checked={extTrainingModes.includes(mode)}
+                          onChange={(e) => {
+                            setExtTrainingModes((prev) =>
+                              e.target.checked
+                                ? [...prev, mode]
+                                : prev.filter((item) => item !== mode)
+                            );
+                          }}
+                          className="h-3 w-3 accent-[#38BDF8]"
+                        />
+                        <span>{mode}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1 text-[var(--text-secondary)]">Learning Paradigms</div>
+                  <div className="flex flex-wrap gap-2">
+                    {LEARNING_PARADIGM_OPTIONS.map((paradigm) => (
+                      <label key={paradigm} className="flex items-center gap-1 font-mono-tech text-[11px]">
+                        <input
+                          type="checkbox"
+                          checked={extParadigms.includes(paradigm)}
+                          onChange={(e) => {
+                            setExtParadigms((prev) =>
+                              e.target.checked
+                                ? [...prev, paradigm]
+                                : prev.filter((item) => item !== paradigm)
+                            );
+                          }}
+                          className="h-3 w-3 accent-[#38BDF8]"
+                        />
+                        <span>{paradigm}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[var(--text-secondary)]">
+                  Mutable Axes ({extAxes.length}/{selectedTrack === "track_b" ? 2 : 3})
+                </div>
+                {extAxes.map((ax, idx) => (
+                  <div key={idx} className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={ax.axis_id}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setExtAxes((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, axis_id: val } : item))
+                        );
+                      }}
+                      className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-[11px]"
+                    />
+                    <input
+                      type="text"
+                      value={ax.mutable_files.join(", ")}
+                      onChange={(e) => {
+                        const files = e.target.value
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean);
+                        setExtAxes((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, mutable_files: files } : item
+                          )
+                        );
+                      }}
+                      className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-[11px]"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {extModalValidation ? (
+              <div
+                data-testid="ext-modal-validation-msg"
+                className="surface-inset px-2.5 py-1.5 font-mono-tech text-[11px] text-[var(--text-secondary)]"
+              >
+                {extModalValidation}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap justify-between gap-2">
+              <button
+                type="button"
+                data-testid="btn-modal-validate-ext"
+                disabled={
+                  !extRepoId.trim() ||
+                  !extDisplayName.trim() ||
+                  !extLocalPath.trim() ||
+                  validateExternalMutation.isPending
+                }
+                onClick={() => validateExternalMutation.mutate(buildExternalSpec())}
+                className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-3)] disabled:opacity-40"
+              >
+                {validateExternalMutation.isPending ? "Validating..." : "Validate Spec"}
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExtModalOpen(false)}
+                  className="rounded border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-submit-ext-repo"
+                  disabled={
+                    !extRepoId.trim() ||
+                    !extDisplayName.trim() ||
+                    !extLocalPath.trim() ||
+                    registerExternalMutation.isPending
+                  }
+                  onClick={() => registerExternalMutation.mutate(buildExternalSpec())}
+                  className="btn-primary-soft px-4 py-1.5 text-xs font-semibold"
+                >
+                  {registerExternalMutation.isPending
+                    ? "Saving..."
+                    : extEditingRepoId
+                      ? "Save Changes"
+                      : "Register Repo"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <LiveDangerModal
         isOpen={isDangerModalOpen}

@@ -38,7 +38,6 @@ _AXIS_FILENAMES: tuple[str, ...] = (
     "model_blocks.py",
     "loss_and_optim.py",
     "train_vision.py",
-    "export_and_kernel.py",
 )
 _BANNED_FRAMEWORKS: frozenset[str] = frozenset(
     {

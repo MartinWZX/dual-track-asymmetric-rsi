@@ -7,7 +7,6 @@ import http.client
 import json
 import os
 import re
-import secrets
 import shutil
 import signal
 import socket
@@ -236,7 +235,7 @@ def run_e2e_stack(
     """Launch ephemeral API + built Web Console in isolated temp workspace and run Playwright."""
     resolved_repo = repo_root.resolve()
     api_port, web_port = allocate_distinct_ports(2, host=host)
-    runtime_token = secrets.token_urlsafe(32)
+    runtime_token = ""
 
     api_proc: subprocess.Popen[str] | None = None
     web_proc: subprocess.Popen[str] | None = None

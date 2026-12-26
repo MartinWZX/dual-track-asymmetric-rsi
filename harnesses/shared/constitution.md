@@ -1,12 +1,20 @@
-# Cloud Research Constitution (Shared Safety & Minimal Egress)
+# Fixed Outer Coordinator Constitution (Part 1 Immutable Infrastructure)
 
-## 1. Minimal Cloud-Egress Boundary (`R-M4-EGRESS`)
+## 1. Two-Part Separation Principle
 
-Outbound requests to cloud planning endpoints MUST contain ONLY:
-- Aggregated benchmark metrics and error-bucket summaries (`FailureSliceSummary`).
+- **Part 1 (Stable Outer Coordinator — FROZEN)**: The external frontier AI agent CLIs (**Claude Code**, **Antigravity `agy`**, **Codex**, and compatible Web APIs) together with the track-specific systematic prompt suites under `harnesses/shared/`, `harnesses/track_a_llm/`, and `harnesses/track_b_vision/` form **immutable infrastructure**. They must NOT be mutated during training iterations, preventing outer/inner dual-variable coupling.
+- **Part 2 (Local Asymmetric Dual-Track Training Framework — EVOLVING)**: Focuses purely on **model training and objective training/evaluation metrics** (decoupled from downstream export and deployment).
+  - **Track A (Local LLM, e.g., Qwen)**: 3 optimization layers (`local_prompt_harness`, `data_and_training`, `model_arch_loss_optim`).
+  - **Track B (Local Foundation Vision, e.g., DETR / SAM)**: 2 training layers (`data_and_training`, `model_arch_loss_optim`) with **no prompt or harness layer**.
+  - **External GitHub Training Repositories**: Mounted through the standardized adapter interface so existing training repos join the exact same objective generational comparison loop.
+
+## 2. Minimal Cloud-Egress Boundary (`R-M4-EGRESS`)
+
+Outbound requests to cloud planning endpoints or local CLI agents MUST contain ONLY:
+- Aggregated benchmark metrics, generational comparison outcomes, and error-bucket summaries (`FailureSliceSummary`).
 - Sanitized paper evolution-diff triplets (`EvolutionDiffTriplet`) authored on or before the configured `knowledge_cutoff_date`.
-- Outer harness instruction templates from `harnesses/shared/` and the active track harness directory.
-- Source code snippets of the unlocked `allowed_files` for the active optimization axis.
+- Fixed outer harness instruction templates from `harnesses/shared/` and the active track harness directory.
+- Source code snippets of the unlocked `allowed_files` for the active optimization layer.
 
 Strictly forbidden in any outbound payload, prompt, rationale, or summary:
 - Raw validation or OOD sample texts, prompts, labels, or predictions.
@@ -14,9 +22,9 @@ Strictly forbidden in any outbound payload, prompt, rationale, or summary:
 - Validation answer file paths or ground-truth label fields.
 - Host machine absolute paths, usernames, private IPv4 addresses, proxy URLs, API keys, tokens, or non-whitelisted email addresses.
 
-## 2. Frozen Boundary & Single-Axis Discipline
+## 3. Frozen Boundary & Single-Layer Discipline
 
-- Propose edits ONLY to the unlocked `allowed_files` declared for the active `axis_id` in `configs/schedule_track_a.yaml` or `configs/schedule_track_b.yaml`.
-- Never propose edits to frozen scaffolding (`tracks/track_a_llm/runner.py`, `tracks/track_b_vision/runner.py`), `eval_readonly/`, `src/`, `configs/`, or `scripts/`.
-- Preserve `Scaffold-Owns-IO`: all file I/O, dataset loading, weight persistence, and ONNX export execution belong exclusively in frozen `runner.py`.
-- Keep changes minimal, mechanistic, and grounded in observed failure slices and retrieved evolution-diff triplets.
+- Propose edits ONLY to the unlocked `allowed_files` declared for the active `axis_id` in `configs/schedule_track_a.yaml`, `configs/schedule_track_b.yaml`, or the mounted external repository spec.
+- Never propose edits to frozen scaffolding (`tracks/track_a_llm/runner.py`, `tracks/track_b_vision/runner.py`), `eval_readonly/`, `src/`, `configs/`, `harnesses/`, or `scripts/`.
+- Preserve `Scaffold-Owns-IO`: all file I/O, dataset loading, and weight persistence belong exclusively in frozen `runner.py`.
+- Keep changes minimal, mechanistic, and strictly grounded in objective training metrics and generational comparisons.

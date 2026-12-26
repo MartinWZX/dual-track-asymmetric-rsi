@@ -321,8 +321,11 @@ def test_real_configs_load_and_validate_successfully() -> None:
 
     assert sched_a.track_id == TrackId.TRACK_A
     assert sched_b.track_id == TrackId.TRACK_B
-    assert len(sched_a.axes) >= 3
-    assert len(sched_b.axes) >= 3
+    assert len(sched_a.axes) == 3
+    assert len(sched_b.axes) == 2
+    for ax in sched_b.axes:
+        assert "prompt" not in ax.axis_id.lower()
+        assert "harness" not in ax.axis_id.lower()
 
     for bench_id, spec in bench.benchmarks.items():
         assert bench_id == spec.benchmark_id

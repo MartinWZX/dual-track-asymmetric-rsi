@@ -43,6 +43,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/external-repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List External Repos
+         * @description List configured and user-registered external GitHub training repositories.
+         */
+        get: operations["list_external_repos_api_v1_external_repos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/external-repos/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register External Repo
+         * @description Register or update an external GitHub training repository mount specification.
+         */
+        post: operations["register_external_repo_api_v1_external_repos_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/external-repos/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate External Repo
+         * @description Validate an external training repository mount spec without persisting it.
+         */
+        post: operations["validate_external_repo_api_v1_external_repos_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/external-repos/{repo_id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete External Repo
+         * @description Delete a user-registered external repo (or revert an overridden built-in template).
+         */
+        post: operations["delete_external_repo_api_v1_external_repos__repo_id__delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/external-repos/{repo_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run External Repo
+         * @description Enqueue an async generational comparison run for a mounted external training repo.
+         */
+        post: operations["run_external_repo_api_v1_external_repos__repo_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -483,6 +583,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tracks/{track_id}/axis-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Track Axis File
+         * @description Read a white-box evolvable axis target file and locate its EVOLVE-BLOCK.
+         */
+        get: operations["get_track_axis_file_api_v1_tracks__track_id__axis_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tracks/{track_id}/baseline": {
         parameters: {
             query?: never;
@@ -585,6 +705,50 @@ export interface components {
         /** ApiResponse[ExperimentDetailRecord] */
         ApiResponse_ExperimentDetailRecord_: {
             data?: components["schemas"]["ExperimentDetailRecord"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[ExternalRepoDeleteResponse] */
+        ApiResponse_ExternalRepoDeleteResponse_: {
+            data?: components["schemas"]["ExternalRepoDeleteResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[ExternalRepoListResponse] */
+        ApiResponse_ExternalRepoListResponse_: {
+            data?: components["schemas"]["ExternalRepoListResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[ExternalRepoStatusItem] */
+        ApiResponse_ExternalRepoStatusItem_: {
+            data?: components["schemas"]["ExternalRepoStatusItem"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[ExternalRepoValidateResponse] */
+        ApiResponse_ExternalRepoValidateResponse_: {
+            data?: components["schemas"]["ExternalRepoValidateResponse"] | null;
             error?: components["schemas"]["ApiErrorDetail"] | null;
             /** Ok */
             ok: boolean;
@@ -772,6 +936,17 @@ export interface components {
         /** ApiResponse[SystemConfigSummaryResponse] */
         ApiResponse_SystemConfigSummaryResponse_: {
             data?: components["schemas"]["SystemConfigSummaryResponse"] | null;
+            error?: components["schemas"]["ApiErrorDetail"] | null;
+            /** Ok */
+            ok: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Timestamp Utc */
+            timestamp_utc: string;
+        };
+        /** ApiResponse[TrackAxisFileResponse] */
+        ApiResponse_TrackAxisFileResponse_: {
+            data?: components["schemas"]["TrackAxisFileResponse"] | null;
             error?: components["schemas"]["ApiErrorDetail"] | null;
             /** Ok */
             ok: boolean;
@@ -1062,6 +1237,222 @@ export interface components {
             vram_scope: "process_nvml" | "device_fallback" | "cpu_mock_zero";
         };
         /**
+         * ExternalMetricsMapping
+         * @description Maps JSON keys emitted by an external training repo into standardized metrics.
+         */
+        ExternalMetricsMapping: {
+            /**
+             * Aux Metric Keys
+             * @default []
+             */
+            aux_metric_keys: string[];
+            /**
+             * Effective Fps Key
+             * @default effective_fps
+             */
+            effective_fps_key: string | null;
+            /**
+             * Error Buckets Key
+             * @default error_buckets
+             */
+            error_buckets_key: string;
+            /**
+             * Higher Is Better
+             * @default true
+             */
+            higher_is_better: boolean;
+            /**
+             * Peak Vram Mb Key
+             * @default peak_vram_mb
+             */
+            peak_vram_mb_key: string | null;
+            /**
+             * Primary Score Key
+             * @default primary_score
+             */
+            primary_score_key: string;
+            /**
+             * Train Loss Key
+             * @default train_loss
+             */
+            train_loss_key: string;
+            /**
+             * Val Loss Key
+             * @default val_loss
+             */
+            val_loss_key: string;
+        };
+        /**
+         * ExternalRepoDeleteResponse
+         * @description Outcome of deleting a user-registered external training repository.
+         */
+        ExternalRepoDeleteResponse: {
+            /** Deleted */
+            deleted: boolean;
+            /** Repo Id */
+            repo_id: string;
+            /**
+             * Restored Builtin
+             * @default false
+             */
+            restored_builtin: boolean;
+        };
+        /**
+         * ExternalRepoListResponse
+         * @description All configured and user-registered external training repositories.
+         */
+        ExternalRepoListResponse: {
+            /**
+             * Repos
+             * @default []
+             */
+            repos: components["schemas"]["ExternalRepoStatusItem"][];
+        };
+        /**
+         * ExternalRepoMountSpec
+         * @description Declarative mount specification for an external GitHub training repository.
+         */
+        ExternalRepoMountSpec: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Eval Entrypoint */
+            eval_entrypoint?: string[] | null;
+            /**
+             * Git Ref
+             * @default main
+             */
+            git_ref: string;
+            /** Github Url */
+            github_url?: string | null;
+            /**
+             * Learning Paradigms
+             * @default [
+             *       "supervised"
+             *     ]
+             */
+            learning_paradigms: string[];
+            /**
+             * License Spdx
+             * @default Apache-2.0
+             */
+            license_spdx: string;
+            /** Local Path */
+            local_path: string;
+            metrics_mapping?: components["schemas"]["ExternalMetricsMapping"];
+            /**
+             * Metrics Output Path
+             * @default metrics.json
+             */
+            metrics_output_path: string;
+            /**
+             * Model Family
+             * @default custom
+             */
+            model_family: string;
+            /** Mutable Axes */
+            mutable_axes: components["schemas"]["AxisSpec"][];
+            /** Repo Id */
+            repo_id: string;
+            track_id: components["schemas"]["TrackId"];
+            /** Train Entrypoint */
+            train_entrypoint: string[];
+            /**
+             * Training Modes
+             * @default [
+             *       "full_ft",
+             *       "peft_lora"
+             *     ]
+             */
+            training_modes: string[];
+        };
+        /**
+         * ExternalRepoRunRequest
+         * @description Request to execute bounded generational training rounds on an external repo.
+         */
+        ExternalRepoRunRequest: {
+            /** Cli Agent */
+            cli_agent?: string | null;
+            /**
+             * Confirm Live
+             * @default false
+             */
+            confirm_live: boolean;
+            /**
+             * Mock
+             * @default true
+             */
+            mock: boolean;
+            /**
+             * Mock Delay Ms
+             * @default 0
+             */
+            mock_delay_ms: number;
+            /** Model */
+            model?: string | null;
+            /** Provider */
+            provider?: ("mock" | "openai" | "anthropic" | "local_cli") | null;
+            /**
+             * Rounds
+             * @default 1
+             */
+            rounds: number;
+            /**
+             * Run Budget Usd
+             * @default 0
+             */
+            run_budget_usd: number;
+        };
+        /**
+         * ExternalRepoStatusItem
+         * @description Registered external GitHub training repository plus live mount validation status.
+         */
+        ExternalRepoStatusItem: {
+            /**
+             * Is Builtin
+             * @default false
+             */
+            is_builtin: boolean;
+            /**
+             * Issues
+             * @default []
+             */
+            issues: string[];
+            /** Mounted */
+            mounted: boolean;
+            spec: components["schemas"]["ExternalRepoMountSpec"];
+            /** Valid */
+            valid: boolean;
+        };
+        /**
+         * ExternalRepoValidateRequest
+         * @description Request to validate an external training repo mount spec without persisting.
+         */
+        ExternalRepoValidateRequest: {
+            spec: components["schemas"]["ExternalRepoMountSpec"];
+        };
+        /**
+         * ExternalRepoValidateResponse
+         * @description Result of validating an external training repo mount specification.
+         */
+        ExternalRepoValidateResponse: {
+            /**
+             * Issues
+             * @default []
+             */
+            issues: string[];
+            /** Mounted */
+            mounted: boolean;
+            /** Repo Id */
+            repo_id: string;
+            /** Valid */
+            valid: boolean;
+        };
+        /**
          * FsmStateRecord
          * @description Persisted M18 fsm_state table representation for one track.
          */
@@ -1138,6 +1529,11 @@ export interface components {
             timestamp_utc: string;
             /** Version */
             version: string;
+            /**
+             * Web Only Operations
+             * @default true
+             */
+            web_only_operations: boolean;
         };
         /**
          * JobCreateResponse
@@ -1154,7 +1550,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "knowledge_ingest" | "track_baseline" | "track_run";
+            kind: "knowledge_ingest" | "track_baseline" | "track_run" | "external_repo_run";
             /**
              * Status
              * @enum {string}
@@ -1185,7 +1581,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "knowledge_ingest" | "track_baseline" | "track_run";
+            kind: "knowledge_ingest" | "track_baseline" | "track_run" | "external_repo_run";
             /**
              * Progress
              * @default 0
@@ -1433,6 +1829,11 @@ export interface components {
          * @description Current M3/M18 FSM state keyed by TrackId.
          */
         MetaStateResponse: {
+            /**
+             * Outer Coordinator Frozen
+             * @default true
+             */
+            outer_coordinator_frozen: boolean;
             /** States */
             states: {
                 [key: string]: components["schemas"]["FsmStateRecord"];
@@ -1567,8 +1968,17 @@ export interface components {
             api_base_url_configured: boolean;
             /** Api Token Configured */
             api_token_configured: boolean;
+            /**
+             * Gpu Available
+             * @default false
+             */
+            gpu_available: boolean;
             /** Local Cli Agent */
             local_cli_agent: string;
+            /** Local Cli Agent Available */
+            local_cli_agent_available?: {
+                [key: string]: boolean;
+            };
             /** Openai Api Key Configured */
             openai_api_key_configured: boolean;
             /** Provider */
@@ -1583,6 +1993,11 @@ export interface components {
              * @enum {string}
              */
             sandbox_mode: "subprocess_pgroup" | "docker";
+            /**
+             * Webui Bundled
+             * @default false
+             */
+            webui_bundled: boolean;
         };
         /**
          * SystemConfigSummaryResponse
@@ -1624,6 +2039,11 @@ export interface components {
             min_trials: number;
             /** Min Valid Rate Floor */
             min_valid_rate_floor: number;
+            /**
+             * Outer Coordinator Frozen
+             * @default true
+             */
+            outer_coordinator_frozen: boolean;
             /** Run Budget Usd */
             run_budget_usd?: number | null;
             /**
@@ -1642,6 +2062,32 @@ export interface components {
             tracks: {
                 [key: string]: components["schemas"]["TrackSpec"];
             };
+            /**
+             * Web Only Operations
+             * @default true
+             */
+            web_only_operations: boolean;
+        };
+        /**
+         * TrackAxisFileResponse
+         * @description White-box source snapshot for a registered evolvable axis target file.
+         */
+        TrackAxisFileResponse: {
+            /** Axis Id */
+            axis_id: string;
+            /** Content */
+            content: string;
+            /** Evolve Block Content */
+            evolve_block_content?: string | null;
+            /** Evolve End Line */
+            evolve_end_line?: number | null;
+            /** Evolve Start Line */
+            evolve_start_line?: number | null;
+            /** File Path */
+            file_path: string;
+            /** Source Ref */
+            source_ref: string;
+            track_id: components["schemas"]["TrackId"];
         };
         /**
          * TrackBaselineRequest
@@ -1841,6 +2287,158 @@ export interface operations {
             };
         };
     };
+    list_external_repos_api_v1_external_repos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExternalRepoListResponse_"];
+                };
+            };
+        };
+    };
+    register_external_repo_api_v1_external_repos_register_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRepoValidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExternalRepoStatusItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validate_external_repo_api_v1_external_repos_validate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRepoValidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExternalRepoValidateResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_external_repo_api_v1_external_repos__repo_id__delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ExternalRepoDeleteResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_external_repo_api_v1_external_repos__repo_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRepoRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_JobCreateResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -1865,7 +2463,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: ("queued" | "running" | "succeeded" | "failed" | "cancelled") | null;
-                kind?: ("knowledge_ingest" | "track_baseline" | "track_run") | null;
+                kind?: ("knowledge_ingest" | "track_baseline" | "track_run" | "external_repo_run") | null;
                 limit?: number;
                 offset?: number;
             };
@@ -2502,6 +3100,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_TrackDetailResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_track_axis_file_api_v1_tracks__track_id__axis_file_get: {
+        parameters: {
+            query: {
+                file_path: string;
+                benchmark_id?: string | null;
+            };
+            header?: never;
+            path: {
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TrackAxisFileResponse_"];
                 };
             };
             /** @description Validation Error */

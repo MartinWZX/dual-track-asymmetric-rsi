@@ -229,9 +229,10 @@ def test_full_chain_system_knowledge_tracks_ledger_and_meta_e2e(tmp_path: Path) 
         assert costs_res.json()["data"]["total"] >= 3
         assert costs_res.json()["data"]["daily_budget_usd"] > 0.0
 
-        # 5. Meta: state -> ref-pinned harness -> propose -> evaluate -> meta-revisions
+        # 5. Meta: state -> ref-pinned harness -> frozen Part 1 rejects propose/evaluate (403)
         meta_state = client.get("/api/v1/meta/state", headers=_auth_headers())
         assert meta_state.status_code == 200
+        assert meta_state.json()["data"]["outer_coordinator_frozen"] is True
         assert meta_state.json()["data"]["states"]["track_a"]["status"] == "IDLE"
 
         harness_res = client.get(
@@ -253,16 +254,16 @@ def test_full_chain_system_knowledge_tracks_ledger_and_meta_e2e(tmp_path: Path) 
             },
             headers=_auth_headers(),
         )
-        assert propose_res.status_code == 200
-        assert propose_res.json()["data"]["fsm_state"]["status"] == "PENDING_AB_EVAL"
+        assert propose_res.status_code == 403
+        assert propose_res.json()["error"]["code"] == "READ_ONLY_VIOLATION"
 
         eval_res = client.post(
             "/api/v1/meta/evaluate",
             json={"track_id": "track_a", "benchmark_id": "ci_mock_a"},
             headers=_auth_headers(),
         )
-        assert eval_res.status_code == 200
-        assert eval_res.json()["data"]["decision"] == "INSUFFICIENT_TRIALS"
+        assert eval_res.status_code == 403
+        assert eval_res.json()["error"]["code"] == "READ_ONLY_VIOLATION"
 
         revs_res = client.get("/api/v1/ledger/meta-revisions", headers=_auth_headers())
         assert revs_res.status_code == 200
@@ -366,7 +367,9 @@ async def test_asgi_sse_resume_last_event_id_after_seq_conflict_and_cancel_lock_
         assert all(isinstance(ev_id, int) and ev_id > first_event_id for ev_id in resumed_ids)
         assert resumed_frames[-1]["event"] == "succeeded"
 
-        raw_mid_id = all_frames[-2]["id"]
+        seq_frames = [f for f in all_frames if isinstance(f.get("id"), int)]
+        assert len(seq_frames) >= 2
+        raw_mid_id = seq_frames[-2]["id"]
         assert isinstance(raw_mid_id, int)
         mid_event_id = raw_mid_id
         resumed_query = await client.get(
@@ -375,7 +378,7 @@ async def test_asgi_sse_resume_last_event_id_after_seq_conflict_and_cancel_lock_
         )
         assert resumed_query.status_code == 200
         query_frames = _parse_sse_frames(resumed_query.text)
-        assert [f["event"] for f in query_frames] == ["succeeded"]
+        assert [f["event"] for f in query_frames if isinstance(f.get("id"), int)] == ["succeeded"]
 
 
 def test_reconcile_interrupted_jobs_on_startup_releases_locks(tmp_path: Path) -> None:

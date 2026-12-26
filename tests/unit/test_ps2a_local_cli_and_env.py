@@ -620,10 +620,16 @@ body = src_text[i0:i1]
 
 # Distinct authentic model edits per target file (NOT _mutate_first_unit_float_body)
 if target.endswith("data_augment.py"):
-    patched = body.replace(
-        "DEFAULT_SCALE_JITTER: float = 0.25",
-        "DEFAULT_SCALE_JITTER: float = 0.41",
-    )
+    if "DEFAULT_SCALE_JITTER: float = 0.25" in body:
+        patched = body.replace(
+            "DEFAULT_SCALE_JITTER: float = 0.25",
+            "DEFAULT_SCALE_JITTER: float = 0.41",
+        )
+    else:
+        patched = body.replace(
+            "DEFAULT_SCALE_JITTER: float = 0.41",
+            "DEFAULT_SCALE_JITTER: float = 0.52",
+        )
 elif target.endswith("model_blocks.py"):
     patched = body.replace(
         "DEFAULT_RESIDUAL_GATE_ALPHA: float = 0.65",
@@ -631,8 +637,8 @@ elif target.endswith("model_blocks.py"):
     )
 else:
     patched = body.replace(
-        "DEFAULT_INT8_CALIBRATION_SCALE: float = 0.85",
-        "DEFAULT_INT8_CALIBRATION_SCALE: float = 0.62",
+        "DEFAULT_FOCAL_ALPHA: float = 0.25",
+        "DEFAULT_FOCAL_ALPHA: float = 0.42",
     )
 
 hypothesis = {
@@ -847,9 +853,19 @@ print(json.dumps({"response": json.dumps(hyp)}))
     )
     cfg_file.write_text(cfg_text, encoding="utf-8")
 
-    # Verify CLI --provider and --cli-agent options are wired in `rsi run`.
+    # Verify provider and cli_agent options are wired via the WebUI API schema (Web-Only mode).
+    from src.contracts.schemas.api import TrackRunRequest
+
+    req = TrackRunRequest(
+        benchmark_id="ci_mock_a",
+        provider="local_cli",
+        cli_agent="agy",
+        mock=False,
+        confirm_live=True,
+        run_budget_usd=1.0,
+    )
+    assert req.provider == "local_cli"
+    assert req.cli_agent == "agy"
+
     runner = CliRunner()
-    help_res = runner.invoke(cli_mod.app, ["run", "--help"])
-    assert help_res.exit_code == 0
-    assert "--provider" in help_res.output
-    assert "--cli-agent" in help_res.output
+    assert runner.invoke(cli_mod.app, ["run", "--help"]).exit_code != 0

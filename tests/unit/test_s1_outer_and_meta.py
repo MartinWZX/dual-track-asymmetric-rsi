@@ -122,6 +122,7 @@ def _make_system_config(
         min_valid_rate_floor=min_valid_rate_floor,
         knowledge_cutoff_date="2026-01-01",
         tracks=tracks,
+        outer_coordinator_frozen=False,
     )
 
 

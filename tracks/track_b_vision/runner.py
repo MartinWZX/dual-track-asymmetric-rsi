@@ -1,10 +1,8 @@
-"""Frozen [ABS-RO] Two-Phase CLI runner converging all I/O and optional ONNX export for S5."""
+"""Frozen [ABS-RO] Two-Phase CLI runner converging all I/O for Track B Vision (no export layer)."""
 
 from __future__ import annotations
 
 import argparse
-import importlib
-import inspect
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -16,10 +14,15 @@ from .data_augment import (
     build_augment_recipe,
     compute_augment_gain,
 )
-from .export_and_kernel import KernelRecipe, decode_and_calibrate_boxes
 from .loss_and_optim import LossAndOptimConfig, compute_focal_box_loss, compute_optim_alignment
 from .model_blocks import DepthwiseMixBlock, VisionBlockConfig, compute_block_capacity_factor
 from .train_vision import TrainRecipe, run_vision_training_loop
+
+_BOX_DECODE_SCALE: float = 0.85
+_BOX_CONF_THRESHOLD: float = 0.35
+_BOX_NMS_IOU_THRESHOLD: float = 0.50
+_BOX_SOFT_NMS_SIGMA: float = 0.40
+_BOX_TOP_K: int = 5
 
 _LABEL_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("traffic_signal", "signal", "traffic light", "amber", "red light"), "traffic_signal"),
@@ -85,46 +88,85 @@ def _load_slice_weights(slices_path: Path | None) -> dict[str, float]:
     return {k: v / total for k, v in sorted(counts.items())}
 
 
-def _try_optional_onnx_export(
-    artifact_out: Path,
-    kernel_cfg: KernelRecipe,
-    mock: bool,
-) -> dict[str, object]:
-    if mock:
-        return {"onnx_exported": False, "mode": "cpu_mock"}
-    try:
-        torch_mod = importlib.import_module("torch")
-        onnx_mod = importlib.import_module("onnx")
-    except ImportError:
-        return {"onnx_exported": False, "mode": "optional_deps_unavailable"}
+def _cxcywh_to_xyxy(box: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    cx, cy, w, h = box
+    half_w = max(1.0, w) * 0.5
+    half_h = max(1.0, h) * 0.5
+    return (cx - half_w, cy - half_h, cx + half_w, cy + half_h)
 
-    nn_mod = getattr(torch_mod, "nn", None)
-    onnx_ns = getattr(torch_mod, "onnx", None)
-    if nn_mod is None or onnx_ns is None:
-        return {"onnx_exported": False, "mode": "torch_onnx_unavailable"}
 
-    linear_cls = nn_mod.Linear
-    model = linear_cls(4, 4)
-    dummy_input = torch_mod.zeros(1, 4)
-    onnx_path = artifact_out / "model.onnx"
-    export_fn = onnx_ns.export
-    export_kwargs: dict[str, object] = {
-        "opset_version": kernel_cfg.opset_version,
-        "input_names": ["features"],
-        "output_names": ["logits"],
-    }
-    if "dynamo" in inspect.signature(export_fn).parameters:
-        export_kwargs["dynamo"] = False
-    export_fn(
-        model,
-        dummy_input,
-        str(onnx_path),
-        **export_kwargs,
-    )
-    checker = getattr(onnx_mod, "checker", None)
-    if checker is not None:
-        checker.check_model(str(onnx_path))
-    return {"onnx_exported": True, "onnx_file": onnx_path.name}
+def _pairwise_iou(
+    box_a: tuple[float, float, float, float],
+    box_b: tuple[float, float, float, float],
+) -> float:
+    ax1, ay1, ax2, ay2 = box_a
+    bx1, by1, bx2, by2 = box_b
+    ix1 = max(ax1, bx1)
+    iy1 = max(ay1, by1)
+    ix2 = min(ax2, bx2)
+    iy2 = min(ay2, by2)
+    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    if inter <= 0.0:
+        return 0.0
+    area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
+    area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
+    union = area_a + area_b - inter
+    return inter / union if union > 0.0 else 0.0
+
+
+def _apply_soft_nms(
+    boxes: list[tuple[float, float, float, float]],
+    scores: list[float],
+) -> list[tuple[tuple[float, float, float, float], float]]:
+    candidates: list[tuple[tuple[float, float, float, float], float]] = [
+        (box, float(score)) for box, score in zip(boxes, scores, strict=True)
+    ]
+    kept: list[tuple[tuple[float, float, float, float], float]] = []
+    sigma = max(0.05, _BOX_SOFT_NMS_SIGMA)
+    while candidates and len(kept) < _BOX_TOP_K:
+        best_idx = 0
+        best_score = -1.0
+        for idx, (_, score_val) in enumerate(candidates):
+            if score_val > best_score:
+                best_score = score_val
+                best_idx = idx
+        best_box, _ = candidates.pop(best_idx)
+        if best_score < _BOX_CONF_THRESHOLD and kept:
+            continue
+        kept.append((best_box, best_score))
+        updated: list[tuple[tuple[float, float, float, float], float]] = []
+        for other_box, other_score in candidates:
+            iou = _pairwise_iou(best_box, other_box)
+            if iou > _BOX_NMS_IOU_THRESHOLD:
+                other_score *= math.exp(-(iou * iou) / sigma)
+            if other_score >= _BOX_CONF_THRESHOLD * 0.5:
+                updated.append((other_box, other_score))
+        candidates = updated
+    return kept
+
+
+def _decode_boxes(
+    raw_boxes: list[tuple[float, float, float, float]],
+    raw_scores: list[float],
+    width: float,
+    height: float,
+) -> list[list[float]]:
+    xyxy_boxes: list[tuple[float, float, float, float]] = []
+    for cx, cy, bw, bh in raw_boxes:
+        x1, y1, x2, y2 = _cxcywh_to_xyxy((cx, cy, bw * _BOX_DECODE_SCALE, bh * _BOX_DECODE_SCALE))
+        clipped = (
+            round(max(0.0, min(width - 1.0, x1)), 3),
+            round(max(0.0, min(height - 1.0, y1)), 3),
+            round(max(1.0, min(width, x2)), 3),
+            round(max(1.0, min(height, y2)), 3),
+        )
+        if clipped[2] <= clipped[0]:
+            clipped = (clipped[0], clipped[1], min(width, clipped[0] + 2.0), clipped[3])
+        if clipped[3] <= clipped[1]:
+            clipped = (clipped[0], clipped[1], clipped[2], min(height, clipped[1] + 2.0))
+        xyxy_boxes.append(clipped)
+    filtered = _apply_soft_nms(xyxy_boxes, raw_scores)
+    return [[box[0], box[1], box[2], box[3]] for box, _ in filtered]
 
 
 def _infer_label(prompt: str, projected: list[float]) -> str:
@@ -173,7 +215,7 @@ def run_train(
     slices_path: Path | None = None,
     mock: bool = False,
 ) -> None:
-    """Phase 1: train/calibrate Track B state into directory artifact_out."""
+    """Phase 1: train/calibrate Track B pure-training state into directory artifact_out."""
     _assert_expected_root(expected_root)
     _validate_train_data_path(train_data)
 
@@ -188,11 +230,8 @@ def run_train(
     loss_align = compute_optim_alignment(loss_cfg)
     train_cfg = TrainRecipe()
     train_state = run_vision_training_loop(train_rows, slice_weights, train_cfg)
-    kernel_cfg = KernelRecipe()
 
     artifact_out.mkdir(parents=True, exist_ok=True)
-    export_status = _try_optional_onnx_export(artifact_out, kernel_cfg, mock=mock)
-
     combined_scale = round(
         0.30
         + 0.20 * aug_gain
@@ -204,22 +243,17 @@ def run_train(
     manifest: dict[str, object] = {
         "track_id": "track_b",
         "mock": mock,
+        "training_mode": train_cfg.training_mode,
+        "learning_paradigm": train_cfg.learning_paradigm,
+        "backbone_family": block_cfg.backbone_family,
+        "head_type": block_cfg.head_type,
         "slice_weights": slice_weights,
         "aug_gain": aug_gain,
         "block_factor": block_factor,
         "loss_align": loss_align,
+        "train_loss": train_state["train_loss"],
         "train_state": train_state,
         "combined_scale": combined_scale,
-        "kernel_recipe": {
-            "opset_version": kernel_cfg.opset_version,
-            "quant_bits": kernel_cfg.quant_bits,
-            "int8_calibration_scale": kernel_cfg.int8_calibration_scale,
-            "confidence_threshold": kernel_cfg.confidence_threshold,
-            "nms_iou_threshold": kernel_cfg.nms_iou_threshold,
-            "soft_nms_sigma": kernel_cfg.soft_nms_sigma,
-            "top_k": kernel_cfg.top_k,
-        },
-        "export_status": export_status,
     }
     (artifact_out / "manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n",
@@ -274,7 +308,6 @@ def run_infer(
     loss_align = compute_optim_alignment(loss_cfg)
     train_cfg = TrainRecipe()
     live_train_state = run_vision_training_loop([], slice_weights, train_cfg)
-    kernel_cfg = KernelRecipe()
 
     box_scale = float(train_state.get("box_scale", live_train_state["box_scale"]))
     shift_x = float(train_state.get("box_shift_x", live_train_state["box_shift_x"]))
@@ -324,13 +357,7 @@ def run_infer(
             raw_boxes.append((cx, cy, bw, bh))
             raw_scores.append(max(0.1, score_base - 0.03 * float(idx)))
 
-        boxes = decode_and_calibrate_boxes(
-            raw_boxes,
-            raw_scores,
-            float(width),
-            float(height),
-            kernel_cfg,
-        )
+        boxes = _decode_boxes(raw_boxes, raw_scores, float(width), float(height))
         pred_row = {
             "sample_id": sample_id,
             "prediction": {

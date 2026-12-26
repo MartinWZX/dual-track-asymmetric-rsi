@@ -76,26 +76,12 @@ def _minimal_content_for(rel_path: str, stage: str) -> str:
             "| :--- | :--- | :--- | :--- |\n"
         )
     if rel_path == "src/cli.py":
-        cmds = (
-            "def verify() -> int:\n"
-            "    return 0\n\n"
-            "def ingest() -> int:\n"
-            "    return 0\n\n"
-            "def baseline() -> int:\n"
-            "    return 0\n\n"
-            "def run() -> int:\n"
-            "    return 0\n\n"
-            "def report() -> int:\n"
+        return (
+            "def main() -> None:\n"
+            "    return None\n\n"
+            "def serve() -> int:\n"
             "    return 0\n"
         )
-        if _milestone_num(stage) >= 12:
-            cmds += (
-                "\ndef serve() -> int:\n"
-                "    return 0\n\n"
-                "def export_openapi() -> int:\n"
-                "    return 0\n"
-            )
-        return cmds
     if rel_path in {"docs/FRONTEND_INTEGRATION.md", "docs/FRONTEND_INTEGRATION.en.md"}:
         return (
             "[简体中文](./FRONTEND_INTEGRATION.md) | [English](./FRONTEND_INTEGRATION.en.md)\n\n"
@@ -126,8 +112,8 @@ def _minimal_content_for(rel_path: str, stage: str) -> str:
     if rel_path.endswith(".svg"):
         return '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n'
     if rel_path.endswith(".md"):
-        if rel_path == "docs/MILESTONE_PLAYBOOK.md" and _milestone_num(stage) >= 7:
-            return "# Playbook\n\nRun `rsi verify/ingest/baseline/run/report`.\n"
+        if rel_path == "docs/MILESTONE_PLAYBOOK.md" and _milestone_num(stage) >= 12:
+            return "# Playbook\n\nRun `rsi serve`.\n"
         return "# Clean Document\n"
     if rel_path == ".gitignore":
         return ".env\n__pycache__/\n.venv/\nworkspace/\nHANDOFF.md\n.agents/handoff/\n"
@@ -226,41 +212,35 @@ def _all_prefixes() -> Sequence[str]:
 def test_registry_exact_151_baseline_and_ms16_milestone_counts() -> None:
     expected_counts = {
         "ms0": 29,
-        "ms1": 23,
-        "ms2": 17,
+        "ms1": 25,
+        "ms2": 18,
         "ms3": 6,
         "ms4": 14,
         "ms5": 9,
-        "ms6": 17,
+        "ms6": 16,
         "ms7": 17,
         "ms8": 1,
         "ms9": 2,
         "ms10": 1,
         "ms11": 15,
-        "ms12": 26,
+        "ms12": 27,
         "ms13": 8,
         "ms15": 8,
-        "ms16": 2,
+        "ms16": 3,
     }
     actual_counts: dict[str, int] = {}
     for ms in FILE_MILESTONE_REGISTRY.values():
         actual_counts[ms] = actual_counts.get(ms, 0) + 1
     assert actual_counts == expected_counts
     baseline_ms0_ms11 = sum(v for k, v in actual_counts.items() if _milestone_num(k) <= 11)
-    assert baseline_ms0_ms11 == 151
-    assert len(FILE_MILESTONE_REGISTRY) == 195
+    assert baseline_ms0_ms11 == 153
+    assert len(FILE_MILESTONE_REGISTRY) == 199
     assert FILE_MILESTONE_REGISTRY[".github/workflows/ci.yml"] == "ms11"
     assert FILE_MILESTONE_REGISTRY["THIRD_PARTY_NOTICES.md"] == "ms12"
     assert FILE_MILESTONE_REGISTRY["tests/unit/test_ci_workflows.py"] == "ms16"
     assert FILE_MILESTONE_REGISTRY["start.sh"] == "ms16"
     assert CLI_SUBCOMMAND_MILESTONE_REGISTRY == {
-        "verify": "ms7",
-        "ingest": "ms7",
-        "baseline": "ms7",
-        "run": "ms7",
-        "report": "ms7",
         "serve": "ms12",
-        "export-openapi": "ms12",
     }
     assert FRONTEND_PREFIX_MILESTONE_REGISTRY["frontend/src/"] == "ms13"
     assert FRONTEND_PREFIX_MILESTONE_REGISTRY["frontend/e2e/"] == "ms14"
@@ -625,50 +605,43 @@ def test_r_audit_4_evolve_block_pairing_and_schedule_stage_awareness(tmp_path: P
 
 
 def test_r_audit_4_cli_subcommand_verification_at_ms7_and_ms10(tmp_path: Path) -> None:
-    repo = _init_stage_repo(tmp_path, "ms7")
+    repo = _init_stage_repo(tmp_path, "ms12")
     ok_res = run_consistency_audit(
         repo,
-        "ms7",
+        "ms12",
         base_ref="main",
         allowed_prefixes=_all_prefixes(),
     )
     assert ok_res.passed
 
-    # Remove `report` subcommand from src/cli.py while doc still cites slash shorthand
+    # Remove `serve` subcommand from src/cli.py while doc still cites `rsi serve`
     (repo / "src" / "cli.py").write_text(
-        "def verify() -> int:\n"
-        "    return 0\n\n"
-        "def ingest() -> int:\n"
-        "    return 0\n\n"
-        "def baseline() -> int:\n"
-        "    return 0\n\n"
-        "def run() -> int:\n"
-        "    return 0\n",
+        "def main() -> None:\n    return None\n",
         encoding="utf-8",
     )
-    bad_ms7 = run_consistency_audit(
+    bad_ms12 = run_consistency_audit(
         repo,
-        "ms7",
+        "ms12",
         base_ref="main",
         allowed_prefixes=_all_prefixes(),
     )
-    assert not bad_ms7.passed
-    assert any(f.rule_id == "R-AUDIT-4" for f in bad_ms7.findings)
+    assert not bad_ms12.passed
+    assert any(f.rule_id == "R-AUDIT-4" for f in bad_ms12.findings)
 
-    # Verify ms10 >= ms7 (not treated as ms1 lexicographically)
-    repo_ms10 = _init_stage_repo(tmp_path / "r10", "ms10")
-    (repo_ms10 / "src" / "cli.py").write_text(
-        "def verify() -> int:\n    return 0\n",
+    # Doc citing removed operational CLI subcommand fails R-AUDIT-4
+    repo_bad_doc = _init_stage_repo(tmp_path / "r_doc", "ms12")
+    (repo_bad_doc / "docs" / "MILESTONE_PLAYBOOK.md").write_text(
+        "# Playbook\n\nRun `rsi run` or `rsi report`.\n",
         encoding="utf-8",
     )
-    bad_ms10 = run_consistency_audit(
-        repo_ms10,
-        "ms10",
+    bad_doc = run_consistency_audit(
+        repo_bad_doc,
+        "ms12",
         base_ref="main",
         allowed_prefixes=_all_prefixes(),
     )
-    assert not bad_ms10.passed
-    assert any(f.rule_id == "R-AUDIT-4" for f in bad_ms10.findings)
+    assert not bad_doc.passed
+    assert any(f.rule_id == "R-AUDIT-4" for f in bad_doc.findings)
 
 
 def test_r_audit_4_bilingual_readme_gate_and_layout_warning(tmp_path: Path) -> None:
@@ -1343,7 +1316,7 @@ def test_ms12_gate_upgrades_api_layer_frontend_and_package_lock(tmp_path: Path) 
         "# API Spec\n\n"
         "Health route: [Health](/api/v1/health)\n"
         "Future UI: `frontend/src/App.tsx` and `deploy/nginx.conf`\n"
-        "CLI: `rsi serve` and `rsi export-openapi`\n",
+        "CLI: `rsi serve`\n",
         encoding="utf-8",
     )
     ok_ms12 = run_consistency_audit(

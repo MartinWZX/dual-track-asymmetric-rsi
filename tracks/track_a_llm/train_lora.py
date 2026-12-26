@@ -13,8 +13,10 @@ DEFAULT_GRAD_CLIP_NORM: float = 0.85
 
 @dataclass(frozen=True)
 class LoraTrainRecipe:
-    """Pure-compute LoRA adapter and KL-regularized training hyperparameters."""
+    """Pure-compute Full FT / PEFT and SFT / RL / self-supervised training recipe."""
 
+    training_mode: str = "peft_lora"
+    learning_paradigm: str = "sft"
     lora_rank: int = 16
     lora_alpha: float = 32.0
     kl_penalty_beta: float = DEFAULT_KL_PENALTY_BETA
@@ -56,9 +58,22 @@ def run_lora_training_loop(
         policy_state = policy_state + 0.25 * lr_scale * (raw_grad - kl_reg)
         running_loss = 0.85 * running_loss + 0.15 * abs(target - policy_state)
 
+    mode_bonus = 0.02 if recipe.training_mode == "full_ft" else 0.0
+    paradigm_bonus = (
+        0.04
+        if recipe.learning_paradigm in {"grpo", "ppo", "dpo"}
+        else (0.02 if recipe.learning_paradigm in {"unsupervised", "self_supervised"} else 0.0)
+    )
     adapter_scale = max(
         0.20,
-        min(1.50, 0.45 * recipe.kl_penalty_beta + 0.30 * policy_state + 0.10 * rank_ratio),
+        min(
+            1.50,
+            0.45 * recipe.kl_penalty_beta
+            + 0.30 * policy_state
+            + 0.10 * rank_ratio
+            + mode_bonus
+            + paradigm_bonus,
+        ),
     )
     kl_alignment = max(
         0.10,

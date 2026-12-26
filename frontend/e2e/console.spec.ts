@@ -1,13 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-function requireE2EToken(): string {
-  const token = (process.env.E2E_API_TOKEN ?? "").trim();
-  if (!token) {
-    throw new Error("E2E_API_TOKEN environment variable is required for Playwright E2E.");
-  }
-  return token;
-}
-
 function attachRuntimeWatchers(page: Page): {
   assertClean: () => void;
 } {
@@ -31,51 +23,24 @@ function attachRuntimeWatchers(page: Page): {
   };
 }
 
-async function unlockConsole(page: Page, token: string): Promise<void> {
+async function openConsole(page: Page): Promise<void> {
   await page.goto("/");
-  await expect(page.getByTestId("auth-modal")).toBeVisible();
-  await page.getByTestId("auth-token-input").fill(token);
-  await page.getByTestId("auth-submit-btn").click();
-  await expect(page.getByTestId("auth-modal")).toBeHidden();
+  await expect(page.getByTestId("auth-modal")).toHaveCount(0);
   await expect(page.getByTestId("page-overview")).toBeVisible();
 }
 
 test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => {
-  test("1. Auth Lockscreen & 401 Rejection without retry storm", async ({ page }) => {
+  test("1. Direct Entry Without Login Wall & Health Check", async ({ page }) => {
     const watchers = attachRuntimeWatchers(page);
-    const token = requireE2EToken();
 
-    let configCalls = 0;
-    page.on("request", (req) => {
-      if (req.url().endsWith("/api/v1/config")) {
-        configCalls += 1;
-      }
-    });
-
-    await page.goto("/");
-    await expect(page.getByTestId("auth-modal")).toBeVisible();
-
-    // Wrong token -> 401, stays locked, zero retry storm
-    await page.getByTestId("auth-token-input").fill("invalid-token-redteam");
-    const badRespPromise = page.waitForResponse(
+    const cfgPromise = page.waitForResponse(
       (r) => r.url().endsWith("/api/v1/config") && r.request().method() === "GET"
     );
-    await page.getByTestId("auth-submit-btn").click();
-    const badResp = await badRespPromise;
-    expect(badResp.status()).toBe(401);
-    await expect(page.getByTestId("error-banner")).toContainText("401");
-    await expect(page.getByTestId("auth-modal")).toBeVisible();
-    await page.waitForTimeout(300);
-    expect(configCalls).toBe(1);
-
-    // Valid token -> 200 and enters dashboard
-    await page.getByTestId("auth-token-input").fill(token);
-    const okRespPromise = page.waitForResponse(
-      (r) => r.url().endsWith("/api/v1/config") && r.status() === 200
-    );
-    await page.getByTestId("auth-submit-btn").click();
-    await okRespPromise;
-    await expect(page.getByTestId("auth-modal")).toBeHidden();
+    await page.goto("/");
+    const cfgResp = await cfgPromise;
+    expect(cfgResp.status()).toBe(200);
+    await expect(page.getByTestId("auth-modal")).toHaveCount(0);
+    await expect(page.getByTestId("btn-lock-session")).toHaveCount(0);
     await expect(page.getByTestId("page-overview")).toBeVisible();
 
     watchers.assertClean();
@@ -83,14 +48,23 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
 
   test("2 & 3. Global Shell Controls, Manifest Verify & Overview Page", async ({ page }) => {
     const watchers = attachRuntimeWatchers(page);
-    await unlockConsole(page, requireE2EToken());
+    await openConsole(page);
 
-    // Theme toggle dark <-> light <-> dark
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await page.getByTestId("btn-theme-toggle").click();
+    // Theme toggle light <-> dark <-> light
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await page.getByTestId("btn-theme-toggle").click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.getByTestId("btn-theme-toggle").click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+    // Web-Only badge visible & Locale toggle EN <-> 中文 <-> EN
+    await expect(page.getByTestId("web-only-badge")).toHaveText("WEB-ONLY");
+    await expect(page.getByTestId("topbar-breadcrumb")).toHaveText("Overview");
+    await page.getByTestId("btn-locale-toggle").click();
+    await expect(page.getByTestId("topbar-breadcrumb")).toHaveText("总览");
+    await expect(page.getByTestId("web-only-badge")).toHaveText("仅限网页端");
+    await page.getByTestId("btn-locale-toggle").click();
+    await expect(page.getByTestId("topbar-breadcrumb")).toHaveText("Overview");
 
     // Sidebar collapse / expand
     await expect(page.getByTestId("app-sidebar")).toHaveCSS("width", "224px");
@@ -103,7 +77,7 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     const routeChecks: Array<[string, string, string]> = [
       ["nav-tracks", "Tracks Studio", "page-tracks"],
       ["nav-pareto", "Pareto & Ledger", "page-pareto"],
-      ["nav-meta", "Meta & Harness", "page-meta"],
+      ["nav-meta", "Outer Coordinator", "page-meta"],
       ["nav-knowledge", "Knowledge", "page-knowledge"],
       ["nav-jobs", "Jobs & Stream", "page-jobs"],
       ["nav-overview", "Overview", "page-overview"],
@@ -154,7 +128,7 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
 
   test("4. Knowledge Ingest Quarantine & Hyphenated FTS5 Search", async ({ page }) => {
     const watchers = attachRuntimeWatchers(page);
-    await unlockConsole(page, requireE2EToken());
+    await openConsole(page);
 
     await page.getByTestId("nav-knowledge").click();
     await expect(page.getByTestId("page-knowledge")).toBeVisible();
@@ -197,7 +171,7 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     page,
   }) => {
     const watchers = attachRuntimeWatchers(page);
-    await unlockConsole(page, requireE2EToken());
+    await openConsole(page);
 
     await page.getByTestId("nav-tracks").click();
     await expect(page.getByTestId("page-tracks")).toBeVisible();
@@ -218,9 +192,42 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     expect(baseResp.status()).toBe(202);
     await expect(page.getByTestId("sse-drawer")).toContainText("succeeded");
 
+    // External GitHub Training Repos panel visible (Qwen template on track_a)
+    await expect(page.getByTestId("external-repos-panel")).toBeVisible();
+    await expect(
+      page.getByTestId("external-repo-card-qwen_official_finetune")
+    ).toBeVisible();
+    const extRunPromise = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/api/v1/external-repos/qwen_official_finetune/run") &&
+        r.request().method() === "POST"
+    );
+    await page.getByTestId("btn-run-ext-qwen_official_finetune").click();
+    expect((await extRunPromise).status()).toBe(202);
+    await expect(page.getByTestId("sse-drawer")).toContainText("succeeded");
+
     // Expand Diagnostics
     await page.getByTestId("btn-toggle-diagnostics").click();
     await expect(page.getByTestId("track-launcher")).toContainText("tracks.track_a_llm.runner");
+
+    // White-Box Axis File Inspector
+    await page.getByTestId("btn-inspect-axis-file-0-0").click();
+    await expect(page.getByTestId("axis-file-inspector")).toBeVisible();
+    await expect(page.getByTestId("axis-file-inspector")).toContainText("EVOLVE-BLOCK");
+    await page.getByTestId("btn-close-axis-inspector").click();
+    await expect(page.getByTestId("axis-file-inspector")).toBeHidden();
+
+    // Mount, validate & delete a custom external repo
+    await page.getByTestId("btn-open-external-modal").click();
+    await expect(page.getByTestId("external-repo-modal")).toBeVisible();
+    await page.getByTestId("ext-repo-id-input").fill("e2e_custom_repo");
+    await page.getByTestId("ext-display-name-input").fill("E2E Custom Repo");
+    await page.getByTestId("btn-modal-validate-ext").click();
+    await expect(page.getByTestId("ext-modal-validation-msg")).toContainText("e2e_custom_repo");
+    await page.getByTestId("btn-submit-ext-repo").click();
+    await expect(page.getByTestId("external-repo-card-e2e_custom_repo")).toBeVisible();
+    await page.getByTestId("btn-delete-ext-e2e_custom_repo").click();
+    await expect(page.getByTestId("external-repo-card-e2e_custom_repo")).toBeHidden();
 
     // Scenario 6: Start long-running mock evolution (6 rounds * 1000ms) -> 409 lock -> F5 reload -> Cancel
     await page.getByTestId("track-rounds-input").fill("6");
@@ -264,7 +271,7 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
       );
     });
     await page.reload();
-    await expect(page.getByTestId("auth-modal")).toBeHidden();
+    await expect(page.getByTestId("page-overview")).toBeVisible();
     const resumeReq = await sseResumeReqPromise;
     expect(Number(resumeReq.headers()["last-event-id"])).toBeGreaterThanOrEqual(1);
     await expect(page.getByTestId("sse-drawer-events")).toBeVisible();
@@ -286,7 +293,7 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
 
   test("7. LIVE Double Confirmation Guard & Safe Redacted Error", async ({ page }) => {
     const watchers = attachRuntimeWatchers(page);
-    await unlockConsole(page, requireE2EToken());
+    await openConsole(page);
 
     await page.getByTestId("nav-tracks").click();
     await page.getByTestId("mode-switch-live").click();
@@ -311,6 +318,8 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     await expect(page.getByTestId("live-danger-modal")).toBeHidden();
     await expect(page.getByTestId("mode-switch-live")).toContainText("LIVE ($0.50)");
 
+    // Select Web API provider ("openai") so the isolated no-key backend returns instant redacted error
+    await page.getByTestId("track-provider-select").selectOption("openai");
     await page.getByTestId("track-rounds-input").fill("1");
     const liveReqPromise = page.waitForRequest(
       (req) => req.url().endsWith("/api/v1/tracks/track_a/run") && req.method() === "POST"
@@ -337,7 +346,7 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     page,
   }) => {
     const watchers = attachRuntimeWatchers(page);
-    await unlockConsole(page, requireE2EToken());
+    await openConsole(page);
 
     // Create >= 2 valid mock evolution experiments first
     await page.getByTestId("nav-tracks").click();
@@ -349,6 +358,8 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     await page.getByTestId("btn-run-evolution").click();
     expect((await runPromise).status()).toBe(202);
     await expect(page.getByTestId("sse-drawer")).toContainText("succeeded");
+    await expect(page.getByTestId("tracks-generational-comparison")).toBeVisible();
+    await expect(page.getByTestId("generational-comparison-table")).toBeVisible();
 
     await page.getByTestId("nav-pareto").click();
     await expect(page.getByTestId("page-pareto")).toBeVisible();
@@ -367,6 +378,10 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     const costSvg = page.getByTestId("cost-chart").locator("svg").first();
     await expect(costSvg).toBeVisible();
     expect((await costSvg.boundingBox())?.width ?? 0).toBeGreaterThan(50);
+
+    const trajSvg = page.getByTestId("generation-trajectory-chart").locator("svg").first();
+    await expect(trajSvg).toBeVisible();
+    expect((await trajSvg.boundingBox())?.width ?? 0).toBeGreaterThan(50);
 
     // Click experiment row -> Detail Drawer with error buckets + 4-tuple copy
     const firstRow = page.locator('[data-testid^="exp-row-"]').first();
@@ -388,69 +403,39 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     watchers.assertClean();
   });
 
-  test("9. Meta & Harness FSM Transitions, Anchored OLS SVG & Harness Viewer", async ({ page }) => {
+  test("9. Outer Coordinator (Part 1 Frozen), CLI Presets & Read-Only Harness Viewer", async ({
+    page,
+  }) => {
     const watchers = attachRuntimeWatchers(page);
-    await unlockConsole(page, requireE2EToken());
+    await openConsole(page);
 
     await page.getByTestId("nav-meta").click();
     await expect(page.getByTestId("page-meta")).toBeVisible();
+    await expect(page.getByTestId("outer-frozen-banner")).toBeVisible();
+    await expect(page.getByTestId("outer-frozen-banner")).toContainText("PART 1 FROZEN");
+    await expect(page.getByTestId("outer-frozen-banner")).toContainText("cli:codex");
 
     await page.getByTestId("meta-track-track_a").click();
     await expect(page.getByTestId("meta-fsm-banner")).toContainText("IDLE");
+    await expect(page.getByTestId("btn-open-propose")).toBeDisabled();
+    await expect(page.getByTestId("btn-meta-evaluate")).toBeDisabled();
+
     await page.getByTestId("meta-track-track_b").click();
     await expect(page.getByTestId("meta-fsm-banner")).toContainText("IDLE");
+    await expect(page.getByTestId("btn-open-propose")).toBeDisabled();
     await expect(page.getByTestId("btn-meta-evaluate")).toBeDisabled();
-    await expect(page.getByTestId("btn-open-propose")).toBeEnabled();
 
     const olsSvg = page.getByTestId("ols-slope-chart").locator("svg").first();
     await expect(olsSvg).toBeVisible();
     expect((await olsSvg.boundingBox())?.width ?? 0).toBeGreaterThan(50);
 
-    // Propose candidate harness revision on track_b -> transitions IDLE -> PENDING_AB_EVAL
-    await page.getByTestId("btn-open-propose").click();
-    await expect(page.getByTestId("meta-propose-modal")).toBeVisible();
-    await page.getByTestId("propose-rationale-input").fill("E2E outer harness candidate");
-    const currentText = await page.getByTestId("propose-content-textarea").inputValue();
-    await page.getByTestId("propose-content-textarea").fill(`${currentText}\n# e2e candidate`);
-
-    const proposeRespPromise = page.waitForResponse(
-      (r) => r.url().endsWith("/api/v1/meta/propose") && r.request().method() === "POST"
-    );
-    await page.getByTestId("btn-submit-propose").click();
-    expect((await proposeRespPromise).status()).toBe(200);
-    await expect(page.getByTestId("meta-fsm-banner")).toContainText("PENDING_AB_EVAL");
-    await expect(page.getByTestId("btn-open-propose")).toBeDisabled();
-    await expect(page.getByTestId("btn-meta-evaluate")).toBeEnabled();
-
-    // Click Evaluate Pending A/B -> real response & state refresh
-    const evalRespPromise = page.waitForResponse(
-      (r) => r.url().endsWith("/api/v1/meta/evaluate") && r.request().method() === "POST"
-    );
-    await page.getByTestId("btn-meta-evaluate").click();
-    expect((await evalRespPromise).status()).toBe(200);
-    await expect(page.getByTestId("meta-evaluate-result")).toBeVisible();
-    await expect(page.getByTestId("meta-evaluate-result")).toContainText("PENDING_AB_EVAL");
-
-    // Harness file tree & ref selector (switch to cand ref and verify updated line-numbered code)
+    // Read-only Harness file tree & viewer
     const harnessFiles = page.locator('[data-testid^="harness-file-"]');
+    await expect(harnessFiles.first()).toBeVisible();
     const fileCount = await harnessFiles.count();
     expect(fileCount).toBeGreaterThan(0);
     await harnessFiles.first().click();
     await expect(page.getByTestId("harness-code-viewer")).not.toBeEmpty();
-
-    const refSelect = page.getByTestId("harness-ref-select");
-    const candValue = await refSelect.evaluate((el) => {
-      const sel = el as HTMLSelectElement;
-      const opt = Array.from(sel.options).find((o) => o.text.startsWith("cand "));
-      return opt ? opt.value : "";
-    });
-    expect(candValue.length).toBeGreaterThan(0);
-    const harnessRespPromise = page.waitForResponse(
-      (r) => r.url().includes("/api/v1/meta/harness/track_b") && r.status() === 200
-    );
-    await refSelect.selectOption(candValue);
-    expect((await harnessRespPromise).status()).toBe(200);
-    await expect(page.getByTestId("harness-code-viewer")).toContainText("# e2e candidate");
 
     watchers.assertClean();
   });
@@ -459,7 +444,7 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     page,
   }) => {
     const watchers = attachRuntimeWatchers(page);
-    await unlockConsole(page, requireE2EToken());
+    await openConsole(page);
 
     await page.getByTestId("nav-jobs").click();
     await expect(page.getByTestId("page-jobs")).toBeVisible();
@@ -490,12 +475,7 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     await expect(page.getByTestId("btn-job-autoscroll")).toContainText("OFF");
     await page.getByTestId("btn-job-autoscroll").click();
     await expect(page.getByTestId("btn-job-autoscroll")).toContainText("ON");
-
-    // Lock / Clear Credentials -> sessionStorage cleared & AuthModal returns
-    await page.getByTestId("btn-lock-session").click();
-    await expect(page.getByTestId("auth-modal")).toBeVisible();
-    const storedToken = await page.evaluate(() => window.sessionStorage.getItem("rsi_api_token"));
-    expect(storedToken).toBeNull();
+    await expect(page.getByTestId("btn-lock-session")).toHaveCount(0);
 
     watchers.assertClean();
   });
@@ -504,7 +484,7 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     page,
   }) => {
     const watchers = attachRuntimeWatchers(page);
-    await unlockConsole(page, requireE2EToken());
+    await openConsole(page);
 
     // 11a. KnowledgePage client-side validation + boundary search inputs
     await page.getByTestId("nav-knowledge").click();
@@ -598,7 +578,7 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     page,
   }) => {
     const watchers = attachRuntimeWatchers(page);
-    await unlockConsole(page, requireE2EToken());
+    await openConsole(page);
 
     // 12a. ParetoLedgerPage track-scoped benchmark dropdown & auto-reset
     await page.getByTestId("nav-pareto").click();
@@ -664,6 +644,269 @@ test.describe.serial("Dual-Track RSI Observatory Full-Button E2E Matrix", () => 
     await page.getByTestId("job-log-filter-input").fill("__no_such_frame_xyz__");
     await expect(page.getByTestId("job-terminal-output")).toContainText("No frames captured");
     await page.getByTestId("job-log-filter-input").fill("");
+
+    watchers.assertClean();
+  });
+
+  test("13. Comprehensive Controls: Overview Jumps, Track B 2-Layer, External CRUD, LIVE Controls & SSE Drawer", async ({
+    page,
+  }) => {
+    const watchers = attachRuntimeWatchers(page);
+    await openConsole(page);
+
+    // Overview topbar & readiness badges + navigation jumps
+    await expect(page.getByTestId("topbar-cost-progress")).toBeVisible();
+    await expect(page.getByTestId("overview-cli-readiness")).toBeVisible();
+    await expect(page.getByTestId("topbar-cli-status")).toBeVisible();
+
+    await page.getByTestId("overview-view-all-jobs").click();
+    await expect(page.getByTestId("page-jobs")).toBeVisible();
+
+    await page.getByTestId("nav-overview").click();
+    const inspectJobBtn = page.locator('[data-testid^="overview-stream-job-"]').first();
+    await expect(inspectJobBtn).toBeVisible();
+    await inspectJobBtn.click();
+    await expect(page.getByTestId("page-jobs")).toBeVisible();
+
+    // Tracks Studio: Track B (2 pure-training layers, zero prompt layer)
+    await page.getByTestId("nav-tracks").click();
+    await expect(page.getByTestId("page-tracks")).toBeVisible();
+    await page.getByTestId("track-switch-track_b").click();
+    await expect(page.getByTestId("track-axis-matrix")).toContainText("data_and_training");
+    await expect(page.getByTestId("track-axis-matrix")).toContainText("model_arch_loss_optim");
+    await expect(page.getByTestId("track-axis-matrix").locator("tbody tr")).toHaveCount(2);
+
+    // Inspect both Track B axis files & close with Escape
+    await page.getByTestId("btn-inspect-axis-file-0-0").click();
+    await expect(page.getByTestId("axis-file-inspector")).toContainText("EVOLVE-BLOCK");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("axis-file-inspector")).toBeHidden();
+
+    await page.getByTestId("btn-inspect-axis-file-1-0").click();
+    await expect(page.getByTestId("axis-file-inspector")).toContainText("EVOLVE-BLOCK");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("axis-file-inspector")).toBeHidden();
+
+    // Run Track B baseline + 1-round evolution -> verify generational comparison panel
+    await page.getByTestId("track-benchmark-select").selectOption("ci_mock_b");
+    const baseBPromise = page.waitForResponse(
+      (r) => r.url().endsWith("/api/v1/tracks/track_b/baseline") && r.request().method() === "POST"
+    );
+    await page.getByTestId("btn-run-baseline").click();
+    expect((await baseBPromise).status()).toBe(202);
+    await expect(page.getByTestId("sse-drawer")).toContainText("succeeded");
+
+    await page.getByTestId("track-rounds-input").fill("1");
+    await page.getByTestId("track-mock-delay").fill("0");
+    const runBPromise = page.waitForResponse(
+      (r) => r.url().endsWith("/api/v1/tracks/track_b/run") && r.request().method() === "POST"
+    );
+    await page.getByTestId("btn-run-evolution").click();
+    expect((await runBPromise).status()).toBe(202);
+    await expect(page.getByTestId("sse-drawer")).toContainText("succeeded");
+    await expect(page.getByTestId("tracks-generational-comparison")).toBeVisible();
+
+    // Built-in Track B external repo validate & run
+    await page.getByTestId("btn-validate-ext-detr_official_vision").click();
+    await expect(page.getByTestId("external-repo-validation-msg")).toContainText(
+      "detr_official_vision"
+    );
+    const extBRunPromise = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/api/v1/external-repos/detr_official_vision/run") &&
+        r.request().method() === "POST"
+    );
+    await page.getByTestId("btn-run-ext-detr_official_vision").click();
+    expect((await extBRunPromise).status()).toBe(202);
+    await expect(page.getByTestId("sse-drawer")).toContainText("succeeded");
+
+    // External Repo full Create -> Edit -> Validate -> Save -> Delete flow
+    await page.getByTestId("btn-open-external-modal").click();
+    await expect(page.getByTestId("external-repo-modal")).toBeVisible();
+    await page.getByTestId("ext-repo-id-input").fill("e2e_full_crud_repo");
+    await page.getByTestId("ext-display-name-input").fill("E2E Full CRUD Repo");
+    await page.getByTestId("ext-model-family-input").fill("detr");
+    await page.getByTestId("ext-git-ref-input").fill("main");
+    await page.getByTestId("ext-license-select").selectOption("MIT");
+    await page.getByTestId("ext-github-url-input").fill("https://github.com/example/detr-demo");
+    await page.getByTestId("ext-local-path-input").fill("workspace/mounted_repos/e2e_full_crud");
+    await page
+      .getByTestId("ext-entrypoint-input")
+      .fill("python train.py --metrics-out {metrics_path}");
+    await page.getByTestId("ext-metrics-path-input").fill("metrics.json");
+    await page.getByTestId("ext-primary-key-input").fill("mAP");
+    await page.getByTestId("btn-modal-validate-ext").click();
+    await expect(page.getByTestId("ext-modal-validation-msg")).toContainText("e2e_full_crud_repo");
+    await page.getByTestId("btn-submit-ext-repo").click();
+    await expect(page.getByTestId("external-repo-card-e2e_full_crud_repo")).toContainText(
+      "E2E Full CRUD Repo"
+    );
+
+    // Edit existing custom repo (repo_id locked)
+    await page.getByTestId("btn-edit-ext-e2e_full_crud_repo").click();
+    await expect(page.getByTestId("external-repo-modal")).toBeVisible();
+    await expect(page.getByTestId("ext-repo-id-input")).toBeDisabled();
+    await page.getByTestId("ext-display-name-input").fill("E2E Updated CRUD Repo");
+    await page.getByTestId("btn-submit-ext-repo").click();
+    await expect(page.getByTestId("external-repo-card-e2e_full_crud_repo")).toContainText(
+      "E2E Updated CRUD Repo"
+    );
+    await page.getByTestId("btn-delete-ext-e2e_full_crud_repo").click();
+    await expect(page.getByTestId("external-repo-card-e2e_full_crud_repo")).toBeHidden();
+
+    // LIVE Danger Modal X / Cancel + Provider/CLI/Model controls
+    await page.getByTestId("mode-switch-live").click();
+    await expect(page.getByTestId("live-danger-modal")).toBeVisible();
+    await page.getByTestId("live-danger-close").click();
+    await expect(page.getByTestId("live-danger-modal")).toBeHidden();
+
+    await page.getByTestId("mode-switch-live").click();
+    await expect(page.getByTestId("live-danger-modal")).toBeVisible();
+    await page.getByTestId("live-confirm-cancel").click();
+    await expect(page.getByTestId("live-danger-modal")).toBeHidden();
+
+    await page.getByTestId("mode-switch-live").click();
+    await page.getByTestId("live-budget-input").fill("0.5");
+    await page.getByTestId("live-confirm-text-input").fill("CONFIRM LIVE");
+    await page.getByTestId("live-confirm-submit").click();
+    await expect(page.getByTestId("track-provider-select")).toBeVisible();
+
+    await page.getByTestId("track-provider-select").selectOption("anthropic");
+    await expect(page.getByTestId("track-model-select")).toBeVisible();
+    await page.getByTestId("track-provider-select").selectOption("openai");
+    await page.getByTestId("track-provider-select").selectOption("local_cli");
+    await page.getByTestId("track-cli-agent").selectOption("claude");
+    await page.getByTestId("track-cli-agent").selectOption("agy");
+    await page.getByTestId("track-model-select").selectOption("");
+    await page.getByTestId("mode-switch-mock").click();
+
+    // SSE Drawer collapse/expand, reconnect & open jobs page
+    await page.getByTestId("sse-drawer-toggle").click();
+    await expect(page.getByTestId("sse-drawer")).toHaveCSS("height", "36px");
+    await page.getByTestId("sse-drawer-toggle").click();
+    await expect(page.getByTestId("sse-drawer")).toHaveCSS("height", "280px");
+    await page.getByTestId("sse-drawer-reconnect").click();
+    await page.getByTestId("sse-drawer-open-jobs").click();
+    await expect(page.getByTestId("page-jobs")).toBeVisible();
+
+    watchers.assertClean();
+  });
+
+  test("14. Comprehensive Controls: Downloads, Knowledge Filters & Fail-Closed, Meta Files, Jobs Cancel", async ({
+    page,
+  }) => {
+    const watchers = attachRuntimeWatchers(page);
+    await openConsole(page);
+
+    // KnowledgePage: track filter + remaining failure-slice tag pills + fail-closed ingest
+    await page.getByTestId("nav-knowledge").click();
+    await expect(page.getByTestId("page-knowledge")).toBeVisible();
+    for (const tid of ["track_a", "track_b", ""] as const) {
+      await page.getByTestId("knowledge-track-filter").selectOption(tid);
+    }
+    for (const tag of ["oom", "latency", "augmentation", "calibration"] as const) {
+      const tagReq = page.waitForResponse(
+        (r) =>
+          r.url().includes("/api/v1/knowledge/search") &&
+          r.url().includes(`q=${tag}`) &&
+          r.status() === 200
+      );
+      await page.getByTestId(`knowledge-tag-${tag}`).click();
+      expect((await tagReq).status()).toBe(200);
+    }
+    await page.getByTestId("checkbox-drop-post-cutoff").uncheck();
+    const failIngestResp = page.waitForResponse(
+      (r) => r.url().endsWith("/api/v1/knowledge/ingest") && r.request().method() === "POST"
+    );
+    await page.getByTestId("btn-knowledge-ingest").click();
+    expect((await failIngestResp).status()).toBe(202);
+    await expect(page.getByTestId("ingest-quarantine-banner")).toContainText("failed");
+    await page.getByTestId("checkbox-drop-post-cutoff").check();
+
+    // ParetoLedgerPage: all tabs + Pareto Markdown download + Escape close on detail drawer
+    await page.getByTestId("nav-pareto").click();
+    await expect(page.getByTestId("page-pareto")).toBeVisible();
+    await page.getByTestId("ledger-tab-baselines").click();
+    await page.getByTestId("ledger-tab-costs").click();
+    await page.getByTestId("ledger-tab-markdown").click();
+    await expect(page.getByTestId("pareto-markdown-view")).toContainText(
+      "# Pareto Frontier Dashboard"
+    );
+
+    const [mdDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("btn-download-pareto-md").click(),
+    ]);
+    expect(mdDownload.suggestedFilename()).toBe("pareto_dashboard.md");
+
+    await page.getByTestId("ledger-tab-experiments").click();
+    const firstExpRow = page.locator('[data-testid^="exp-row-"]').first();
+    await expect(firstExpRow).toBeVisible();
+    await firstExpRow.click();
+    await expect(page.getByTestId("experiment-detail-drawer")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("experiment-detail-drawer")).toBeHidden();
+
+    // Outer Coordinator (MetaHarnessPage): inspect multiple harness files
+    await page.getByTestId("nav-meta").click();
+    await expect(page.getByTestId("page-meta")).toBeVisible();
+    const harnessFiles = page.locator('[data-testid^="harness-file-"]');
+    await expect(harnessFiles.first()).toBeVisible();
+    const count = await harnessFiles.count();
+    if (count >= 2) {
+      await harnessFiles.nth(1).click();
+      await expect(page.getByTestId("harness-code-viewer")).not.toBeEmpty();
+    }
+
+    // JobsStreamPage: generational panel + JSON download on succeeded track_run job
+    await page.getByTestId("nav-jobs").click();
+    await expect(page.getByTestId("page-jobs")).toBeVisible();
+    await page.getByTestId("jobs-filter-succeeded").click();
+    const trackRunItem = page
+      .locator('[data-testid^="job-queue-item-"]')
+      .filter({ hasText: "track_run" })
+      .first();
+    await expect(trackRunItem).toBeVisible();
+    await trackRunItem.click();
+    await page.getByTestId("job-tab-result").click();
+    await expect(page.getByTestId("job-generational-comparison")).toBeVisible();
+    await expect(page.getByTestId("generational-comparison-table")).toBeVisible();
+
+    const [jsonDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("btn-download-job-json").click(),
+    ]);
+    expect(jsonDownload.suggestedFilename()).toMatch(/^rsi_job_.*\.json$/);
+
+    // 409 Jump to Job + Cancel directly inside JobsStreamPage
+    await page.getByTestId("nav-tracks").click();
+    await page.getByTestId("track-switch-track_a").click();
+    await page.getByTestId("track-benchmark-select").selectOption("ci_mock_a");
+    await page.getByTestId("track-rounds-input").fill("4");
+    await page.getByTestId("track-mock-delay").fill("1000");
+    const longRunPromise = page.waitForResponse(
+      (r) => r.url().endsWith("/api/v1/tracks/track_a/run") && r.request().method() === "POST"
+    );
+    await page.getByTestId("btn-run-evolution").click();
+    expect((await longRunPromise).status()).toBe(202);
+    await expect(page.getByTestId("lock-pill-track_a")).toContainText("LOCKED");
+
+    const conflictRespPromise = page.waitForResponse(
+      (r) => r.url().endsWith("/api/v1/tracks/track_a/run") && r.request().method() === "POST"
+    );
+    await page.getByTestId("btn-run-evolution").click();
+    expect((await conflictRespPromise).status()).toBe(409);
+    await expect(page.getByTestId("conflict-lock-banner")).toBeVisible();
+    await page.getByTestId("btn-jump-active-job").click();
+    await expect(page.getByTestId("page-jobs")).toBeVisible();
+
+    const cancelRespPromise = page.waitForResponse(
+      (r) => r.url().includes("/cancel") && r.request().method() === "POST"
+    );
+    await expect(page.getByTestId("btn-job-cancel")).toBeEnabled();
+    await page.getByTestId("btn-job-cancel").click();
+    expect((await cancelRespPromise).status()).toBe(200);
+    await expect(page.getByTestId("lock-pill-track_a")).not.toContainText("LOCKED");
 
     watchers.assertClean();
   });

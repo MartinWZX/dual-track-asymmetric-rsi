@@ -96,6 +96,15 @@ class OrchestratorScheduler:
         self._workspace_root = self._resolve_repo_path(config.workspace_root)
         self._last_reports: dict[tuple[TrackId, str], EvalReport] = {}
         self._incumbents: dict[tuple[TrackId, str], tuple[EvalReport, int]] = {}
+        self._last_comparisons: dict[tuple[TrackId, str], tuple[str, float, float, bool, bool]] = {}
+
+    def get_last_round_comparison(
+        self,
+        track_id: TrackId,
+        benchmark_id: str,
+    ) -> tuple[str, float, float, bool, bool]:
+        """Return (axis_id, baseline_score, score_delta, promoted, rolled_back) for last round."""
+        return self._last_comparisons.get((track_id, benchmark_id), ("", 0.0, 0.0, False, False))
 
     def _resolve_repo_path(self, raw_path: str) -> Path:
         path = Path(raw_path)
@@ -212,6 +221,14 @@ class OrchestratorScheduler:
         anchor_score: float,
     ) -> FailureSliceSummary:
         prev = self._last_reports.get((track_id, benchmark_id))
+        last_cmp = self._last_comparisons.get((track_id, benchmark_id))
+        gen_suffix = ""
+        if last_cmp is not None:
+            _last_axis, base_score, delta, promoted, _rolled = last_cmp
+            outcome = "promoted" if promoted else "rolled_back"
+            gen_suffix = (
+                f";incumbent_score={base_score:.4f};last_outcome={outcome};last_delta={delta:+.4f}"
+            )
         if prev is not None:
             return FailureSliceSummary(
                 track_id=track_id,
@@ -219,7 +236,7 @@ class OrchestratorScheduler:
                 total_samples=sum(prev.error_buckets.values()),
                 error_buckets=dict(prev.error_buckets),
                 avg_primary_score=prev.primary_score,
-                notes=f"axis={axis_id};parent={parent_commit[:12]}",
+                notes=f"axis={axis_id};parent={parent_commit[:12]}{gen_suffix}",
             )
         return FailureSliceSummary(
             track_id=track_id,
@@ -227,7 +244,7 @@ class OrchestratorScheduler:
             total_samples=0,
             error_buckets={},
             avg_primary_score=anchor_score,
-            notes=f"axis={axis_id};parent={parent_commit[:12]}",
+            notes=f"axis={axis_id};parent={parent_commit[:12]}{gen_suffix}",
         )
 
     def _should_advance_frontier(
@@ -383,6 +400,13 @@ class OrchestratorScheduler:
             self._ledger.upsert_fsm_state(updated_fsm)
             recorded = invalid_report.model_copy(update={"experiment_id": exp_id})
             self._last_reports[(track_id, benchmark_id)] = recorded
+            self._last_comparisons[(track_id, benchmark_id)] = (
+                axis.axis_id,
+                prior_anchor_score,
+                0.0,
+                False,
+                True,
+            )
             return recorded
 
         run_dir = (
@@ -425,6 +449,9 @@ class OrchestratorScheduler:
         self._ledger.upsert_fsm_state(updated_fsm)
         self._last_reports[(track_id, benchmark_id)] = report
 
+        inc_entry = self._incumbents.get((track_id, benchmark_id))
+        baseline_score = inc_entry[0].primary_score if inc_entry is not None else prior_anchor_score
+        promoted = False
         if ab_arm == "none" and self._should_advance_frontier(
             track_id=track_id,
             benchmark_id=benchmark_id,
@@ -434,7 +461,17 @@ class OrchestratorScheduler:
         ):
             self._ratchet.advance_frontier(track_id, benchmark_id, new_commit_hash)
             self._incumbents[(track_id, benchmark_id)] = (report, exp_id)
+            promoted = True
 
+        score_delta = report.primary_score - baseline_score
+        rolled_back = (ab_arm == "none") and (not promoted)
+        self._last_comparisons[(track_id, benchmark_id)] = (
+            axis.axis_id,
+            baseline_score,
+            score_delta,
+            promoted,
+            rolled_back,
+        )
         return report
 
 

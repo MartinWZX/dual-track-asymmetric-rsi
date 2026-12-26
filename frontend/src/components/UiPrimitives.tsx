@@ -45,11 +45,18 @@ export function ErrorBanner({
     <div
       data-testid={testId}
       role="alert"
-      className="rounded-lg border border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/10 p-3 text-sm"
+      className="rounded-2xl border p-3.5 text-sm shadow-xs"
+      style={{
+        backgroundColor: "var(--pastel-rose-bg)",
+        borderColor: "var(--pastel-rose-border)",
+      }}
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-2">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-danger)]" aria-hidden="true" />
+        <div className="flex items-start gap-2.5">
+          <AlertTriangle
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-danger)]"
+            aria-hidden="true"
+          />
           <div className="space-y-1">
             <div className="font-semibold text-[var(--text-primary)]">
               {title}
@@ -74,7 +81,7 @@ export function ErrorBanner({
                     setCopiedReqId(true);
                     window.setTimeout(() => setCopiedReqId(false), 1500);
                   }}
-                  className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
                 >
                   {copiedReqId ? (
                     <Check className="h-2.5 w-2.5 text-[var(--accent-valid)]" aria-hidden="true" />
@@ -101,7 +108,7 @@ export function LoadingState({
   return (
     <div
       data-testid="loading-state"
-      className="surface-card flex items-center justify-center gap-2 p-8 text-sm text-[var(--text-secondary)]"
+      className="surface-card flex items-center justify-center gap-2.5 p-10 text-sm text-[var(--text-secondary)]"
     >
       <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-track-a)]" aria-hidden="true" />
       <span>{label}</span>
@@ -121,12 +128,20 @@ export function EmptyState({
   return (
     <div
       data-testid="empty-state"
-      className="surface-card flex flex-col items-center justify-center gap-2 p-8 text-center"
+      className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 px-6 py-10 text-center"
     >
-      <Inbox className="h-6 w-6 text-[var(--text-muted)]" aria-hidden="true" />
+      <div
+        className="icon-orb h-14 w-14 text-[var(--accent-track-a)]"
+        style={{
+          background:
+            "linear-gradient(135deg, rgba(219, 234, 254, 0.95) 0%, rgba(237, 233, 254, 0.95) 100%)",
+        }}
+      >
+        <Inbox className="h-6 w-6" aria-hidden="true" />
+      </div>
       <h3 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h3>
       <p className="max-w-md text-xs text-[var(--text-secondary)]">{description}</p>
-      {action ? <div className="mt-2">{action}</div> : null}
+      {action ? <div className="mt-1">{action}</div> : null}
     </div>
   );
 }
@@ -143,21 +158,45 @@ export function StatusBadge({
   testId?: string;
 }): React.JSX.Element {
   const resolved = variant ?? inferBadgeVariant(value);
-  const styleMap: Record<NonNullable<typeof variant>, string> = {
-    track_a: "border-[#38BDF8]/40 bg-[#38BDF8]/15 text-[#38BDF8]",
-    track_b: "border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[#F59E0B]",
-    valid: "border-[#10B981]/40 bg-[#10B981]/15 text-[#10B981]",
-    danger: "border-[#EF4444]/40 bg-[#EF4444]/15 text-[#EF4444]",
-    cooldown: "border-[#8B5CF6]/40 bg-[#8B5CF6]/15 text-[#8B5CF6]",
-    neutral: "border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)]",
+  const styleMap: Record<NonNullable<typeof variant>, React.CSSProperties> = {
+    track_a: {
+      backgroundColor: "var(--pastel-sky-bg)",
+      borderColor: "var(--pastel-sky-border)",
+      color: "var(--accent-track-a)",
+    },
+    track_b: {
+      backgroundColor: "var(--pastel-amber-bg)",
+      borderColor: "var(--pastel-amber-border)",
+      color: "var(--accent-track-b)",
+    },
+    valid: {
+      backgroundColor: "var(--pastel-mint-bg)",
+      borderColor: "var(--pastel-mint-border)",
+      color: "var(--accent-valid)",
+    },
+    danger: {
+      backgroundColor: "var(--pastel-rose-bg)",
+      borderColor: "var(--pastel-rose-border)",
+      color: "var(--accent-danger)",
+    },
+    cooldown: {
+      backgroundColor: "var(--pastel-lavender-bg)",
+      borderColor: "var(--pastel-lavender-border)",
+      color: "var(--accent-cooldown)",
+    },
+    neutral: {
+      backgroundColor: "var(--bg-surface-2)",
+      borderColor: "var(--border-subtle)",
+      color: "var(--text-secondary)",
+    },
   };
 
   return (
     <span
       data-testid={testId}
+      style={styleMap[resolved]}
       className={clsx(
-        "inline-flex items-center rounded border px-2 py-0.5 font-mono-tech text-[11px] font-medium",
-        styleMap[resolved],
+        "inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono-tech text-[11px] font-medium whitespace-nowrap",
         className
       )}
     >

@@ -11,7 +11,7 @@
 | `M19` | `src/api/{__init__,config,security,middleware,dependencies,app,openapi_export}.py` | Runtime API settings (`RSI_API_*`), Bearer auth, live-execution safety gate, body limit, security headers, redacting exception handlers, FastAPI app factory, deterministic OpenAPI 3.1 export. |
 | `M20` | `src/api/{job_store,job_manager,sse}.py`, `src/api/routers/jobs.py` | SQLite WAL `api_jobs` + `api_job_events` persistence (`workspace/_api_state/api_jobs.sqlite`), startup stale-job recovery, single-writer `(track_id, benchmark_id)` lock, bounded executor, cooperative cancellation, resumable SSE (`Last-Event-ID` / `after_seq`). |
 | `M21` | `src/api/routers/{system,knowledge,tracks,ledger}.py` | Read-only & safe query endpoints for system posture, manifest verification, FTS5 knowledge search/stats, track schedules, paginated ledger rows, and Pareto frontiers. |
-| `M22` | `src/api/routers/meta.py`, `src/cli.py`, `scripts/export_openapi.py` | Async execution job endpoints (`/api/v1/knowledge/ingest`, `/api/v1/tracks/{track_id}/baseline`, `/api/v1/tracks/{track_id}/run`), outer meta-evolution endpoints, and CLI `rsi serve` / `rsi export-openapi`. |
+| `M22` | `src/api/routers/meta.py`, `src/cli.py`, `scripts/export_openapi.py` | Async execution job endpoints (`/api/v1/knowledge/ingest`, `/api/v1/tracks/{track_id}/baseline`, `/api/v1/tracks/{track_id}/run`), outer meta-evolution endpoints, and Web-Only launcher `rsi serve`. |
 
 ---
 
@@ -71,7 +71,7 @@
 
 ### `R-API-8`: Deterministic OpenAPI 3.1 SSOT
 - `src/api/openapi_export.py` generates the OpenAPI 3.1 schema with `sort_keys=True` canonical JSON formatting (LF trailing newline) without binding a socket or invoking GPU/network resources.
-- Exposed via `scripts/export_openapi.py` and `rsi export-openapi --output docs/openapi.json`.
+- Exposed via `scripts/export_openapi.py --output docs/openapi.json`.
 
 ---
 
@@ -142,5 +142,5 @@ All routes are mounted under `/api/v1`.
   - `RSI_API_CORS_ALLOW_CREDENTIALS` (default `false`)
   - `RSI_API_MAX_BODY_BYTES` (default `1048576`)
 - CLI subcommands (`src/cli.py`):
-  - `rsi serve [--host <host>] [--port <port>] [--repo-root <path>]`
-  - `rsi export-openapi [--output <path>] [--check] [--repo-root <path>]`
+  - `rsi serve [--host <host>] [--port <port>] [--serve-ui] [--ui-dir <path>] [--auto-token] [--open-browser] [--repo-root <path>]`
+  - All operational tasks run exclusively in the WebUI; OpenAPI export uses `scripts/export_openapi.py`.

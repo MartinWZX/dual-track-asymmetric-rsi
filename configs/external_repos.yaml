@@ -1,0 +1,139 @@
+# External GitHub training repository mount templates (Part 2 adapter interface)
+# Set enabled: true and point local_path to your cloned training repository.
+repos:
+  qwen_official_finetune:
+    repo_id: qwen_official_finetune
+    track_id: track_a
+    display_name: "Qwen Official Fine-Tune & RL Repo"
+    model_family: qwen
+    github_url: "https://github.com/QwenLM/Qwen2.5"
+    local_path: "workspace/mounted_repos/qwen_official_finetune"
+    git_ref: main
+    license_spdx: "Apache-2.0"
+    train_entrypoint:
+      - "python"
+      - "train.py"
+      - "--metrics-out"
+      - "{metrics_path}"
+    eval_entrypoint: null
+    metrics_output_path: "metrics.json"
+    metrics_mapping:
+      primary_score_key: primary_score
+      train_loss_key: train_loss
+      val_loss_key: val_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      higher_is_better: true
+    mutable_axes:
+      - axis_id: local_prompt_harness
+        description: "Layer 1: Local system prompt and interaction harness templates"
+        mutable_files:
+          - "prompts/system_prompt.md"
+      - axis_id: data_and_training
+        description: "Layer 2: Data curation, Full FT / PEFT, and SFT / RL / self-supervised recipe"
+        mutable_files:
+          - "recipes/train_config.py"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 3: Architecture blocks, loss weighting, optimizer, and LR schedule"
+        mutable_files:
+          - "recipes/loss_and_optim.py"
+    training_modes:
+      - full_ft
+      - peft_lora
+      - peft_qlora
+      - peft_adapter
+    learning_paradigms:
+      - supervised
+      - reinforcement
+      - unsupervised
+    enabled: false
+
+  detr_official_vision:
+    repo_id: detr_official_vision
+    track_id: track_b
+    display_name: "DETR Official Vision Training Repo"
+    model_family: detr
+    github_url: "https://github.com/facebookresearch/detr"
+    local_path: "workspace/mounted_repos/detr_official_vision"
+    git_ref: main
+    license_spdx: "Apache-2.0"
+    train_entrypoint:
+      - "python"
+      - "main.py"
+      - "--output_dir"
+      - "{run_dir}"
+    eval_entrypoint: null
+    metrics_output_path: "metrics.json"
+    metrics_mapping:
+      primary_score_key: primary_score
+      train_loss_key: train_loss
+      val_loss_key: val_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      higher_is_better: true
+    mutable_axes:
+      - axis_id: data_and_training
+        description: "Layer 1 (no prompt): Vision data augmentation, Full FT / PEFT, supervised/RL/self-supervised training"
+        mutable_files:
+          - "datasets/transforms.py"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 2 (no prompt): Backbone/Neck/Head, detection loss weights, optimizer & LR schedule"
+        mutable_files:
+          - "models/matcher.py"
+    training_modes:
+      - full_ft
+      - peft_lora
+      - peft_adapter
+    learning_paradigms:
+      - supervised
+      - reinforcement
+      - unsupervised
+    enabled: false
+
+  sam_official_vision:
+    repo_id: sam_official_vision
+    track_id: track_b
+    display_name: "SAM Official Foundation Vision Repo"
+    model_family: sam
+    github_url: "https://github.com/facebookresearch/segment-anything"
+    local_path: "workspace/mounted_repos/sam_official_vision"
+    git_ref: main
+    license_spdx: "Apache-2.0"
+    train_entrypoint:
+      - "python"
+      - "train.py"
+      - "--metrics-out"
+      - "{metrics_path}"
+    eval_entrypoint: null
+    metrics_output_path: "metrics.json"
+    metrics_mapping:
+      primary_score_key: primary_score
+      train_loss_key: train_loss
+      val_loss_key: val_loss
+      effective_fps_key: effective_fps
+      peak_vram_mb_key: peak_vram_mb
+      error_buckets_key: error_buckets
+      aux_metric_keys: []
+      higher_is_better: true
+    mutable_axes:
+      - axis_id: data_and_training
+        description: "Layer 1 (no prompt): Segmentation data augmentation, denoising, Full FT / PEFT, and training paradigm"
+        mutable_files:
+          - "data/augment.py"
+      - axis_id: model_arch_loss_optim
+        description: "Layer 2 (no prompt): Mask encoder/decoder blocks, dice/focal losses, optimizer & LR schedule"
+        mutable_files:
+          - "modeling/loss.py"
+    training_modes:
+      - full_ft
+      - peft_lora
+      - peft_adapter
+    learning_paradigms:
+      - supervised
+      - reinforcement
+      - unsupervised
+    enabled: false

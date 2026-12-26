@@ -76,11 +76,11 @@ export function AuthProvider({
   const tokenRef = useRef<string | null>(token);
   tokenRef.current = token;
 
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
-  const [isVerifyingSession, setIsVerifyingSession] = useState<boolean>(() => Boolean(token));
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(true);
+  const [isVerifyingSession, setIsVerifyingSession] = useState<boolean>(false);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = readSessionValue(THEME_SESSION_KEY);
-    return saved === "light" ? "light" : "dark";
+    return saved === "dark" ? "dark" : "light";
   });
 
   const [manifestStatus, setManifestStatus] = useState<ManifestShieldStatus>("idle");
@@ -101,9 +101,6 @@ export function AuthProvider({
   }, [initialClientFactory]);
 
   const reverifyManifest = useCallback(async () => {
-    if (!tokenRef.current) {
-      return;
-    }
     setManifestStatus("checking");
     setManifestError(null);
     try {
@@ -119,45 +116,10 @@ export function AuthProvider({
     }
   }, [apiClient]);
 
-  // Resume session on F5 if sessionStorage already holds a token, verifying GET /api/v1/config === 200
+  // Direct local access: enter workspace immediately and verify read-only manifest on mount
   useEffect(() => {
-    let active = true;
-    const stored = tokenRef.current;
-    if (!stored) {
-      setIsVerifyingSession(false);
-      setIsUnlocked(false);
-      return () => {
-        active = false;
-      };
-    }
-
-    setIsVerifyingSession(true);
-    apiClient
-      .getConfig()
-      .then((cfg) => {
-        if (!active) {
-          return;
-        }
-        queryClient.setQueryData(["system", "config"], cfg);
-        setIsUnlocked(true);
-        setIsVerifyingSession(false);
-        void reverifyManifest();
-      })
-      .catch(() => {
-        if (!active) {
-          return;
-        }
-        tokenRef.current = null;
-        setToken(null);
-        removeSessionValue(TOKEN_SESSION_KEY);
-        setIsUnlocked(false);
-        setIsVerifyingSession(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [apiClient, queryClient, reverifyManifest]);
+    void reverifyManifest();
+  }, [reverifyManifest]);
 
   const unlockWithToken = useCallback(
     async (candidateToken: string, rememberInSession = true): Promise<SystemConfigSummaryResponse> => {
@@ -191,10 +153,8 @@ export function AuthProvider({
   const lockSession = useCallback(() => {
     tokenRef.current = null;
     setToken(null);
-    setIsUnlocked(false);
-    setManifestStatus("idle");
-    setManifestResult(null);
-    setManifestError(null);
+    setIsVerifyingSession(false);
+    setIsUnlocked(true);
     removeSessionValue(TOKEN_SESSION_KEY);
     removeSessionValue(ACTIVE_JOB_SESSION_KEY);
     queryClient.clear();

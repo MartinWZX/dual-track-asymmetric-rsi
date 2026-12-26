@@ -75,13 +75,25 @@ export function SseDrawer({
     <section
       data-testid="sse-drawer"
       aria-label="Global Job SSE Telemetry Drawer"
-      className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface-1)] transition-all"
+      className="surface-card shrink-0 overflow-hidden transition-all"
       style={{ height: isDrawerOpen ? "280px" : "36px" }}
     >
-      <div className="flex h-9 items-center justify-between border-b border-[var(--border-subtle)] px-3 text-xs">
+      <div className="flex h-9 items-center justify-between px-3.5 text-xs">
         <div className="flex items-center gap-2 overflow-hidden">
           <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--accent-track-a)]" aria-hidden="true" />
           <span className="font-semibold text-[var(--text-primary)]">SSE Stream</span>
+          <span
+            className="h-2 w-2 shrink-0 rounded-full"
+            style={{
+              backgroundColor:
+                connectionStatus === "streaming"
+                  ? "#10b981"
+                  : connectionStatus === "error"
+                    ? "#ef4444"
+                    : "#94a3b8",
+            }}
+            aria-hidden="true"
+          />
           {activeJobId ? (
             <>
               <span className="truncate font-mono-tech text-[11px] text-[var(--text-secondary)]">
@@ -93,7 +105,7 @@ export function SseDrawer({
               </span>
             </>
           ) : (
-            <span className="text-[var(--text-muted)]">No active job selected</span>
+            <span className="truncate text-[var(--text-muted)]">No active job selected</span>
           )}
         </div>
 
@@ -105,9 +117,9 @@ export function SseDrawer({
               aria-label="Cancel Active Job"
               disabled={cancelMutation.isPending}
               onClick={() => cancelMutation.mutate(activeJobId)}
-              className="inline-flex items-center gap-1 rounded border border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/25 disabled:opacity-50"
+              className="btn-danger-soft inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
             >
-              <Square className="h-3 w-3" aria-hidden="true" />
+              <Square className="h-2.5 w-2.5" aria-hidden="true" />
               <span>Cancel</span>
             </button>
           ) : null}
@@ -119,7 +131,7 @@ export function SseDrawer({
                 data-testid="sse-drawer-reconnect"
                 aria-label="Reconnect SSE Stream"
                 onClick={reconnectActiveStream}
-                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
               >
                 <RefreshCw className="h-3 w-3" aria-hidden="true" />
                 <span>Reconnect</span>
@@ -129,7 +141,7 @@ export function SseDrawer({
                 data-testid="sse-drawer-open-jobs"
                 aria-label="Open Job in Jobs and Stream Page"
                 onClick={() => onOpenJobsPage(activeJobId)}
-                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
               >
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
                 <span>Jobs View</span>
@@ -142,7 +154,7 @@ export function SseDrawer({
             data-testid="sse-drawer-toggle"
             aria-label={isDrawerOpen ? "Collapse SSE Drawer" : "Expand SSE Drawer"}
             onClick={() => setDrawerOpen(!isDrawerOpen)}
-            className="inline-flex items-center rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+            className="inline-flex items-center rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
           >
             {isDrawerOpen ? (
               <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -156,10 +168,16 @@ export function SseDrawer({
       {isDrawerOpen ? (
         <div
           data-testid="sse-drawer-events"
-          className="h-[calc(280px-36px)] overflow-y-auto bg-[var(--bg-canvas)] p-3 font-mono-tech text-xs"
+          className="h-[calc(280px-36px)] overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/85 p-3 font-mono-tech text-xs"
         >
           {streamError ? (
-            <div className="mb-2 rounded border border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 px-2 py-1 text-[var(--accent-danger)]">
+            <div
+              className="mb-2 rounded-xl border px-3 py-1.5 text-[var(--accent-danger)]"
+              style={{
+                backgroundColor: "var(--pastel-rose-bg)",
+                borderColor: "var(--pastel-rose-border)",
+              }}
+            >
               Stream notice: {streamError}
             </div>
           ) : null}
@@ -167,7 +185,11 @@ export function SseDrawer({
           {cancelMutation.isError ? (
             <div
               role="alert"
-              className="mb-2 rounded border border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 px-2 py-1 text-[var(--accent-danger)]"
+              className="mb-2 rounded-xl border px-3 py-1.5 text-[var(--accent-danger)]"
+              style={{
+                backgroundColor: "var(--pastel-rose-bg)",
+                borderColor: "var(--pastel-rose-border)",
+              }}
             >
               Cancel failed:{" "}
               {cancelMutation.error instanceof Error
@@ -180,7 +202,11 @@ export function SseDrawer({
             <div
               data-testid="sse-drawer-job-error"
               role="alert"
-              className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--accent-danger)]/50 bg-[var(--accent-danger)]/10 px-2.5 py-1.5 text-[var(--accent-danger)]"
+              className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[var(--accent-danger)]"
+              style={{
+                backgroundColor: "var(--pastel-rose-bg)",
+                borderColor: "var(--pastel-rose-border)",
+              }}
             >
               <div>
                 <span className="font-semibold">{activeJob.error.code}</span>
@@ -198,7 +224,7 @@ export function SseDrawer({
                   setCopiedJobRef(true);
                   window.setTimeout(() => setCopiedJobRef(false), 1500);
                 }}
-                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] text-[var(--text-secondary)]"
               >
                 {copiedJobRef ? (
                   <Check className="h-2.5 w-2.5 text-[var(--accent-valid)]" aria-hidden="true" />
@@ -225,7 +251,7 @@ export function SseDrawer({
                   <span className="shrink-0 text-[var(--text-muted)]">
                     #{entry.seq ?? "hb"}
                   </span>
-                  <span className="shrink-0 text-[var(--accent-track-a)]">
+                  <span className="shrink-0 font-medium text-[var(--accent-track-a)]">
                     [{entry.eventType}]
                   </span>
                   <span className="break-all text-[var(--text-primary)]">

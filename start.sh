@@ -7,9 +7,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-MODE="local"
+MODE="single"
 OPEN_BROWSER="true"
 SKIP_INIT="false"
+REBUILD_UI="false"
 API_HOST="${RSI_API_HOST:-localhost}"
 API_PORT="${RSI_API_PORT:-8000}"
 WEB_HOST="localhost"
@@ -22,21 +23,36 @@ Usage: ./start.sh [OPTIONS]
 One-click launcher for Dual-Track Asymmetric RSI.
 
 Modes:
-  (default)           Start local FastAPI control plane + Vite Web Console and open browser
+  (default)           Start single-process bundled WebUI (FastAPI serves frontend/dist directly)
+  --dev               Start dual-process dev mode (FastAPI + Vite HMR dev server)
+  --single            Alias for default single-process bundled WebUI mode
   --docker            Start via Docker Compose (CPU, Nginx same-origin gateway) and open browser
   --docker-gpu        Start via Docker Compose with NVIDIA GPU overlay and open browser
 
 Options:
-  --api-port <PORT>   Backend API port in local mode (default: 8000)
-  --web-port <PORT>   Frontend port in local mode (default: 5173)
+  --api-port <PORT>   Backend API port in default/dev mode (default: 8000)
+  --web-port <PORT>   Frontend port in --dev mode (default: 5173)
+  --rebuild           Rebuild frontend/dist before launching in default mode
   --no-open           Do not automatically open the browser
-  --skip-init         Skip initial 'rsi verify' and knowledge ingest check in local mode
+  --skip-init         Deprecated no-op (all operations are performed in the WebUI)
   -h, --help          Show this help message
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --dev)
+      MODE="local"
+      shift
+      ;;
+    --single)
+      MODE="single"
+      shift
+      ;;
+    --rebuild)
+      REBUILD_UI="true"
+      shift
+      ;;
     --docker)
       MODE="docker"
       shift
@@ -112,13 +128,15 @@ generate_token() {
   fi
 }
 
-if [[ -z "${RSI_API_TOKEN:-}" ]]; then
-  RSI_API_TOKEN="$(generate_token)"
-  export RSI_API_TOKEN
-  TOKEN_SOURCE="auto-generated for this session"
-else
-  export RSI_API_TOKEN
-  TOKEN_SOURCE="from environment / .env"
+if [[ "$MODE" == "docker" || "$MODE" == "docker-gpu" ]]; then
+  if [[ -z "${RSI_API_TOKEN:-}" ]]; then
+    RSI_API_TOKEN="$(generate_token)"
+    export RSI_API_TOKEN
+    TOKEN_SOURCE="auto-generated for this session"
+  else
+    export RSI_API_TOKEN
+    TOKEN_SOURCE="from environment / .env"
+  fi
 fi
 
 open_url() {
@@ -218,12 +236,28 @@ if [[ ! -d "$SCRIPT_DIR/frontend/node_modules" ]]; then
 fi
 
 if [[ "$SKIP_INIT" != "true" ]]; then
-  echo "[INFO] Verifying eval_readonly integrity manifest..."
-  uv run --frozen rsi verify
+  echo "[INFO] Web-Only mode active: verify manifests, ingest lineages, and run tracks inside the WebUI."
+fi
 
-  if [[ ! -f "$SCRIPT_DIR/workspace/knowledge.sqlite" ]]; then
-    echo "[INFO] Initializing knowledge base (workspace/knowledge.sqlite)..."
-    uv run --frozen rsi ingest --drop-post-cutoff
+if [[ "$MODE" == "single" ]]; then
+  if [[ "$REBUILD_UI" == "true" || ! -f "$SCRIPT_DIR/frontend/dist/index.html" ]]; then
+    echo "[INFO] Building React Web Console into frontend/dist ..."
+    (cd "$SCRIPT_DIR/frontend" && npm run build)
+  fi
+
+  API_URL="http://${API_HOST}:${API_PORT}"
+  echo "============================================================"
+  echo " Dual-Track Asymmetric RSI — Single-Process Local WebUI"
+  echo "   Web Console : $API_URL"
+  echo "   API Health  : ${API_URL}/api/v1/health"
+  echo "   Auth Mode   : Direct local access (no login required)"
+  echo "   Press Ctrl+C to stop cleanly."
+  echo "============================================================"
+
+  if [[ "$OPEN_BROWSER" == "true" ]]; then
+    exec uv run --frozen rsi serve --open-browser --host "$API_HOST" --port "$API_PORT"
+  else
+    exec uv run --frozen rsi serve --host "$API_HOST" --port "$API_PORT"
   fi
 fi
 
@@ -275,8 +309,7 @@ echo "============================================================"
 echo " RSI Full-Stack is Running!"
 echo "   Web Console : $WEB_URL"
 echo "   API Health  : ${API_URL}/api/v1/health"
-echo "   API Token   : $RSI_API_TOKEN ($TOKEN_SOURCE)"
-echo "   (Paste the API Token above into the Web Console unlock modal)"
+echo "   Auth Mode   : Direct local access (no login required)"
 echo "   Press Ctrl+C to stop both services cleanly."
 echo "============================================================"
 

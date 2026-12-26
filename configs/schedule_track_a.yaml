@@ -1,19 +1,19 @@
-# Track A (LLM) alternating axis-freeze schedule (M11-M13)
+# Track A (Local LLM, e.g., Qwen) 3-layer pure-training optimization schedule
 track_id: track_a
 max_cycles_per_axis: 1
 axes:
-  - axis_id: harness_prompt
-    description: Local system prompt and visual-token/tool-retry harness (M11)
+  - axis_id: local_prompt_harness
+    description: "Layer 1: Local LLM system prompt, task templates, and local interaction harness"
     mutable_files:
       - tracks/track_a_llm/local_prompt.md
       - tracks/track_a_llm/local_harness.py
-  - axis_id: data_train_arch
-    description: Hard-case flywheel, LoRA/GRPO recipe, and proxy architecture ablation (M12)
+  - axis_id: data_and_training
+    description: "Layer 2: Data cleaning/hard-case flywheel, Full FT/PEFT (LoRA/QLoRA/Adapter), and SFT/RL/unsupervised recipes"
     mutable_files:
       - tracks/track_a_llm/data_flywheel.py
       - tracks/track_a_llm/train_lora.py
-      - tracks/track_a_llm/proxy_arch.py
-  - axis_id: infra
-    description: Quantization and KV-cache inference recipe (M13)
+  - axis_id: model_arch_loss_optim
+    description: "Layer 3: Model architecture/micro-components, loss weighting, optimizer, and LR schedule"
     mutable_files:
-      - tracks/track_a_llm/infra_config.py
+      - tracks/track_a_llm/proxy_arch.py
+      - tracks/track_a_llm/loss_and_optim.py

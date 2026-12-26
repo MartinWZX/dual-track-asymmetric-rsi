@@ -19,6 +19,8 @@ from src.contracts.exceptions import RsiBaseError
 from src.contracts.process_utils import terminate_process_tree
 from src.contracts.schemas.api import (
     ApiErrorDetail,
+    ExternalRepoRunRequest,
+    ExternalRepoRunResult,
     JobRecord,
     KnowledgeIngestRequest,
     KnowledgeIngestResult,
@@ -39,6 +41,10 @@ from src.contracts.schemas.config import (
     resolve_runtime_env,
 )
 from src.contracts.schemas.evolution_diff import EvolutionDiffTriplet, PaperGenealogyNode
+from src.contracts.schemas.external_repo import (
+    ExternalRepoMountSpec,
+    GenerationComparisonResult,
+)
 from src.contracts.schemas.hypothesis import (
     EvolutionHypothesis,
     FailureSliceSummary,
@@ -59,6 +65,7 @@ from src.orchestrator.scheduler import OrchestratorScheduler
 from src.outer.api_router import ApiRouter
 from src.outer.harness_registry import HarnessRegistry
 from src.outer.planner import CloudPlanner
+from src.runtime.external_repo_adapter import ExternalRepoAdapter
 from src.runtime.hardware_monitor import build_sanitized_env
 from src.runtime.judge_adapter import JudgeAdapter
 from src.runtime.ledger import SqliteLedger
@@ -286,7 +293,12 @@ class ApiJobManager:
 
     def apply_mock_delay(
         self,
-        req: KnowledgeIngestRequest | TrackBaselineRequest | TrackRunRequest,
+        req: (
+            KnowledgeIngestRequest
+            | TrackBaselineRequest
+            | TrackRunRequest
+            | ExternalRepoRunRequest
+        ),
         *,
         cancel_event: threading.Event | None = None,
     ) -> None:
@@ -422,6 +434,25 @@ class ApiJobManager:
         )
         cancel_ev = self._get_or_create_cancel_event(job.job_id)
         self._executor.submit(self._run_track_evolution, job.job_id, track_id, req, cancel_ev)
+        return job
+
+    def submit_external_repo_run(
+        self,
+        spec: ExternalRepoMountSpec,
+        req: ExternalRepoRunRequest,
+    ) -> JobRecord:
+        """Enqueue an async external_repo_run job guarded by per-repo single-writer lock."""
+        self._ensure_accepting_jobs()
+        lock_key = f"external:{spec.repo_id}"
+        job = self._store.create_job(
+            kind="external_repo_run",
+            track_id=spec.track_id,
+            benchmark_id=spec.repo_id,
+            lock_key=lock_key,
+            request_payload=req.model_dump(mode="json"),
+        )
+        cancel_ev = self._get_or_create_cancel_event(job.job_id)
+        self._executor.submit(self._run_external_repo_evolution, job.job_id, spec, req, cancel_ev)
         return job
 
     def _run_knowledge_ingest(
@@ -796,6 +827,9 @@ class ApiJobManager:
                 self.apply_mock_delay(req, cancel_event=cancel_ev)
                 rep = scheduler.run_cycle(track_id, req.benchmark_id, island_id=req.island_id)
                 assert rep.experiment_id is not None
+                axis_id, base_score, delta, promoted, rolled_back = (
+                    scheduler.get_last_round_comparison(track_id, req.benchmark_id)
+                )
                 summary = TrackRunRoundSummary(
                     round=idx,
                     experiment_id=rep.experiment_id,
@@ -804,13 +838,24 @@ class ApiJobManager:
                     effective_fps=rep.effective_fps,
                     peak_vram_mb=rep.peak_vram_mb,
                     code_commit_hash=rep.repro.code_commit_hash,
+                    axis_id=axis_id,
+                    baseline_score=base_score,
+                    score_delta=round(delta, 6),
+                    promoted=promoted,
+                    rolled_back=rolled_back,
                 )
                 round_summaries.append(summary)
                 self._store.append_progress(
                     job_id,
                     float(idx) / float(req.rounds),
                     f"Completed round {idx}/{req.rounds}",
-                    payload={"round": idx, "experiment_id": rep.experiment_id},
+                    payload={
+                        "round": idx,
+                        "experiment_id": rep.experiment_id,
+                        "axis_id": axis_id,
+                        "promoted": promoted,
+                        "rolled_back": rolled_back,
+                    },
                 )
 
             result = TrackRunResult(
@@ -831,6 +876,213 @@ class ApiJobManager:
                 job_id,
                 ApiErrorDetail(
                     code="TRACK_RUN_FAILED",
+                    message=sanitize_text_for_api(str(exc), repo_root=self._repo_root),
+                ),
+            )
+        except Exception as exc:
+            self._store.fail_job(
+                job_id,
+                ApiErrorDetail(
+                    code="INTERNAL_ERROR",
+                    message=sanitize_text_for_api(str(exc), repo_root=self._repo_root),
+                ),
+            )
+        finally:
+            self._cleanup_job_tracking(job_id)
+
+    def _run_external_repo_evolution(
+        self,
+        job_id: str,
+        spec: ExternalRepoMountSpec,
+        req: ExternalRepoRunRequest,
+        cancel_ev: threading.Event,
+    ) -> None:
+        try:
+            running = self._store.mark_running(
+                job_id, f"Starting external repo loop for {spec.repo_id}"
+            )
+            if running.status == "cancelled":
+                return
+            self._check_cancelled(job_id, cancel_ev)
+
+            env_vars = resolve_runtime_env(
+                env_file=self._repo_root / ".env",
+                cli_overrides={
+                    "RSI_PROVIDER": "mock" if req.mock else req.provider,
+                    "RSI_LOCAL_CLI_AGENT": req.cli_agent,
+                },
+            )
+            raw_cfg = load_system_config(self._repo_root / "configs" / "system.yaml")
+            pricing_cfg = load_pricing_config(self._repo_root / "configs" / "pricing.yaml")
+            system_cfg = apply_runtime_overrides(
+                raw_cfg,
+                env_vars=env_vars,
+                run_budget_usd=(req.run_budget_usd if not req.mock else None),
+            )
+            workspace_root = _resolve_repo_subpath(self._repo_root, system_cfg.workspace_root)
+            ledger_path = _resolve_repo_subpath(self._repo_root, system_cfg.ledger_db_path)
+            workspace_root.mkdir(parents=True, exist_ok=True)
+            resolved_cfg = system_cfg.model_copy(
+                update={
+                    "workspace_root": str(workspace_root),
+                    "ledger_db_path": str(ledger_path),
+                }
+            )
+
+            adapter = ExternalRepoAdapter(
+                train_timeout_sec=resolved_cfg.sandbox_train_timeout_sec,
+                poll_interval_sec=resolved_cfg.hardware_poll_interval_sec,
+            )
+            baseline_commit = adapter.init_or_mirror_repo(spec, workspace_root, self._repo_root)
+            base_wt = adapter.prepare_generation_worktree(spec, workspace_root, 0, baseline_commit)
+            base_run_dir = workspace_root / "external_repos" / spec.repo_id / "runs" / "gen-0"
+            _base_tel, baseline_metrics = adapter.run_training_entrypoint(
+                spec, base_wt, base_run_dir, mock=req.mock
+            )
+
+            ledger = SqliteLedger(ledger_path)
+            harness_registry = HarnessRegistry(workspace_root, self._repo_root)
+            active_harness = harness_registry.init_or_open(spec.track_id)
+            harness_files = harness_registry.load_harness(spec.track_id, active_harness)
+
+            eff_provider = (
+                "mock"
+                if req.mock
+                else (req.provider or env_vars.get("RSI_PROVIDER") or "local_cli").strip().lower()
+            )
+            eff_agent = (
+                (req.cli_agent or env_vars.get("RSI_LOCAL_CLI_AGENT") or "agy")
+                if eff_provider == "local_cli"
+                else None
+            )
+            router = ApiRouter(
+                resolved_cfg,
+                pricing_cfg,
+                ledger,
+                env_vars=env_vars,
+                cli_agent=eff_agent,
+            )
+            if req.model is not None:
+                active_model = req.model
+            elif eff_provider == "mock":
+                active_model = "mock-coding"
+            elif eff_provider == "local_cli":
+                cand_model = f"local-cli/{eff_agent}"
+                active_model = (
+                    cand_model if cand_model in pricing_cfg.models else "local-cli/custom"
+                )
+            elif eff_provider == "anthropic":
+                active_model = "claude-3-5-haiku-20241022"
+            else:
+                active_model = "gpt-4o-mini"
+            planner = CloudPlanner(router, model=active_model)
+
+            generations: list[GenerationComparisonResult] = []
+            for gen_idx in range(1, req.rounds + 1):
+                self._check_cancelled(job_id, cancel_ev)
+                self.apply_mock_delay(req, cancel_event=cancel_ev)
+
+                axis = spec.mutable_axes[(gen_idx - 1) % len(spec.mutable_axes)]
+                cand_wt = adapter.prepare_generation_worktree(
+                    spec, workspace_root, gen_idx, baseline_commit
+                )
+                file_contents = {
+                    rel: (cand_wt / rel).read_text(encoding="utf-8")
+                    for rel in axis.mutable_files
+                    if (cand_wt / rel).is_file()
+                }
+                if req.mock:
+                    target_file = axis.mutable_files[0]
+                    raw_src = file_contents.get(target_file, "")
+                    if target_file.endswith(".md"):
+                        mutated = _mutate_md_evolve_body(raw_src, gen_idx)
+                    else:
+                        mutated = _mutate_py_evolve_body(raw_src, gen_idx)
+                    edit = FileEditProposal(
+                        target_file=target_file,
+                        evolve_block_content=mutated,
+                        rationale=f"Mock external repo gen {gen_idx} on {axis.axis_id}",
+                    )
+                else:
+                    slice_summary = FailureSliceSummary(
+                        track_id=spec.track_id,
+                        benchmark_id=spec.repo_id,
+                        total_samples=sum(baseline_metrics.error_buckets.values()),
+                        error_buckets=dict(baseline_metrics.error_buckets),
+                        avg_primary_score=baseline_metrics.primary_score,
+                        notes=f"external_repo={spec.repo_id};generation={gen_idx};axis={axis.axis_id}",
+                    )
+                    hyp = planner.propose_edit(
+                        track_id=spec.track_id,
+                        benchmark_id=spec.repo_id,
+                        axis_id=axis.axis_id,
+                        parent_commit=baseline_commit,
+                        allowed_files=axis.mutable_files,
+                        file_contents=file_contents,
+                        slice_summary=slice_summary,
+                        retrieved_triplets=(),
+                        harness_files=harness_files,
+                    )
+                    edit = hyp.edit
+
+                cand_commit = adapter.apply_file_edit(cand_wt, edit, axis.mutable_files)
+                run_dir = (
+                    workspace_root / "external_repos" / spec.repo_id / "runs" / f"gen-{gen_idx}"
+                )
+                valid = True
+                try:
+                    _tel, cand_metrics = adapter.run_training_entrypoint(
+                        spec, cand_wt, run_dir, mock=req.mock
+                    )
+                except (RuntimeError, ValueError, OSError):
+                    valid = False
+                    cand_metrics = baseline_metrics
+
+                cmp_res = adapter.compare_and_ratchet(
+                    spec,
+                    workspace_root,
+                    generation=gen_idx,
+                    axis_id=axis.axis_id,
+                    candidate_commit=cand_commit,
+                    candidate_metrics=cand_metrics,
+                    baseline_metrics=baseline_metrics,
+                    valid=valid,
+                )
+                if cmp_res.promoted:
+                    baseline_metrics = cand_metrics
+                    baseline_commit = cand_commit
+                generations.append(cmp_res)
+                self._store.append_progress(
+                    job_id,
+                    float(gen_idx) / float(req.rounds),
+                    cmp_res.reason,
+                    payload={
+                        "generation": gen_idx,
+                        "axis_id": axis.axis_id,
+                        "promoted": cmp_res.promoted,
+                        "rolled_back": cmp_res.rolled_back,
+                    },
+                )
+
+            result = ExternalRepoRunResult(
+                repo_id=spec.repo_id,
+                track_id=spec.track_id,
+                generations=tuple(generations),
+                final_baseline_score=baseline_metrics.primary_score,
+                final_baseline_commit=baseline_commit,
+            )
+            self._store.complete_job(
+                job_id,
+                result.model_dump(mode="json"),
+                f"Completed {req.rounds} external generation(s) for {spec.repo_id}",
+            )
+        except _JobCancelledError:
+            self._store.mark_cancelled(job_id, "External repo run cancelled")
+        except (RsiBaseError, OSError, ValueError) as exc:
+            self._store.fail_job(
+                job_id,
+                ApiErrorDetail(
+                    code="EXTERNAL_REPO_RUN_FAILED",
                     message=sanitize_text_for_api(str(exc), repo_root=self._repo_root),
                 ),
             )

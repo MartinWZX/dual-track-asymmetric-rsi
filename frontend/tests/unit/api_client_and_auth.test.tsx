@@ -1,6 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import {
   RsiApiClientError,
   createRsiApiClient,
@@ -51,6 +50,7 @@ function makeMockApiClient(overrides: Partial<RsiApiClient> = {}): RsiApiClient 
       benchmarks: {},
       available_models: {},
       local_cli_agents: ["agy"],
+      outer_coordinator_frozen: true,
     }),
     getEnvStatus: vi.fn().mockResolvedValue({
       provider: "mock",
@@ -70,6 +70,7 @@ function makeMockApiClient(overrides: Partial<RsiApiClient> = {}): RsiApiClient 
     }),
     getTracks: vi.fn().mockResolvedValue({ tracks: [] }),
     getTrackDetail: vi.fn(),
+    getTrackAxisFile: vi.fn(),
     runTrackBaseline: vi.fn(),
     runTrackEvolution: vi.fn(),
     listExperiments: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 }),
@@ -108,6 +109,7 @@ function makeMockApiClient(overrides: Partial<RsiApiClient> = {}): RsiApiClient 
           benchmark_axis_cursors: {},
         },
       },
+      outer_coordinator_frozen: true,
     }),
     getMetaHarness: vi.fn().mockResolvedValue({ track_id: "track_a", ref: "active", files: {} }),
     proposeMetaRevision: vi.fn(),
@@ -131,6 +133,11 @@ function makeMockApiClient(overrides: Partial<RsiApiClient> = {}): RsiApiClient 
     getJob: vi.fn(),
     cancelJob: vi.fn(),
     createStreamTicket: vi.fn(),
+    listExternalRepos: vi.fn().mockResolvedValue({ repos: [] }),
+    validateExternalRepo: vi.fn(),
+    registerExternalRepo: vi.fn(),
+    deleteExternalRepo: vi.fn(),
+    runExternalRepo: vi.fn(),
     ...overrides,
   };
 }
@@ -223,40 +230,7 @@ describe("M23 API Client & Auth Gate", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
-  it("requires GET /api/v1/config === 200 to unlock and verifies manifest once on unlock", async () => {
-    const user = userEvent.setup();
-    const getConfigMock = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new RsiApiClientError({
-          status: 401,
-          code: "UNAUTHORIZED",
-          message: "Invalid Bearer token",
-          requestId: "req-bad-tok",
-        })
-      )
-      .mockResolvedValue({
-        runtime_profile: "ci_mock",
-        sandbox_mode: "subprocess_pgroup",
-        knowledge_cutoff_date: "2026-01-01",
-        daily_budget_usd: 10,
-        run_budget_usd: 2,
-        max_cli_calls_per_run: 60,
-        min_trials: 2,
-        max_consecutive_rollbacks: 3,
-        cooldown_cycles: 2,
-        slope_epsilon: 0.005,
-        min_valid_rate_floor: 0.6,
-        eval_seeds: [42],
-        fixed_val_subset: true,
-        eval_manifest_path: "eval_readonly/integrity_manifest.sha256",
-        eval_manifest_anchor_sha256: "a".repeat(64),
-        tracks: {},
-        benchmarks: {},
-        available_models: {},
-        local_cli_agents: [],
-      });
-
+  it("enters workspace directly without login modal and verifies manifest on mount", async () => {
     const verifyManifestMock = vi.fn().mockResolvedValue({
       verified: true,
       manifest_path: "eval_readonly/integrity_manifest.sha256",
@@ -265,36 +239,15 @@ describe("M23 API Client & Auth Gate", () => {
     });
 
     const mockClient = makeMockApiClient({
-      getConfig: getConfigMock,
       verifyManifest: verifyManifestMock,
     });
 
     render(<App initialClientFactory={() => mockClient} />);
 
-    // Remains locked despite /health succeeding
-    expect(await screen.findByTestId("auth-modal")).toBeInTheDocument();
-    expect(await screen.findByText(/GATEWAY OK/)).toBeInTheDocument();
-
-    await user.type(screen.getByTestId("auth-token-input"), "wrong-token");
-    await user.click(screen.getByTestId("auth-submit-btn"));
-
-    expect(await screen.findByTestId("error-banner")).toHaveTextContent("UNAUTHORIZED");
-    expect(screen.getByTestId("auth-modal")).toBeInTheDocument();
-
-    // Now supply valid token -> unlocks and triggers single manifest verification
-    await user.clear(screen.getByTestId("auth-token-input"));
-    await user.type(screen.getByTestId("auth-token-input"), "valid-token-123");
-    await user.click(screen.getByTestId("auth-submit-btn"));
-
-    await waitFor(() => {
-      expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument();
-    });
-    expect(window.sessionStorage.getItem("rsi_api_token")).toBe("valid-token-123");
-    expect(verifyManifestMock).toHaveBeenCalledTimes(1);
-
-    // Clicking Lock clears sessionStorage and returns to AuthModal
-    await user.click(screen.getByTestId("btn-lock-session"));
-    expect(await screen.findByTestId("auth-modal")).toBeInTheDocument();
-    expect(window.sessionStorage.getItem("rsi_api_token")).toBeNull();
+    // Enters overview directly with zero login wall and zero lock button
+    expect(await screen.findByTestId("page-overview")).toBeInTheDocument();
+    expect(screen.queryByTestId("auth-modal")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("btn-lock-session")).not.toBeInTheDocument();
+    await waitFor(() => expect(verifyManifestMock).toHaveBeenCalledTimes(1));
   });
 });

@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -21,6 +22,7 @@ from src.api.job_manager import ApiJobManager
 from src.api.job_store import ApiJobStore, JobConflictError
 from src.api.middleware import ApiGuardMiddleware
 from src.api.routers import (
+    external_repos_router,
     jobs_router,
     knowledge_router,
     ledger_router,
@@ -265,7 +267,50 @@ def create_app(
     app.include_router(ledger_router)
     app.include_router(meta_router)
     app.include_router(jobs_router)
+    app.include_router(external_repos_router)
     app.state.services_factory = lambda: _build_services(reconcile=False)
+
+    if (
+        resolved_cfg.web_dist_dir is not None
+        and (resolved_cfg.web_dist_dir / "index.html").is_file()
+    ):
+        dist_root = resolved_cfg.web_dist_dir.resolve()
+        index_file = dist_root / "index.html"
+        assets_dir = dist_root / "assets"
+        if assets_dir.is_dir():
+            app.mount(
+                "/assets",
+                StaticFiles(directory=str(assets_dir)),
+                name="webui-assets",
+            )
+
+        @app.get("/", include_in_schema=False)
+        def _serve_webui_root() -> FileResponse:
+            return FileResponse(index_file)
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def _serve_webui_spa(full_path: str) -> FileResponse:
+            if (
+                full_path == "api"
+                or full_path.startswith("api/")
+                or full_path in {"docs", "redoc", "openapi.json"}
+            ):
+                raise HTTPException(
+                    status_code=404,
+                    detail={"code": "NOT_FOUND", "message": f"Route /{full_path} not found"},
+                )
+            if full_path and "\x00" not in full_path and "\\" not in full_path:
+                parts = Path(full_path).parts
+                if ".." not in parts:
+                    raw_candidate = dist_root / full_path
+                    if not raw_candidate.is_symlink():
+                        resolved_candidate = raw_candidate.resolve()
+                        if (
+                            resolved_candidate.is_relative_to(dist_root)
+                            and resolved_candidate.is_file()
+                        ):
+                            return FileResponse(resolved_candidate)
+            return FileResponse(index_file)
 
     def _custom_openapi() -> dict[str, Any]:
         if app.openapi_schema is not None:

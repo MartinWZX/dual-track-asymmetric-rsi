@@ -16,6 +16,11 @@ from src.contracts.schemas.api import (
 from src.contracts.schemas.common import ApiCostRecord, ReproQuadruple, TrackId
 from src.contracts.schemas.config import BenchmarkSpec
 from src.contracts.schemas.eval_report import EvalReport, ExperimentRecord, HardwareTelemetry
+from src.contracts.schemas.external_repo import (
+    ExternalRepoMountSpec,
+    ExternalTrainingMetrics,
+    GenerationComparisonResult,
+)
 from src.contracts.schemas.meta_review import FsmStateRecord, MetaRevisionDecision
 
 
@@ -204,8 +209,57 @@ class LedgerQueryProtocol(Protocol):
     def list_fsm_states(self) -> dict[TrackId, FsmStateRecord]: ...
 
 
+@runtime_checkable
+class ExternalRepoAdapterProtocol(Protocol):
+    """Protocol for mounting and iteratively training external GitHub repositories."""
+
+    def validate_mount(
+        self,
+        spec: ExternalRepoMountSpec,
+        repo_root: Path,
+    ) -> tuple[bool, bool, tuple[str, ...]]: ...
+
+    def init_or_mirror_repo(
+        self,
+        spec: ExternalRepoMountSpec,
+        workspace_root: Path,
+        repo_root: Path,
+    ) -> str: ...
+
+    def prepare_generation_worktree(
+        self,
+        spec: ExternalRepoMountSpec,
+        workspace_root: Path,
+        generation: int,
+        base_commit: str,
+    ) -> Path: ...
+
+    def run_training_entrypoint(
+        self,
+        spec: ExternalRepoMountSpec,
+        worktree_dir: Path,
+        run_dir: Path,
+        *,
+        mock: bool = False,
+    ) -> tuple[HardwareTelemetry, ExternalTrainingMetrics]: ...
+
+    def compare_and_ratchet(
+        self,
+        spec: ExternalRepoMountSpec,
+        workspace_root: Path,
+        *,
+        generation: int,
+        axis_id: str,
+        candidate_commit: str,
+        candidate_metrics: ExternalTrainingMetrics,
+        baseline_metrics: ExternalTrainingMetrics,
+        valid: bool,
+    ) -> GenerationComparisonResult: ...
+
+
 __all__ = [
     "CostStoreProtocol",
+    "ExternalRepoAdapterProtocol",
     "HardwareMonitorProtocol",
     "JudgeAdapterProtocol",
     "LedgerProtocol",

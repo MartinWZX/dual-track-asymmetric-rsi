@@ -53,9 +53,12 @@ export function LiveDangerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="live-danger-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-md rounded-lg border-2 border-[var(--accent-danger)] bg-[var(--bg-surface-1)] p-6 shadow-2xl">
+      <div
+        className="w-full max-w-md rounded-2xl border-2 bg-[var(--bg-surface-solid)] p-6 shadow-2xl"
+        style={{ borderColor: "var(--pastel-rose-border)" }}
+      >
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="flex items-center gap-2 text-[var(--accent-danger)]">
             <AlertOctagon className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -97,7 +100,7 @@ export function LiveDangerModal({
               step="0.1"
               value={budgetInput}
               onChange={(e) => setBudgetInput(e.target.value)}
-              className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-3 py-2 font-mono-tech text-sm text-[var(--text-primary)]"
+              className="ui-input w-full px-3 py-2 font-mono-tech text-sm"
             />
           </div>
 
@@ -117,7 +120,7 @@ export function LiveDangerModal({
               value={confirmPhrase}
               onChange={(e) => setConfirmPhrase(e.target.value)}
               placeholder="CONFIRM LIVE"
-              className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-3 py-2 font-mono-tech text-sm text-[var(--text-primary)]"
+              className="ui-input w-full px-3 py-2 font-mono-tech text-sm"
             />
           </div>
         </div>
@@ -128,7 +131,7 @@ export function LiveDangerModal({
             data-testid="live-confirm-cancel"
             aria-label="Keep Mock Mode"
             onClick={onCancel}
-            className="rounded border border-[var(--border-strong)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+            className="btn-secondary-soft px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)]"
           >
             Cancel (Stay Mock)
           </button>
@@ -142,7 +145,7 @@ export function LiveDangerModal({
                 onConfirm(parsedBudget);
               }
             }}
-            className="rounded bg-[var(--accent-danger)] px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn-danger-soft px-4 py-1.5 text-xs font-semibold"
           >
             Enable LIVE Mode
           </button>

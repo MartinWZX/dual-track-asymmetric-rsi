@@ -2,14 +2,14 @@ import React, { useCallback, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { isNonRetryableApiError, type RsiApiClient } from "./api/client";
 import { AppShell, type AppRoute } from "./components/AppShell";
-import { AuthModal } from "./components/AuthModal";
 import { JobsStreamPage } from "./pages/JobsStreamPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
 import { MetaHarnessPage } from "./pages/MetaHarnessPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ParetoLedgerPage } from "./pages/ParetoLedgerPage";
 import { TracksStudioPage } from "./pages/TracksStudioPage";
-import { AuthProvider, useAuth } from "./state/auth";
+import { AuthProvider } from "./state/auth";
+import { LocaleProvider } from "./state/i18n";
 import { SseProvider } from "./state/sseStore";
 
 export function createObservatoryQueryClient(): QueryClient {
@@ -32,7 +32,6 @@ export function createObservatoryQueryClient(): QueryClient {
 }
 
 function ConsoleWorkspace(): React.JSX.Element {
-  const { isUnlocked } = useAuth();
   const [route, setRoute] = useState<AppRoute>("overview");
   const [focusedJobId, setFocusedJobId] = useState<string | null>(null);
 
@@ -47,17 +46,14 @@ function ConsoleWorkspace(): React.JSX.Element {
   );
 
   return (
-    <>
-      {!isUnlocked ? <AuthModal /> : null}
-      <AppShell activeRoute={route} onNavigate={handleNavigate}>
-        {route === "overview" ? <OverviewPage onNavigate={handleNavigate} /> : null}
-        {route === "tracks" ? <TracksStudioPage onNavigate={handleNavigate} /> : null}
-        {route === "pareto" ? <ParetoLedgerPage /> : null}
-        {route === "meta" ? <MetaHarnessPage /> : null}
-        {route === "knowledge" ? <KnowledgePage /> : null}
-        {route === "jobs" ? <JobsStreamPage initialSelectedJobId={focusedJobId} /> : null}
-      </AppShell>
-    </>
+    <AppShell activeRoute={route} onNavigate={handleNavigate}>
+      {route === "overview" ? <OverviewPage onNavigate={handleNavigate} /> : null}
+      {route === "tracks" ? <TracksStudioPage onNavigate={handleNavigate} /> : null}
+      {route === "pareto" ? <ParetoLedgerPage /> : null}
+      {route === "meta" ? <MetaHarnessPage /> : null}
+      {route === "knowledge" ? <KnowledgePage /> : null}
+      {route === "jobs" ? <JobsStreamPage initialSelectedJobId={focusedJobId} /> : null}
+    </AppShell>
   );
 }
 
@@ -74,11 +70,13 @@ export function App({
 
   return (
     <QueryClientProvider client={client}>
-      <AuthProvider initialClientFactory={initialClientFactory}>
-        <SseProvider fetchImpl={sseFetchImpl}>
-          <ConsoleWorkspace />
-        </SseProvider>
-      </AuthProvider>
+      <LocaleProvider>
+        <AuthProvider initialClientFactory={initialClientFactory}>
+          <SseProvider fetchImpl={sseFetchImpl}>
+            <ConsoleWorkspace />
+          </SseProvider>
+        </AuthProvider>
+      </LocaleProvider>
     </QueryClientProvider>
   );
 }

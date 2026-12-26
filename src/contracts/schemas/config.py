@@ -61,6 +61,8 @@ class SystemConfig(StrictContractModel):
         min_length=1,
     )
     eval_manifest_anchor_sha256: Sha256Hex | None = None
+    outer_coordinator_frozen: bool = True
+    web_only_operations: bool = True
 
     api_timeout_sec: float = Field(default=60.0, gt=0.0)
     max_http_retries: int = Field(default=3, ge=0)

@@ -14,6 +14,7 @@ from src.api.dependencies import (
     make_api_response,
     require_bearer_auth,
 )
+from src.contracts.exceptions import ReadOnlyViolationError
 from src.contracts.schemas.api import (
     ApiResponse,
     MetaEvaluateRequest,
@@ -69,7 +70,13 @@ def get_meta_state(
             tid,
             ledger.get_fsm_state(tid, default_harness_commit="bootstrap"),
         )
-    return make_api_response(request, MetaStateResponse(states=states))
+    return make_api_response(
+        request,
+        MetaStateResponse(
+            states=states,
+            outer_coordinator_frozen=sys_cfg.outer_coordinator_frozen,
+        ),
+    )
 
 
 @router.get("/harness/{track_id}", response_model=ApiResponse[MetaHarnessResponse])
@@ -104,6 +111,11 @@ def propose_meta_revision(
 ) -> ApiResponse[MetaProposeResponse]:
     """Propose an outer harness revision via M3 MetaEvolver (enters PENDING_AB_EVAL)."""
     sys_cfg, benches, _, _ = services.load_effective_configs()
+    if sys_cfg.outer_coordinator_frozen:
+        raise ReadOnlyViolationError(
+            "Part 1 (Outer Coordinator & Track-specific Systematic Prompts) "
+            "is frozen and immutable by design"
+        )
     services.resolve_track_id(body.track_id.value, sys_cfg)
     if body.benchmark_id not in benches.benchmarks:
         raise KeyError(f"Unknown benchmark {body.benchmark_id!r}")
@@ -168,6 +180,11 @@ def evaluate_meta_revision(
 ) -> ApiResponse[MetaRevisionDecision]:
     """Adjudicate a pending paired A/B harness revision via M3 zero-intercept OLS."""
     sys_cfg, benches, _, _ = services.load_effective_configs()
+    if sys_cfg.outer_coordinator_frozen:
+        raise ReadOnlyViolationError(
+            "Part 1 (Outer Coordinator & Track-specific Systematic Prompts) "
+            "is frozen and immutable by design"
+        )
     services.resolve_track_id(body.track_id.value, sys_cfg)
     if body.benchmark_id not in benches.benchmarks:
         raise KeyError(f"Unknown benchmark {body.benchmark_id!r}")

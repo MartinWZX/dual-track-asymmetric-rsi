@@ -72,6 +72,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "configs/schedule_track_a.yaml": "ms1",
     "configs/schedule_track_b.yaml": "ms1",
     "configs/extrapolation_bench.yaml": "ms1",
+    "configs/external_repos.yaml": "ms1",
     "src/contracts/__init__.py": "ms1",
     "src/contracts/exceptions.py": "ms1",
     "src/contracts/redactor.py": "ms1",
@@ -79,6 +80,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "src/contracts/schemas/common.py": "ms1",
     "src/contracts/schemas/config.py": "ms1",
     "src/contracts/schemas/evolution_diff.py": "ms1",
+    "src/contracts/schemas/external_repo.py": "ms1",
     "src/contracts/schemas/hypothesis.py": "ms1",
     "src/contracts/schemas/eval_report.py": "ms1",
     "src/contracts/schemas/meta_review.py": "ms1",
@@ -96,6 +98,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "src/runtime/sandbox_runner.py": "ms2",
     "src/runtime/judge_adapter.py": "ms2",
     "src/runtime/ledger.py": "ms2",
+    "src/runtime/external_repo_adapter.py": "ms2",
     "eval_readonly/integrity_manifest.sha256": "ms2",
     "eval_readonly/judges/__init__.py": "ms2",
     "eval_readonly/judges/pareto_scorer.py": "ms2",
@@ -120,10 +123,10 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "harnesses/shared/output_contract.md": "ms4",
     "harnesses/track_a_llm/system_prompt.md": "ms4",
     "harnesses/track_a_llm/skills/prompt_harness_tuning.md": "ms4",
-    "harnesses/track_a_llm/skills/lora_infra_tuning.md": "ms4",
+    "harnesses/track_a_llm/skills/data_training_arch_tuning.md": "ms4",
     "harnesses/track_b_vision/system_prompt.md": "ms4",
     "harnesses/track_b_vision/skills/arch_loss_tuning.md": "ms4",
-    "harnesses/track_b_vision/skills/augment_export_tuning.md": "ms4",
+    "harnesses/track_b_vision/skills/data_training_tuning.md": "ms4",
     "src/outer/__init__.py": "ms4",
     "src/outer/api_router.py": "ms4",
     "src/outer/harness_registry.py": "ms4",
@@ -148,7 +151,6 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "tracks/track_b_vision/model_blocks.py": "ms6",
     "tracks/track_b_vision/loss_and_optim.py": "ms6",
     "tracks/track_b_vision/train_vision.py": "ms6",
-    "tracks/track_b_vision/export_and_kernel.py": "ms6",
     "eval_readonly/baselines/vision_baseline_runner.py": "ms6",
     "eval_readonly/datasets/ood_bench_vision_inputs.jsonl": "ms6",
     "eval_readonly/datasets/ood_bench_vision_truth.jsonl": "ms6",
@@ -167,7 +169,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "tracks/track_a_llm/data_flywheel.py": "ms7",
     "tracks/track_a_llm/train_lora.py": "ms7",
     "tracks/track_a_llm/proxy_arch.py": "ms7",
-    "tracks/track_a_llm/infra_config.py": "ms7",
+    "tracks/track_a_llm/loss_and_optim.py": "ms7",
     "eval_readonly/baselines/llm_baseline_runner.py": "ms7",
     "eval_readonly/datasets/ood_bench_llm_inputs.jsonl": "ms7",
     "eval_readonly/datasets/ood_bench_llm_truth.jsonl": "ms7",
@@ -223,6 +225,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "src/api/routers/ledger.py": "ms12",
     "src/api/routers/meta.py": "ms12",
     "src/api/routers/jobs.py": "ms12",
+    "src/api/routers/external_repos.py": "ms12",
     "scripts/export_openapi.py": "ms12",
     "tests/unit/test_api_infra_and_jobs.py": "ms12",
     "tests/unit/test_api_routers.py": "ms12",
@@ -246,6 +249,7 @@ FILE_MILESTONE_REGISTRY: dict[str, str] = {
     "tests/unit/test_deploy_configs.py": "ms15",
     # ms16 (2; .github/workflows/ci.yml is already registered in ms11; start.sh added in PS3)
     "tests/unit/test_ci_workflows.py": "ms16",
+    "tests/unit/test_external_repo_adapter.py": "ms16",
     "start.sh": "ms16",
 }
 
@@ -267,13 +271,7 @@ FRONTEND_PREFIX_MILESTONE_REGISTRY: dict[str, str] = {
 }
 
 CLI_SUBCOMMAND_MILESTONE_REGISTRY: dict[str, str] = {
-    "verify": "ms7",
-    "ingest": "ms7",
-    "baseline": "ms7",
-    "run": "ms7",
-    "report": "ms7",
     "serve": "ms12",
-    "export-openapi": "ms12",
 }
 
 RUNTIME_AND_IGNORED_WHITELIST: frozenset[str] = frozenset(
