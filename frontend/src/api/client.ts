@@ -85,10 +85,13 @@ export function resolveApiBaseUrl(): string {
 export function isNonRetryableApiError(error: unknown): boolean {
   if (error instanceof RsiApiClientError) {
     return (
+      error.status === 400 ||
       error.status === 401 ||
+      error.status === 402 ||
       error.status === 403 ||
       error.status === 404 ||
       error.status === 409 ||
+      error.status === 413 ||
       error.status === 422
     );
   }
@@ -231,7 +234,10 @@ export interface RsiApiClient {
     body?: ExternalRepoCodifyRequest
   ) => Promise<ExternalRepoCodifyResponse>;
   validateExternalRepo: (spec: ExternalRepoMountSpec) => Promise<ExternalRepoValidateResponse>;
-  registerExternalRepo: (spec: ExternalRepoMountSpec) => Promise<ExternalRepoStatusItem>;
+  registerExternalRepo: (
+    spec: ExternalRepoMountSpec,
+    options?: { unlockCodified?: boolean }
+  ) => Promise<ExternalRepoStatusItem>;
   deleteExternalRepo: (repoId: string) => Promise<ExternalRepoDeleteResponse>;
   runExternalRepo: (repoId: string, body: ExternalRepoRunRequest) => Promise<JobCreateResponse>;
   exportExternalRepo: (
@@ -543,10 +549,10 @@ export function createRsiApiClient(options: {
         res as { data?: ApiEnvelope<ExternalRepoValidateResponse>; error?: unknown; response: Response }
       );
     },
-    async registerExternalRepo(spec) {
+    async registerExternalRepo(spec, options) {
       const res = await client.POST("/api/v1/external-repos/register", {
         headers: authHeaders(),
-        body: { spec, unlock_codified: false },
+        body: { spec, unlock_codified: options?.unlockCodified ?? false },
       });
       return unwrapApiResponse(
         res as { data?: ApiEnvelope<ExternalRepoStatusItem>; error?: unknown; response: Response }

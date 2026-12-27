@@ -237,7 +237,6 @@ export function SseProvider({
             return prev;
           }
           const nextEntries = appendToRingBuffer(existing, entry, SSE_RING_BUFFER_CAP);
-          writeEntriesToSession(activeJobId, nextEntries);
           return {
             ...prev,
             [activeJobId]: nextEntries,
@@ -263,25 +262,41 @@ export function SseProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeJobId, isUnlocked, token, transportMode, connectGeneration, apiClient, fetchImpl]);
 
-  const openJobStream = useCallback((jobId: string, options?: { expandDrawer?: boolean }) => {
-    const cached = readEntriesFromSession(jobId);
-    const cachedList = cached[jobId];
-    if (cachedList && cachedList.length > 0) {
-      setEntriesByJob((prev) =>
-        (prev[jobId]?.length ?? 0) > 0 ? prev : { ...prev, [jobId]: cachedList }
-      );
-      setLastSeqByJob((prev) => ({
-        ...prev,
-        [jobId]: Math.max(prev[jobId] ?? 0, getStoredLastSeq(jobId)),
-      }));
+  useEffect(() => {
+    if (!activeJobId) {
+      return;
     }
-    setActiveJobId(jobId);
-    writeActiveJobToSession(jobId);
-    if (options?.expandDrawer !== false) {
-      setDrawerOpen(true);
+    const list = entriesByJob[activeJobId];
+    if (list && list.length > 0) {
+      writeEntriesToSession(activeJobId, list);
     }
-    setConnectGeneration((g) => g + 1);
-  }, []);
+  }, [activeJobId, entriesByJob]);
+
+  const openJobStream = useCallback(
+    (jobId: string, options?: { expandDrawer?: boolean }) => {
+      const cached = readEntriesFromSession(jobId);
+      const cachedList = cached[jobId];
+      if (cachedList && cachedList.length > 0) {
+        setEntriesByJob((prev) =>
+          (prev[jobId]?.length ?? 0) > 0 ? prev : { ...prev, [jobId]: cachedList }
+        );
+        setLastSeqByJob((prev) => ({
+          ...prev,
+          [jobId]: Math.max(prev[jobId] ?? 0, getStoredLastSeq(jobId)),
+        }));
+      }
+      const alreadyStreamingSameJob = activeJobId === jobId && connectionStatus === "streaming";
+      setActiveJobId(jobId);
+      writeActiveJobToSession(jobId);
+      if (options?.expandDrawer !== false) {
+        setDrawerOpen(true);
+      }
+      if (!alreadyStreamingSameJob) {
+        setConnectGeneration((g) => g + 1);
+      }
+    },
+    [activeJobId, connectionStatus]
+  );
 
   const reconnectActiveStream = useCallback(() => {
     if (!activeJobId) {

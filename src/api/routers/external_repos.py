@@ -16,7 +16,11 @@ from src.api.dependencies import (
     make_api_response,
     require_bearer_auth,
 )
-from src.api.security import validate_live_execution_gate
+from src.api.security import (
+    EXTERNAL_REPO_REGISTRY_LOCK,
+    atomic_write_json,
+    validate_live_execution_gate,
+)
 from src.contracts.exceptions import ReadOnlyViolationError
 from src.contracts.schemas.api import (
     ApiResponse,
@@ -100,18 +104,15 @@ def _write_user_external_repos_registry(
         key: spec.model_dump(mode="json")
         for key, spec in sorted(registry.items())
     }
-    registry_path.write_text(
-        json.dumps(serialized, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    atomic_write_json(registry_path, serialized)
     return registry_path
 
 
 def _save_registered_external_repo(services: ApiServices, spec: ExternalRepoMountSpec) -> Path:
-    registry = _load_user_external_repos_registry(services)
-    registry[spec.repo_id] = spec
-    return _write_user_external_repos_registry(services, registry)
+    with EXTERNAL_REPO_REGISTRY_LOCK:
+        registry = _load_user_external_repos_registry(services)
+        registry[spec.repo_id] = spec
+        return _write_user_external_repos_registry(services, registry)
 
 
 @router.get("", response_model=ApiResponse[ExternalRepoListResponse])
@@ -369,18 +370,19 @@ def delete_external_repo(
 ) -> ApiResponse[ExternalRepoDeleteResponse]:
     """Delete a user-registered external repo (or revert an overridden built-in template)."""
     builtins = _load_builtin_external_repos(services)
-    registry = _load_user_external_repos_registry(services)
-    if repo_id in registry:
-        del registry[repo_id]
-        _write_user_external_repos_registry(services, registry)
-        return make_api_response(
-            request,
-            ExternalRepoDeleteResponse(
-                repo_id=repo_id,
-                deleted=True,
-                restored_builtin=(repo_id in builtins),
-            ),
-        )
+    with EXTERNAL_REPO_REGISTRY_LOCK:
+        registry = _load_user_external_repos_registry(services)
+        if repo_id in registry:
+            del registry[repo_id]
+            _write_user_external_repos_registry(services, registry)
+            return make_api_response(
+                request,
+                ExternalRepoDeleteResponse(
+                    repo_id=repo_id,
+                    deleted=True,
+                    restored_builtin=(repo_id in builtins),
+                ),
+            )
     if repo_id in builtins:
         raise ReadOnlyViolationError(
             f"Built-in external repo template {repo_id!r} cannot be deleted"
@@ -467,6 +469,7 @@ def export_external_repo(
             mock=False,
             confirm_live=body.confirm_live,
             run_budget_usd=0.0,
+            require_budget=False,
         )
     sys_cfg, _, _, _ = services.load_effective_configs()
     ws_root = services.get_workspace_root(sys_cfg)
@@ -511,6 +514,7 @@ def run_external_repo_holdout(
             mock=False,
             confirm_live=body.confirm_live,
             run_budget_usd=0.0,
+            require_budget=False,
         )
     sys_cfg, _, _, _ = services.load_effective_configs()
     ws_root = services.get_workspace_root(sys_cfg)

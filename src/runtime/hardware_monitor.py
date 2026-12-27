@@ -6,9 +6,11 @@ import contextlib
 import importlib
 import os
 import subprocess
+import sys
 import tempfile
+import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from src.contracts.exceptions import SandboxExecutionError
@@ -50,6 +52,17 @@ def build_sanitized_env(
         val = os.environ.get(key)
         if val is not None:
             env[key] = val
+
+    # Preserve virtualenv/interpreter directory on PATH so bare `python` invocations resolve
+    # consistently across Linux hosts without a system `/usr/bin/python` symlink.
+    if sys.executable:
+        interp_dir = str(Path(os.path.abspath(sys.executable)).parent)
+        existing_path = env.get("PATH", "")
+        path_parts = existing_path.split(os.pathsep) if existing_path else []
+        if interp_dir not in path_parts:
+            env["PATH"] = (
+                f"{interp_dir}{os.pathsep}{existing_path}" if existing_path else interp_dir
+            )
 
     if extra_env is not None:
         for key, val in extra_env.items():
@@ -179,6 +192,18 @@ def _init_nvml() -> object:
 class HardwareMonitor:
     """Cross-platform subprocess execution and hardware telemetry collector (M16)."""
 
+    def __init__(
+        self,
+        *,
+        cancel_event: threading.Event | None = None,
+        on_process_start: Callable[[subprocess.Popen[bytes] | subprocess.Popen[str]], None]
+        | None = None,
+        on_process_end: Callable[[], None] | None = None,
+    ) -> None:
+        self._cancel_event = cancel_event
+        self._on_process_start = on_process_start
+        self._on_process_end = on_process_end
+
     def measure_subprocess(
         self,
         cmd: Sequence[str],
@@ -192,6 +217,9 @@ class HardwareMonitor:
         log_path: Path | None = None,
     ) -> HardwareTelemetry:
         """Run a subprocess under wall-clock timeout and collect VRAM/FPS telemetry."""
+        cancel_event = self._cancel_event
+        on_process_start = self._on_process_start
+        on_process_end = self._on_process_end
         nvml_mod: object | None = None
         if use_nvml:
             nvml_mod = _init_nvml()
@@ -230,8 +258,14 @@ class HardwareMonitor:
                         stderr=stderr_target,
                     )
 
+                if on_process_start is not None:
+                    on_process_start(proc)
+
                 try:
                     while proc.poll() is None:
+                        if cancel_event is not None and cancel_event.is_set():
+                            terminate_process_tree(proc)
+                            break
                         elapsed = time.perf_counter() - start
                         if elapsed >= timeout_sec:
                             timed_out = True
@@ -253,6 +287,8 @@ class HardwareMonitor:
                 finally:
                     if proc.poll() is None:
                         terminate_process_tree(proc)
+                    if on_process_end is not None:
+                        on_process_end()
 
                 elapsed_sec = max(time.perf_counter() - start, 1e-3)
                 exit_code = proc.returncode if proc.returncode is not None else -1

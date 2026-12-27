@@ -52,6 +52,7 @@ _HTTP_STATUS_CODES: dict[int, str] = {
     402: "BUDGET_EXCEEDED",
     403: "FORBIDDEN",
     404: "NOT_FOUND",
+    405: "METHOD_NOT_ALLOWED",
     409: "CONFLICT",
     413: "PAYLOAD_TOO_LARGE",
     422: "VALIDATION_ERROR",
@@ -256,6 +257,7 @@ def create_app(
             allow_credentials=resolved_cfg.cors_allow_credentials,
             allow_methods=["GET", "POST", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Last-Event-ID"],
+            expose_headers=["X-Request-ID"],
         )
 
     # Outermost pure ASGI middleware (request_id, security headers, 413 body cap)
@@ -284,6 +286,17 @@ def create_app(
                 name="webui-assets",
             )
 
+        @app.api_route(
+            "/api/{full_path:path}",
+            methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            include_in_schema=False,
+        )
+        def _api_not_found(full_path: str) -> JSONResponse:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "NOT_FOUND", "message": f"Route /api/{full_path} not found"},
+            )
+
         @app.get("/", include_in_schema=False)
         def _serve_webui_root() -> FileResponse:
             return FileResponse(index_file)
@@ -292,7 +305,7 @@ def create_app(
         def _serve_webui_spa(full_path: str) -> FileResponse:
             if (
                 full_path == "api"
-                or full_path.startswith("api/")
+                or full_path.startswith(("api/", "docs/", "redoc/"))
                 or full_path in {"docs", "redoc", "openapi.json"}
             ):
                 raise HTTPException(
@@ -310,6 +323,11 @@ def create_app(
                             and resolved_candidate.is_file()
                         ):
                             return FileResponse(resolved_candidate)
+                if "." in Path(full_path).name:
+                    raise HTTPException(
+                        status_code=404,
+                        detail={"code": "NOT_FOUND", "message": f"Asset /{full_path} not found"},
+                    )
             return FileResponse(index_file)
 
     def _custom_openapi() -> dict[str, Any]:

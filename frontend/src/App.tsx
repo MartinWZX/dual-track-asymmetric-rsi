@@ -40,6 +40,8 @@ function ConsoleWorkspace(): React.JSX.Element {
       setRoute(nextRoute);
       if (options?.jobId) {
         setFocusedJobId(options.jobId);
+      } else {
+        setFocusedJobId(null);
       }
     },
     []

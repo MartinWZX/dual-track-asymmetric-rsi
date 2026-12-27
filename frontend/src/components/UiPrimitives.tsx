@@ -1,30 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
-import * as echarts from "echarts/core";
-import type { EChartsCoreOption } from "echarts/core";
-import { BarChart, LineChart, ScatterChart } from "echarts/charts";
-import {
-  GridComponent,
-  LegendComponent,
-  MarkLineComponent,
-  TitleComponent,
-  TooltipComponent,
-} from "echarts/components";
-import { SVGRenderer } from "echarts/renderers";
+import React, { Suspense, useState } from "react";
+import type { EChartsCoreOption } from "echarts";
 import { AlertTriangle, Check, Copy, Inbox, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
 import { RsiApiClientError } from "../api/client";
 
-echarts.use([
-  ScatterChart,
-  BarChart,
-  LineChart,
-  TitleComponent,
-  TooltipComponent,
-  GridComponent,
-  LegendComponent,
-  MarkLineComponent,
-  SVGRenderer,
-]);
+const LazySvgEChart = React.lazy(() => import("./SvgEChart"));
 
 export function ErrorBanner({
   error,
@@ -256,55 +236,28 @@ export function SvgEChart({
   ariaLabel: string;
   onPointClick?: (params: { dataIndex: number; seriesName?: string; data?: unknown }) => void;
 }): React.JSX.Element {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<echarts.EChartsType | null>(null);
-  const clickRef = useRef(onPointClick);
-  clickRef.current = onPointClick;
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) {
-      return;
-    }
-
-    const instance = echarts.init(el, undefined, { renderer: "svg" });
-    chartRef.current = instance;
-
-    instance.on("click", (params) => {
-      if (clickRef.current) {
-        clickRef.current({
-          dataIndex: params.dataIndex,
-          seriesName: params.seriesName,
-          data: params.data,
-        });
-      }
-    });
-
-    const observer = new ResizeObserver(() => {
-      instance.resize();
-    });
-    observer.observe(el);
-
-    return () => {
-      observer.disconnect();
-      instance.dispose();
-      chartRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (chartRef.current) {
-      chartRef.current.setOption(option, { notMerge: true });
-    }
-  }, [option]);
-
   return (
-    <div
-      ref={containerRef}
-      data-testid={testId}
-      aria-label={ariaLabel}
-      role="img"
-      style={{ height: `${height}px`, width: "100%" }}
-    />
+    <Suspense
+      fallback={
+        <div
+          data-testid={testId}
+          aria-label={ariaLabel}
+          role="img"
+          style={{ height: `${height}px`, width: "100%" }}
+          className="flex items-center justify-center text-xs text-[var(--text-muted)]"
+        >
+          <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+          <span>Loading chart...</span>
+        </div>
+      }
+    >
+      <LazySvgEChart
+        option={option}
+        height={height}
+        testId={testId}
+        ariaLabel={ariaLabel}
+        {...(onPointClick ? { onPointClick } : {})}
+      />
+    </Suspense>
   );
 }

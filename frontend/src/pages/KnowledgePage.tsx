@@ -148,8 +148,22 @@ export function KnowledgePage(): React.JSX.Element {
     ) {
       return "Seed directory must be a safe relative path under knowledge/ (no '..' or leading slash).";
     }
-    if (trimmedCutoff.length > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(trimmedCutoff)) {
-      return "Cutoff date must follow YYYY-MM-DD format (or remain empty to use system default).";
+    if (trimmedCutoff.length > 0) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmedCutoff);
+      if (!m) {
+        return "Cutoff date must follow YYYY-MM-DD format (or remain empty to use system default).";
+      }
+      const year = Number(m[1]);
+      const month = Number(m[2]);
+      const day = Number(m[3]);
+      const probe = new Date(Date.UTC(year, month - 1, day));
+      if (
+        probe.getUTCFullYear() !== year ||
+        probe.getUTCMonth() + 1 !== month ||
+        probe.getUTCDate() !== day
+      ) {
+        return "Cutoff date is not a valid calendar date.";
+      }
     }
     return null;
   })();
@@ -321,9 +335,25 @@ export function KnowledgePage(): React.JSX.Element {
               className="surface-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2 font-mono-tech text-xs"
             >
               <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[var(--accent-valid)]" aria-hidden="true" />
-                <span>
+                <ShieldCheck
+                  className={
+                    ingestJobQuery.data.status === "failed"
+                      ? "h-4 w-4 text-[var(--accent-danger)]"
+                      : "h-4 w-4 text-[var(--accent-valid)]"
+                  }
+                  aria-hidden="true"
+                />
+                <span
+                  className={
+                    ingestJobQuery.data.status === "failed"
+                      ? "text-[var(--accent-danger)]"
+                      : undefined
+                  }
+                >
                   Job {ingestJobQuery.data.job_id.slice(0, 8)} · {ingestJobQuery.data.status}
+                  {ingestJobQuery.data.status === "failed" && ingestJobQuery.data.error?.message
+                    ? ` · ${ingestJobQuery.data.error.message}`
+                    : ""}
                 </span>
               </div>
               {ingestResult ? (

@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import hmac
+import json
+import math
+import os
 import secrets
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -193,13 +197,19 @@ def sanitize_for_api(value: object, *, repo_root: Path | None = None) -> object:
         if value == REDACTED_PLACEHOLDER:
             return value
         return sanitize_text_for_api(value, repo_root=repo_root)
+    if isinstance(value, BaseException):
+        return sanitize_text_for_api(str(value), repo_root=repo_root)
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if value is None or isinstance(value, (bool, int)):
+        return value
     if isinstance(value, Mapping):
         return sanitize_mapping_for_api(value, repo_root=repo_root)
     if isinstance(value, list):
         return [sanitize_for_api(item, repo_root=repo_root) for item in value]
     if isinstance(value, tuple):
         return [sanitize_for_api(item, repo_root=repo_root) for item in value]
-    return value
+    return sanitize_text_for_api(str(value), repo_root=repo_root)
 
 
 def resolve_safe_subpath(
@@ -257,23 +267,52 @@ def resolve_safe_subpath(
     return resolved_target
 
 
+EXTERNAL_REPO_REGISTRY_LOCK = threading.Lock()
+
+
+def atomic_write_json(target_path: Path, payload: object) -> None:
+    """Write UTF-8 LF JSON atomically via temp file + os.replace in the same directory."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    data = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target_path.name}.",
+        suffix=".tmp",
+        dir=str(target_path.parent),
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, target_path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def validate_live_execution_gate(
     *,
     mock: bool,
     confirm_live: bool,
     run_budget_usd: float,
+    require_budget: bool = True,
 ) -> None:
     """Enforce fail-closed live confirmation gate (HTTP 400 when unconfirmed or zero budget)."""
     if mock:
         return
-    if not confirm_live or run_budget_usd <= 0.0:
+    if not confirm_live or (require_budget and run_budget_usd <= 0.0):
+        message = (
+            "Non-mock live execution requires confirm_live=True and run_budget_usd > 0.0"
+            if require_budget
+            else "Non-mock live execution requires confirm_live=True"
+        )
         raise HTTPException(
             status_code=400,
             detail={
                 "code": "LIVE_CONFIRMATION_REQUIRED",
-                "message": (
-                    "Non-mock live execution requires confirm_live=True and run_budget_usd > 0.0"
-                ),
+                "message": message,
             },
         )
 

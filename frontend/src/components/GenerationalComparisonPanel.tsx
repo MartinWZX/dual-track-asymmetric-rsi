@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import type { EChartsCoreOption } from "echarts";
 import { ArrowDownRight, ArrowUpRight, CheckCircle2, RotateCcw } from "lucide-react";
 import type { HardCaseFeedbackSummary } from "../api/types";
+import { useAuth } from "../state/auth";
 import { useLocale } from "../state/i18n";
 import { StatusBadge, SvgEChart } from "./UiPrimitives";
 
@@ -129,6 +130,7 @@ export function GenerationalComparisonPanel({
   subtitle,
   rows,
   hardCaseFeedback,
+  higherIsBetter = true,
   testId = "generational-comparison-panel",
   chartHeight = 200,
 }: {
@@ -136,10 +138,13 @@ export function GenerationalComparisonPanel({
   subtitle?: string;
   rows: UnifiedGenerationRow[];
   hardCaseFeedback?: HardCaseFeedbackSummary | null;
+  higherIsBetter?: boolean;
   testId?: string;
   chartHeight?: number;
 }): React.JSX.Element | null {
   const { t } = useLocale();
+  const { theme } = useAuth();
+  const axisTextColor = theme === "dark" ? "#94A3B8" : "#475569";
 
   const summary = useMemo(() => {
     let promotedCount = 0;
@@ -151,9 +156,14 @@ export function GenerationalComparisonPanel({
       if (row.promoted) promotedCount += 1;
       if (row.rolledBack) rolledBackCount += 1;
       const effectiveAfter = row.promoted
-        ? Math.max(row.baselineScore, row.candidateScore)
+        ? higherIsBetter
+          ? Math.max(row.baselineScore, row.candidateScore)
+          : Math.min(row.baselineScore, row.candidateScore)
         : row.baselineScore;
-      if (effectiveAfter > bestBaseline) {
+      const isBetter = higherIsBetter
+        ? effectiveAfter > bestBaseline
+        : effectiveAfter < bestBaseline;
+      if (isBetter) {
         bestBaseline = effectiveAfter;
       }
     }
@@ -167,8 +177,11 @@ export function GenerationalComparisonPanel({
       rolledBackCount,
       bestBaseline,
       netDelta: bestBaseline - initialBaseline,
+      netImproved: higherIsBetter
+        ? bestBaseline >= initialBaseline
+        : bestBaseline <= initialBaseline,
     };
-  }, [rows]);
+  }, [rows, higherIsBetter]);
 
   const chartOption = useMemo<EChartsCoreOption>(() => {
     const labels = rows.map((r) => `G${r.gen}`);
@@ -178,17 +191,17 @@ export function GenerationalComparisonPanel({
     return {
       backgroundColor: "transparent",
       tooltip: { trigger: "axis" },
-      legend: { top: 2, textStyle: { color: "#94A3B8", fontSize: 11 } },
+      legend: { top: 2, textStyle: { color: axisTextColor, fontSize: 11 } },
       grid: { left: 52, right: 20, top: 32, bottom: 28 },
       xAxis: {
         type: "category",
         data: labels,
-        axisLabel: { color: "#94A3B8", fontSize: 10 },
+        axisLabel: { color: axisTextColor, fontSize: 10 },
       },
       yAxis: {
         type: "value",
         scale: true,
-        axisLabel: { color: "#94A3B8", fontSize: 10 },
+        axisLabel: { color: axisTextColor, fontSize: 10 },
         splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.2)" } },
       },
       series: [
@@ -211,7 +224,7 @@ export function GenerationalComparisonPanel({
         },
       ],
     };
-  }, [rows, t]);
+  }, [rows, t, axisTextColor]);
 
   if (rows.length === 0) {
     return null;
@@ -271,7 +284,7 @@ export function GenerationalComparisonPanel({
             <span>{summary.bestBaseline.toFixed(4)}</span>
             <span
               className={
-                summary.netDelta >= 0
+                summary.netImproved
                   ? "text-[11px] font-medium text-[var(--accent-valid)]"
                   : "text-[11px] font-medium text-[var(--accent-danger)]"
               }
@@ -309,7 +322,8 @@ export function GenerationalComparisonPanel({
           </thead>
           <tbody className="divide-y divide-[var(--border-subtle)] font-mono-tech">
             {rows.map((row) => {
-              const deltaPositive = row.scoreDelta > 0;
+              const deltaImproved = higherIsBetter ? row.scoreDelta > 0 : row.scoreDelta < 0;
+              const deltaWorsened = higherIsBetter ? row.scoreDelta < 0 : row.scoreDelta > 0;
               const metricParts: string[] = [];
               if (row.effectiveFps !== null) {
                 metricParts.push(`fps=${row.effectiveFps.toFixed(1)}`);
@@ -336,14 +350,14 @@ export function GenerationalComparisonPanel({
                   <td className="py-1.5 pr-2 text-right">
                     <span
                       className={
-                        deltaPositive
+                        deltaImproved
                           ? "inline-flex items-center gap-0.5 text-[var(--accent-valid)]"
-                          : row.scoreDelta < 0
+                          : deltaWorsened
                             ? "inline-flex items-center gap-0.5 text-[var(--accent-danger)]"
                             : "text-[var(--text-muted)]"
                       }
                     >
-                      {deltaPositive ? (
+                      {row.scoreDelta > 0 ? (
                         <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                       ) : row.scoreDelta < 0 ? (
                         <ArrowDownRight className="h-3 w-3" aria-hidden="true" />
@@ -380,7 +394,13 @@ export function GenerationalComparisonPanel({
                     )}
                   </td>
                   <td className="py-1.5 pr-2 text-[11px] text-[var(--text-secondary)]">
-                    {metricParts.length > 0 ? metricParts.join(" · ") : row.notes || "—"}
+                    <div className="space-y-0.5">
+                      {metricParts.length > 0 ? <div>{metricParts.join(" · ")}</div> : null}
+                      {row.notes ? (
+                        <div className="text-[10px] text-[var(--text-muted)]">{row.notes}</div>
+                      ) : null}
+                      {metricParts.length === 0 && !row.notes ? "—" : null}
+                    </div>
                   </td>
                   <td className="py-1.5 text-[11px] text-[var(--text-muted)]">
                     {row.commitHash ? row.commitHash.slice(0, 10) : "—"}

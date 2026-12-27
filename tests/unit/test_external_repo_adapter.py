@@ -2252,3 +2252,80 @@ def test_constitution_alignment_configs_copyleft_smoke_oom_holdout_and_gpu_lock(
         mgr.cancel_job(j_live.job_id)
     finally:
         mgr.shutdown()
+
+
+def test_live_export_and_holdout_endpoints_pass_gate_without_budget(tmp_path: Path) -> None:
+    """Live export & holdout routes require confirm_live=True without rejecting zero budget."""
+    from src.contracts.schemas.common import TrackId
+    from src.contracts.schemas.config import AxisSpec
+    from src.contracts.schemas.external_repo import ExternalRepoMountSpec
+
+    repo_dir = tmp_path / "live_gate_repo"
+    (repo_dir / "recipes").mkdir(parents=True)
+    (repo_dir / "recipes" / "train.py").write_text(
+        "# EVOLVE-BLOCK-START\nLR = 0.001\n# EVOLVE-BLOCK-END\n",
+        encoding="utf-8",
+    )
+    (repo_dir / "export.py").write_text(
+        "from pathlib import Path\n"
+        "import sys\n"
+        "out = Path(sys.argv[sys.argv.index('--out') + 1])\n"
+        "out.mkdir(parents=True, exist_ok=True)\n"
+        "(out / 'model.bin').write_bytes(b'ok')\n",
+        encoding="utf-8",
+    )
+    (repo_dir / "holdout.py").write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "m = Path(sys.argv[sys.argv.index('--metrics-out') + 1])\n"
+        "m.parent.mkdir(parents=True, exist_ok=True)\n"
+        "m.write_text(json.dumps({'primary_score': 0.91}), encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    spec = ExternalRepoMountSpec(
+        repo_id="live_gate_repo",
+        track_id=TrackId.TRACK_B,
+        display_name="Live Gate Repo",
+        local_path=str(repo_dir),
+        train_entrypoint=("python", "holdout.py", "--metrics-out", "{metrics_path}"),
+        export_entrypoint=("python", "export.py", "--out", "{export_dir}"),
+        sealed_holdout_entrypoint=("python", "holdout.py", "--metrics-out", "{metrics_path}"),
+        mutable_axes=(
+            AxisSpec(axis_id="data_and_training", mutable_files=("recipes/train.py",)),
+        ),
+    )
+
+    with _make_api_client(tmp_path) as client:
+        reg = client.post(
+            "/api/v1/external-repos/register",
+            headers=_auth_headers(),
+            json={"spec": spec.model_dump(mode="json")},
+        )
+        assert reg.status_code == 200
+
+        # Unconfirmed live export/holdout must still return 400 LIVE_CONFIRMATION_REQUIRED
+        exp_denied = client.post(
+            "/api/v1/external-repos/live_gate_repo/export",
+            headers=_auth_headers(),
+            json={"export_format": "native", "mock": False, "confirm_live": False},
+        )
+        assert exp_denied.status_code == 400
+        assert exp_denied.json()["error"]["code"] == "LIVE_CONFIRMATION_REQUIRED"
+
+        # Confirmed live export/holdout must succeed without requiring run_budget_usd
+        exp_ok = client.post(
+            "/api/v1/external-repos/live_gate_repo/export",
+            headers=_auth_headers(),
+            json={"export_format": "native", "mock": False, "confirm_live": True},
+        )
+        assert exp_ok.status_code == 200
+        assert "model.bin" in exp_ok.json()["data"]["exported_files"]
+
+        holdout_ok = client.post(
+            "/api/v1/external-repos/live_gate_repo/holdout",
+            headers=_auth_headers(),
+            json={"mock": False, "confirm_live": True},
+        )
+        assert holdout_ok.status_code == 200
+        assert holdout_ok.json()["data"]["passed"] is True
+        assert holdout_ok.json()["data"]["metrics"]["primary_score"] == 0.91

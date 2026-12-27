@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import json
 import sys
 import types
@@ -68,8 +67,8 @@ def test_ps2b_agy_arg_mode_usage_cache_read_and_pure_training_manifest(
 @pytest.mark.hardware
 def test_ps2b_rtx_cuda_and_pynvml_telemetry(tmp_path: Path) -> None:
     """Verify CUDA GPU execution and real NVML VRAM telemetry via HardwareMonitor."""
-    torch_mod = importlib.import_module("torch")
-    pynvml_mod = importlib.import_module("pynvml")
+    torch_mod = pytest.importorskip("torch")
+    pynvml_mod = pytest.importorskip("pynvml")
     assert torch_mod.cuda.is_available()
     assert torch_mod.cuda.device_count() >= 1
     pynvml_mod.nvmlInit()
@@ -103,9 +102,9 @@ def test_ps2b_rtx_cuda_and_pynvml_telemetry(tmp_path: Path) -> None:
 
 
 @pytest.mark.hardware
-def test_ps2b_track_b_runner_non_mock_onnx_export_and_infer(tmp_path: Path) -> None:
-    """Verify non-mock Track B Phase 1 ONNX export and Phase 2 inference with real torch/onnx."""
-    onnx_mod = importlib.import_module("onnx")
+def test_ps2b_track_b_runner_non_mock_pure_training_and_infer(tmp_path: Path) -> None:
+    """Verify non-mock Track B Phase 1 pure-training manifest and Phase 2 inference."""
+    pytest.importorskip("torch")
     artifact_dir = tmp_path / "artifact"
     preds_path = tmp_path / "predictions.jsonl"
     inputs_path = _REPO_ROOT / "eval_readonly" / "datasets" / "ci_mock_inputs.jsonl"
@@ -116,10 +115,10 @@ def test_ps2b_track_b_runner_non_mock_onnx_export_and_infer(tmp_path: Path) -> N
         mock=False,
     )
     manifest = json.loads((artifact_dir / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["export_status"]["onnx_exported"] is True
-    onnx_file = artifact_dir / "model.onnx"
-    assert onnx_file.is_file()
-    onnx_mod.checker.check_model(str(onnx_file))
+    assert "export_status" not in manifest
+    assert manifest["mock"] is False
+    assert manifest["training_mode"] == "full_ft"
+    assert (artifact_dir / "weights.json").is_file()
 
     track_b_runner.run_infer(
         expected_root=_REPO_ROOT,
@@ -140,6 +139,7 @@ def test_ps2b_track_b_runner_non_mock_onnx_export_and_infer(tmp_path: Path) -> N
 @pytest.mark.hardware
 def test_ps2b_sandbox_runner_non_mock_two_phase_live_gpu(tmp_path: Path) -> None:
     """Verify SandboxRunner two-phase non-mock execution under runtime_profile='live_gpu'."""
+    pytest.importorskip("pynvml")
     base_cfg = load_system_config(_REPO_ROOT / "configs" / "system.yaml")
     live_cfg = base_cfg.model_copy(
         update={

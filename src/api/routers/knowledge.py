@@ -118,15 +118,19 @@ def search_knowledge(
         )
 
     retriever = KnowledgeRetriever(kdb_path)
-    all_matches = retriever.retrieve_for_slice(q, track_id=track_id, limit=10_000)
-    page = tuple(all_matches[offset : offset + limit])
+    page_items, total = retriever.query_for_slice(
+        q,
+        track_id=track_id,
+        limit=limit,
+        offset=offset,
+    )
     return make_api_response(
         request,
         KnowledgeSearchResponse(
             query=q,
             track_id=track_id,
-            triplets=page,
-            total=len(all_matches),
+            triplets=tuple(page_items),
+            total=total,
             limit=limit,
             offset=offset,
         ),

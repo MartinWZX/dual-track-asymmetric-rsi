@@ -47,7 +47,14 @@ const LEARNING_PARADIGM_OPTIONS = [
   "reinforcement",
   "unsupervised",
 ] as const;
-const ALLOWED_LICENSES = ["Apache-2.0", "MIT", "BSD-3-Clause", "ISC"] as const;
+const ALLOWED_LICENSES = [
+  "Apache-2.0",
+  "MIT",
+  "BSD-3-Clause",
+  "BSD-2-Clause",
+  "ISC",
+  "SAM-License",
+] as const;
 const DEFAULT_RESOURCE_CONSTRAINTS: ExternalResourceConstraints = {
   min_promotion_delta: 0,
   max_oom_retries: 2,
@@ -125,6 +132,11 @@ export function TracksStudioPage({
 
   const [extModalOpen, setExtModalOpen] = useState<boolean>(false);
   const [extEditingRepoId, setExtEditingRepoId] = useState<string | null>(null);
+  const [extEditingBaseSpec, setExtEditingBaseSpec] = useState<ExternalRepoMountSpec | null>(null);
+  const [extTrackId, setExtTrackId] = useState<TrackId>("track_a");
+  const [extUnlockCodified, setExtUnlockCodified] = useState<boolean>(false);
+  const [extModalError, setExtModalError] = useState<unknown>(null);
+  const [extAxisFilesText, setExtAxisFilesText] = useState<string[]>([]);
   const [extRepoId, setExtRepoId] = useState<string>("");
   const [extDisplayName, setExtDisplayName] = useState<string>("");
   const [extModelFamily, setExtModelFamily] = useState<string>("custom");
@@ -308,6 +320,22 @@ export function TracksStudioPage({
     onError: (err) => setSubmitError(err),
   });
 
+  const holdoutExternalMutation = useMutation({
+    mutationFn: (repoId: string) =>
+      apiClient.runExternalRepoHoldout(repoId, {
+        mock: isMock,
+        confirm_live: !isMock && liveConfirmed,
+      }),
+    onSuccess: (res) => {
+      setSubmitError(null);
+      const statusLabel = res.passed ? "PASSED" : `VETOED(${res.veto_reasons.join(",")})`;
+      setExtValidationMsg(
+        `Holdout ${res.repo_id}: ${statusLabel} · score=${res.metrics.primary_score.toFixed(4)} · ${res.report_path}`
+      );
+    },
+    onError: (err) => setSubmitError(err),
+  });
+
   const runExternalMutation = useMutation({
     mutationFn: (repoId: string) =>
       apiClient.runExternalRepo(repoId, {
@@ -348,7 +376,12 @@ export function TracksStudioPage({
   }, [inspectedFile, extModalOpen]);
 
   function openCreateExternalModal(): void {
+    const initialAxes = defaultAxesForTrack(selectedTrack);
     setExtEditingRepoId(null);
+    setExtEditingBaseSpec(null);
+    setExtTrackId(selectedTrack);
+    setExtUnlockCodified(false);
+    setExtModalError(null);
     setExtRepoId("");
     setExtDisplayName("");
     setExtModelFamily("custom");
@@ -372,13 +405,22 @@ export function TracksStudioPage({
     setExtOutputParser(DEFAULT_OUTPUT_PARSER);
     setExtTrainingModes(["full_ft", "peft_lora"]);
     setExtParadigms(["supervised"]);
-    setExtAxes(defaultAxesForTrack(selectedTrack));
+    setExtAxes(initialAxes);
+    setExtAxisFilesText(initialAxes.map((a) => a.mutable_files.join(", ")));
     setExtModalValidation("");
     setExtModalOpen(true);
   }
 
   function openEditExternalModal(spec: ExternalRepoMountSpec): void {
+    const copiedAxes = spec.mutable_axes.map((a) => ({
+      ...a,
+      mutable_files: [...a.mutable_files],
+    }));
     setExtEditingRepoId(spec.repo_id);
+    setExtEditingBaseSpec(spec);
+    setExtTrackId(spec.track_id);
+    setExtUnlockCodified(false);
+    setExtModalError(null);
     setExtRepoId(spec.repo_id);
     setExtDisplayName(spec.display_name);
     setExtModelFamily(spec.model_family);
@@ -424,12 +466,14 @@ export function TracksStudioPage({
     );
     setExtTrainingModes([...spec.training_modes]);
     setExtParadigms([...spec.learning_paradigms]);
-    setExtAxes(spec.mutable_axes.map((a) => ({ ...a, mutable_files: [...a.mutable_files] })));
+    setExtAxes(copiedAxes);
+    setExtAxisFilesText(copiedAxes.map((a) => a.mutable_files.join(", ")));
     setExtModalValidation("");
     setExtModalOpen(true);
   }
 
   function buildExternalSpec(): ExternalRepoMountSpec {
+    const base = extEditingBaseSpec;
     const entrypointParts = extEntrypoint
       .trim()
       .split(/\s+/)
@@ -453,9 +497,22 @@ export function TracksStudioPage({
       .map((s) => Number(s))
       .filter((n) => Number.isInteger(n) && n >= 0)
       .slice(0, 5);
+    const preservedMapping = base?.metrics_mapping
+      ? { ...base.metrics_mapping }
+      : {
+          primary_score_key: "primary_score",
+          train_loss_key: "train_loss",
+          val_loss_key: "val_loss",
+          effective_fps_key: "effective_fps",
+          peak_vram_mb_key: "peak_vram_mb",
+          error_buckets_key: "error_buckets",
+          aux_metric_keys: [] as string[],
+          higher_is_better: true,
+        };
     return {
+      ...(base ?? {}),
       repo_id: extRepoId.trim(),
-      track_id: selectedTrack,
+      track_id: extTrackId,
       display_name: extDisplayName.trim(),
       model_family: extModelFamily.trim() || "custom",
       github_url: extGithubUrl.trim() || null,
@@ -467,11 +524,11 @@ export function TracksStudioPage({
           ? entrypointParts
           : ["python", "train.py", "--metrics-out", "{metrics_path}"],
       smoke_entrypoint: smokeParts.length > 0 ? smokeParts : null,
-      smoke_timeout_sec: null,
-      eval_entrypoint: null,
-      sealed_holdout_entrypoint: null,
+      smoke_timeout_sec: base?.smoke_timeout_sec ?? null,
+      eval_entrypoint: base?.eval_entrypoint ?? null,
+      sealed_holdout_entrypoint: base?.sealed_holdout_entrypoint ?? null,
       export_entrypoint: exportParts.length > 0 ? exportParts : null,
-      export_output_subdir: "exported_model",
+      export_output_subdir: base?.export_output_subdir ?? "exported_model",
       resource_constraints: {
         ...extResourceConstraints,
         max_vram_mb:
@@ -490,33 +547,36 @@ export function TracksStudioPage({
       },
       metrics_output_path: extMetricsPath.trim() || "metrics.json",
       metrics_mapping: {
+        ...preservedMapping,
         primary_score_key: extPrimaryKey.trim() || "primary_score",
-        train_loss_key: "train_loss",
-        val_loss_key: "val_loss",
-        effective_fps_key: "effective_fps",
-        peak_vram_mb_key: "peak_vram_mb",
-        error_buckets_key: "error_buckets",
-        aux_metric_keys: [],
         higher_is_better: extHigherBetter,
       },
       input_contract: extInputContract,
       output_parser: extOutputParser,
-      mutable_axes: extAxes.map((ax) => ({
-        axis_id: ax.axis_id.trim(),
-        mutable_files: ax.mutable_files.map((f) => f.trim()).filter(Boolean),
-        description: ax.description ?? "",
-      })),
+      mutable_axes: extAxes.map((ax, idx) => {
+        const rawText = extAxisFilesText[idx];
+        const parsedFiles = (rawText !== undefined ? rawText : ax.mutable_files.join(", "))
+          .split(",")
+          .map((f) => f.trim())
+          .filter(Boolean);
+        return {
+          axis_id: ax.axis_id.trim(),
+          mutable_files: parsedFiles,
+          description: ax.description ?? "",
+        };
+      }),
       training_modes: extTrainingModes.length > 0 ? extTrainingModes : ["full_ft"],
       learning_paradigms: extParadigms.length > 0 ? extParadigms : ["supervised"],
-      constraints_hint: "",
-      pipeline_status: "draft",
-      enabled: true,
+      constraints_hint: base?.constraints_hint ?? "",
+      pipeline_status: base?.pipeline_status ?? "draft",
+      enabled: base?.enabled ?? true,
     };
   }
 
   const validateExternalMutation = useMutation({
     mutationFn: (spec: ExternalRepoMountSpec) => apiClient.validateExternalRepo(spec),
     onSuccess: (res) => {
+      setExtModalError(null);
       const msg = res.valid
         ? `${res.repo_id}: valid & mounted`
         : `${res.repo_id}: ${res.issues.join("; ") || "not mounted"}`;
@@ -525,14 +585,24 @@ export function TracksStudioPage({
         setExtModalValidation(msg);
       }
     },
-    onError: (err) => setSubmitError(err),
+    onError: (err) => {
+      if (extModalOpen) {
+        setExtModalError(err);
+      } else {
+        setSubmitError(err);
+      }
+    },
   });
 
   const registerExternalMutation = useMutation({
-    mutationFn: (spec: ExternalRepoMountSpec) => apiClient.registerExternalRepo(spec),
+    mutationFn: (vars: { spec: ExternalRepoMountSpec; unlockCodified: boolean }) =>
+      apiClient.registerExternalRepo(vars.spec, { unlockCodified: vars.unlockCodified }),
     onSuccess: (item) => {
       setExtModalOpen(false);
       setExtEditingRepoId(null);
+      setExtEditingBaseSpec(null);
+      setExtUnlockCodified(false);
+      setExtModalError(null);
       setExtRepoId("");
       setExtDisplayName("");
       setExtGithubUrl("");
@@ -544,7 +614,7 @@ export function TracksStudioPage({
       );
       void queryClient.invalidateQueries({ queryKey: ["external-repos"] });
     },
-    onError: (err) => setSubmitError(err),
+    onError: (err) => setExtModalError(err),
   });
 
   const deleteExternalMutation = useMutation({
@@ -573,31 +643,41 @@ export function TracksStudioPage({
       }),
     onSuccess: (res) => {
       const s = res.plan.suggested_spec;
+      const suggestedAxes = s.mutable_axes.map((ax) => ({
+        axis_id: ax.axis_id,
+        mutable_files: [...ax.mutable_files],
+        description: ax.description ?? "",
+      }));
+      setExtModalError(null);
+      setExtEditingBaseSpec(s);
+      setExtTrackId(s.track_id);
       setExtRepoId(s.repo_id);
       setExtDisplayName(s.display_name);
       setExtModelFamily(s.model_family);
+      setExtGitRef(s.git_ref);
       setExtLicense(s.license_spdx);
       setExtEntrypoint(s.train_entrypoint.join(" "));
       setExtSmokeEntrypoint(s.smoke_entrypoint ? s.smoke_entrypoint.join(" ") : "");
+      setExtExportEntrypoint(s.export_entrypoint ? s.export_entrypoint.join(" ") : "");
+      setExtResourceConstraints(
+        s.resource_constraints
+          ? { ...DEFAULT_RESOURCE_CONSTRAINTS, ...s.resource_constraints }
+          : DEFAULT_RESOURCE_CONSTRAINTS
+      );
       setExtMetricsPath(s.metrics_output_path);
       setExtPrimaryKey(s.metrics_mapping?.primary_score_key ?? "primary_score");
       setExtHigherBetter(s.metrics_mapping?.higher_is_better ?? true);
       setExtInputContract(s.input_contract ? { ...s.input_contract } : {});
       setExtOutputParser(s.output_parser ? { ...s.output_parser } : DEFAULT_OUTPUT_PARSER);
-      setExtAxes(
-        s.mutable_axes.map((ax) => ({
-          axis_id: ax.axis_id,
-          mutable_files: [...ax.mutable_files],
-          description: ax.description ?? "",
-        }))
-      );
+      setExtAxes(suggestedAxes);
+      setExtAxisFilesText(suggestedAxes.map((ax) => ax.mutable_files.join(", ")));
       setExtTrainingModes([...s.training_modes]);
       setExtParadigms([...s.learning_paradigms]);
       setExtModalValidation(
         `Analyzed -> ${res.plan.recommended_track.toUpperCase()} (${s.mutable_axes.length} layers, ${res.plan.detected_framework}, parser=${s.output_parser?.format ?? "json"}): ${res.plan.analysis_rationale}`
       );
     },
-    onError: (err) => setSubmitError(err),
+    onError: (err) => setExtModalError(err),
   });
 
   const codifyExternalMutation = useMutation({
@@ -651,7 +731,10 @@ export function TracksStudioPage({
     );
   }
 
-  const modelsList = Object.keys(configQuery.data?.available_models ?? {});
+  const allModels = configQuery.data?.available_models ?? {};
+  const modelsList = Object.entries(allModels)
+    .filter(([, meta]) => meta.provider === provider)
+    .map(([name]) => name);
   const trimmedIslandId = islandId.trim();
   const isIslandIdValid =
     trimmedIslandId.length === 0 || /^[a-zA-Z0-9_-]+$/.test(trimmedIslandId);
@@ -672,6 +755,7 @@ export function TracksStudioPage({
               aria-label={`Select ${tid}`}
               onClick={() => {
                 setSelectedTrack(tid);
+                setInspectedFile(null);
                 setConflictInfo(null);
               }}
               className={clsx(
@@ -888,9 +972,10 @@ export function TracksStudioPage({
                       data-testid="track-provider-select"
                       aria-label="Live Provider"
                       value={provider}
-                      onChange={(e) =>
-                        setProvider(e.target.value as NonNullable<TrackRunRequest["provider"]>)
-                      }
+                      onChange={(e) => {
+                        setProvider(e.target.value as NonNullable<TrackRunRequest["provider"]>);
+                        setSelectedModel("");
+                      }}
                       className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-xs"
                     >
                       <option value="openai">openai</option>
@@ -1324,6 +1409,17 @@ export function TracksStudioPage({
                             Codify & Lock
                           </button>
                         ) : null}
+                        {item.spec.sealed_holdout_entrypoint ? (
+                          <button
+                            type="button"
+                            data-testid={`btn-external-holdout-${item.spec.repo_id}`}
+                            disabled={holdoutExternalMutation.isPending}
+                            onClick={() => holdoutExternalMutation.mutate(item.spec.repo_id)}
+                            className="rounded border border-[var(--accent-track-b)]/60 px-2 py-1 text-[11px] font-medium text-[var(--accent-track-b)] hover:bg-[var(--accent-track-b)]/15 disabled:opacity-40"
+                          >
+                            {t("Holdout Eval", "封存终检")}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           data-testid={`btn-export-ext-${item.spec.repo_id}`}
@@ -1477,13 +1573,17 @@ export function TracksStudioPage({
               </button>
             </div>
 
-            {selectedTrack === "track_b" ? (
+            {extTrackId === "track_b" ? (
               <div className="rounded border border-[var(--accent-track-b)]/40 bg-[var(--accent-track-b)]/10 px-3 py-1.5 text-[11px] text-[var(--text-secondary)]">
                 {t(
                   "Track B enforces a maximum of 2 pure-training layers with zero prompt/harness layer.",
                   "Track B（视觉基础模型）严格限制最多 2 层纯训练优化，不包含提示词/Harness 层。"
                 )}
               </div>
+            ) : null}
+
+            {extModalError ? (
+              <ErrorBanner error={extModalError} title="External Repo Error" />
             ) : null}
 
             <div className="space-y-3 text-xs">
@@ -1790,13 +1890,36 @@ export function TracksStudioPage({
               </div>
 
               <div className="space-y-1.5">
-                <div className="text-[var(--text-secondary)]">
-                  Mutable Axes ({extAxes.length}/{selectedTrack === "track_b" ? 2 : 3})
+                <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                  <span>
+                    Mutable Axes ({extAxes.length}/{extTrackId === "track_b" ? 2 : 3})
+                  </span>
+                  {extAxes.length < (extTrackId === "track_b" ? 2 : 3) ? (
+                    <button
+                      type="button"
+                      data-testid="btn-add-ext-axis"
+                      onClick={() => {
+                        setExtAxes((prev) => [
+                          ...prev,
+                          {
+                            axis_id: `axis_${prev.length + 1}`,
+                            mutable_files: ["rsi_recipes/recipe.py"],
+                            description: "",
+                          },
+                        ]);
+                        setExtAxisFilesText((prev) => [...prev, "rsi_recipes/recipe.py"]);
+                      }}
+                      className="rounded border border-[var(--border-strong)] px-2 py-0.5 text-[10px] text-[var(--text-primary)] hover:bg-[var(--bg-surface-3)]"
+                    >
+                      + Add Axis
+                    </button>
+                  ) : null}
                 </div>
                 {extAxes.map((ax, idx) => (
-                  <div key={idx} className="grid grid-cols-2 gap-2">
+                  <div key={idx} className="flex items-center gap-2">
                     <input
                       type="text"
+                      aria-label={`Axis ${idx + 1} ID`}
                       value={ax.axis_id}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1804,27 +1927,51 @@ export function TracksStudioPage({
                           prev.map((item, i) => (i === idx ? { ...item, axis_id: val } : item))
                         );
                       }}
-                      className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-[11px]"
+                      className="w-2/5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-[11px]"
                     />
                     <input
                       type="text"
-                      value={ax.mutable_files.join(", ")}
+                      aria-label={`Axis ${idx + 1} Mutable Files`}
+                      data-testid={`ext-axis-files-input-${idx}`}
+                      value={extAxisFilesText[idx] ?? ax.mutable_files.join(", ")}
                       onChange={(e) => {
-                        const files = e.target.value
-                          .split(",")
-                          .map((s) => s.trim())
-                          .filter(Boolean);
-                        setExtAxes((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, mutable_files: files } : item
-                          )
+                        const val = e.target.value;
+                        setExtAxisFilesText((prev) =>
+                          prev.map((item, i) => (i === idx ? val : item))
                         );
                       }}
-                      className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-[11px]"
+                      placeholder="path/a.py, path/b.yaml"
+                      className="flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-[11px]"
                     />
+                    {extAxes.length > 1 ? (
+                      <button
+                        type="button"
+                        aria-label={`Remove Axis ${idx + 1}`}
+                        onClick={() => {
+                          setExtAxes((prev) => prev.filter((_, i) => i !== idx));
+                          setExtAxisFilesText((prev) => prev.filter((_, i) => i !== idx));
+                        }}
+                        className="rounded border border-[var(--accent-danger)]/50 px-1.5 py-1 text-[10px] text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/15"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    ) : null}
                   </div>
                 ))}
               </div>
+
+              {extEditingBaseSpec?.pipeline_status === "codified_locked" ? (
+                <label className="flex cursor-pointer items-center gap-2 rounded border border-[var(--accent-track-b)]/40 bg-[var(--accent-track-b)]/10 px-2.5 py-1.5 text-[11px] text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    data-testid="ext-unlock-codified-checkbox"
+                    checked={extUnlockCodified}
+                    onChange={(e) => setExtUnlockCodified(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#F59E0B]"
+                  />
+                  <span>Unlock codified_locked pipeline to overwrite changes</span>
+                </label>
+              ) : null}
             </div>
 
             {extModalValidation ? (
@@ -1868,7 +2015,12 @@ export function TracksStudioPage({
                     !extLocalPath.trim() ||
                     registerExternalMutation.isPending
                   }
-                  onClick={() => registerExternalMutation.mutate(buildExternalSpec())}
+                  onClick={() =>
+                    registerExternalMutation.mutate({
+                      spec: buildExternalSpec(),
+                      unlockCodified: extUnlockCodified,
+                    })
+                  }
                   className="btn-primary-soft px-4 py-1.5 text-xs font-semibold"
                 >
                   {registerExternalMutation.isPending

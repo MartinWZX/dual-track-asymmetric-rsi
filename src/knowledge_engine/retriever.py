@@ -54,10 +54,15 @@ def _build_safe_fts_query(query_text: str) -> str | None:
 class KnowledgeRetriever:
     """SQLite WAL + FTS5 retriever indexing sanitized evolution-diff triplets."""
 
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path, timeout=30.0)
+        conn.execute("PRAGMA busy_timeout=30000;")
+        return conn
+
     def __init__(self, db_path: Path) -> None:
         self._db_path = Path(db_path)
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        with contextlib.closing(sqlite3.connect(self._db_path)) as conn, conn:
+        with contextlib.closing(self._connect()) as conn, conn:
             conn.executescript(_SCHEMA_SQL)
 
     def index_batch(self, batch: SanitizedKnowledgeBatch) -> int:
@@ -99,7 +104,10 @@ class KnowledgeRetriever:
             ) VALUES (?, ?, ?, ?, ?, ?);
         """
 
-        with contextlib.closing(sqlite3.connect(self._db_path)) as conn, conn:
+        conn = self._connect()
+        try:
+            conn.isolation_level = None
+            conn.execute("BEGIN IMMEDIATE;")
             for triplet in batch.triplets:
                 conn.execute(
                     upsert_sql,
@@ -127,7 +135,73 @@ class KnowledgeRetriever:
                         triplet.expected_tradeoff,
                     ),
                 )
+            conn.execute("COMMIT;")
+        except Exception:
+            conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
         return len(batch.triplets)
+
+    def query_for_slice(
+        self,
+        query_text: str,
+        *,
+        track_id: TrackId | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[EvolutionDiffTriplet], int]:
+        """Paginated SQLite FTS5 search returning (items, total_count)."""
+        if limit <= 0:
+            return [], 0
+        safe_offset = max(0, offset)
+        fts_query = _build_safe_fts_query(query_text)
+        if fts_query is None:
+            return [], 0
+
+        where_sql = "WHERE evolution_triplets_fts MATCH ?"
+        params: list[str | int] = [fts_query]
+        if track_id is not None:
+            where_sql += " AND t.track_id = ?"
+            params.append(track_id.value)
+
+        count_sql = (
+            "SELECT COUNT(*) "
+            "FROM evolution_triplets_fts AS f "
+            "JOIN evolution_triplets AS t ON t.triplet_id = f.triplet_id "
+            f"{where_sql};"
+        )
+        page_sql = (
+            "SELECT "
+            "t.triplet_id, t.parent_node_id, t.child_node_id, t.track_id, "
+            "t.axis_hint, t.problem_slice, t.mechanism_delta, t.expected_tradeoff, "
+            "t.published_date "
+            "FROM evolution_triplets_fts AS f "
+            "JOIN evolution_triplets AS t ON t.triplet_id = f.triplet_id "
+            f"{where_sql} "
+            "ORDER BY bm25(evolution_triplets_fts) ASC, t.published_date DESC, "
+            "t.triplet_id ASC LIMIT ? OFFSET ?;"
+        )
+        with contextlib.closing(self._connect()) as conn:
+            total_row = conn.execute(count_sql, tuple(params)).fetchone()
+            total = int(total_row[0]) if total_row is not None else 0
+            rows = conn.execute(page_sql, (*params, limit, safe_offset)).fetchall()
+
+        items = [
+            EvolutionDiffTriplet(
+                triplet_id=str(row[0]),
+                parent_node_id=str(row[1]),
+                child_node_id=str(row[2]),
+                track_id=TrackId(str(row[3])),
+                axis_hint=str(row[4]),
+                problem_slice=str(row[5]),
+                mechanism_delta=str(row[6]),
+                expected_tradeoff=str(row[7]),
+                published_date=str(row[8]),
+            )
+            for row in rows
+        ]
+        return items, total
 
     def retrieve_for_slice(
         self,
@@ -168,7 +242,7 @@ class KnowledgeRetriever:
         base_sql += ", t.triplet_id ASC LIMIT ?;"
         params.append(limit)
 
-        with contextlib.closing(sqlite3.connect(self._db_path)) as conn:
+        with contextlib.closing(self._connect()) as conn:
             rows = conn.execute(base_sql, tuple(params)).fetchall()
 
         return [

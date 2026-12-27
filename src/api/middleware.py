@@ -178,7 +178,7 @@ class ApiGuardMiddleware:
                 if not bool(message.get("more_body", False)):
                     break
 
-            if disconnected and not chunks:
+            if disconnected:
                 return
 
             buffered_body = b"".join(chunks)

@@ -13,7 +13,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from src.api.job_store import ApiJobStore
-from src.api.security import resolve_safe_subpath, sanitize_text_for_api
+from src.api.security import (
+    EXTERNAL_REPO_REGISTRY_LOCK,
+    atomic_write_json,
+    resolve_safe_subpath,
+    sanitize_text_for_api,
+)
 from src.contracts.exceptions import RsiBaseError
 from src.contracts.process_utils import terminate_process_tree
 from src.contracts.schemas.api import (
@@ -65,7 +70,7 @@ from src.outer.api_router import ApiRouter
 from src.outer.harness_registry import HarnessRegistry
 from src.outer.planner import CloudPlanner
 from src.runtime.external_repo_adapter import ExternalRepoAdapter, ExternalTrainingFailure
-from src.runtime.hardware_monitor import build_sanitized_env
+from src.runtime.hardware_monitor import HardwareMonitor, build_sanitized_env
 from src.runtime.judge_adapter import JudgeAdapter
 from src.runtime.ledger import SqliteLedger
 from src.runtime.sandbox_runner import SandboxRunner, verify_eval_manifest
@@ -246,6 +251,22 @@ class _MockPlannerAdapter:
         )
 
 
+class _JobHardwareMonitor(HardwareMonitor):
+    """HardwareMonitor binding spawned child processes to ApiJobManager cancel/shutdown."""
+
+    def __init__(
+        self,
+        manager: ApiJobManager,
+        job_id: str,
+        cancel_event: threading.Event,
+    ) -> None:
+        super().__init__(
+            cancel_event=cancel_event,
+            on_process_start=lambda proc: manager.register_process(job_id, proc),
+            on_process_end=lambda: manager.unregister_process(job_id),
+        )
+
+
 class ApiJobManager:
     """Bounded executor managing async RSI jobs, cooperative cancel, and tree kill."""
 
@@ -261,7 +282,7 @@ class ApiJobManager:
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="rsi-api")
         self._lock = threading.Lock()
         self._cancel_events: dict[str, threading.Event] = {}
-        self._active_procs: dict[str, subprocess.Popen[str]] = {}
+        self._active_procs: dict[str, subprocess.Popen[bytes] | subprocess.Popen[str]] = {}
         self._shutting_down = False
 
     def _get_or_create_cancel_event(self, job_id: str) -> threading.Event:
@@ -277,7 +298,11 @@ class ApiJobManager:
             self._cancel_events.pop(job_id, None)
             self._active_procs.pop(job_id, None)
 
-    def register_process(self, job_id: str, proc: subprocess.Popen[str]) -> None:
+    def register_process(
+        self,
+        job_id: str,
+        proc: subprocess.Popen[bytes] | subprocess.Popen[str],
+    ) -> None:
         """Register an active child subprocess for process-tree termination on cancel."""
         with self._lock:
             ev = self._cancel_events.get(job_id)
@@ -363,6 +388,21 @@ class ApiJobManager:
             if self._shutting_down:
                 raise RuntimeError("Job manager is shutting down and not accepting new jobs")
 
+    def _submit_guarded(
+        self,
+        job: JobRecord,
+        fn: object,
+        *args: object,
+    ) -> JobRecord:
+        assert callable(fn)
+        try:
+            self._executor.submit(fn, *args)
+        except RuntimeError:
+            self._store.mark_cancelled(job.job_id, "Job manager shutting down")
+            self._cleanup_job_tracking(job.job_id)
+            raise
+        return job
+
     def submit_knowledge_ingest(self, req: KnowledgeIngestRequest) -> JobRecord:
         """Enqueue an async knowledge_ingest job."""
         self._ensure_accepting_jobs()
@@ -374,8 +414,7 @@ class ApiJobManager:
             request_payload=req.model_dump(mode="json"),
         )
         cancel_ev = self._get_or_create_cancel_event(job.job_id)
-        self._executor.submit(self._run_knowledge_ingest, job.job_id, req, cancel_ev)
-        return job
+        return self._submit_guarded(job, self._run_knowledge_ingest, job.job_id, req, cancel_ev)
 
     def submit_track_baseline(self, track_id: TrackId, req: TrackBaselineRequest) -> JobRecord:
         """Enqueue an async track_baseline job guarded by single-writer lock_key."""
@@ -391,8 +430,9 @@ class ApiJobManager:
             request_payload=req.model_dump(mode="json"),
         )
         cancel_ev = self._get_or_create_cancel_event(job.job_id)
-        self._executor.submit(self._run_track_baseline, job.job_id, track_id, req, cancel_ev)
-        return job
+        return self._submit_guarded(
+            job, self._run_track_baseline, job.job_id, track_id, req, cancel_ev
+        )
 
     def submit_track_run(self, track_id: TrackId, req: TrackRunRequest) -> JobRecord:
         """Enqueue an async track_run job guarded by single-writer lock_key."""
@@ -408,8 +448,9 @@ class ApiJobManager:
             request_payload=req.model_dump(mode="json"),
         )
         cancel_ev = self._get_or_create_cancel_event(job.job_id)
-        self._executor.submit(self._run_track_evolution, job.job_id, track_id, req, cancel_ev)
-        return job
+        return self._submit_guarded(
+            job, self._run_track_evolution, job.job_id, track_id, req, cancel_ev
+        )
 
     def submit_external_repo_run(
         self,
@@ -427,8 +468,9 @@ class ApiJobManager:
             request_payload=req.model_dump(mode="json"),
         )
         cancel_ev = self._get_or_create_cancel_event(job.job_id)
-        self._executor.submit(self._run_external_repo_evolution, job.job_id, spec, req, cancel_ev)
-        return job
+        return self._submit_guarded(
+            job, self._run_external_repo_evolution, job.job_id, spec, req, cancel_ev
+        )
 
     def _run_knowledge_ingest(
         self,
@@ -600,7 +642,8 @@ class ApiJobManager:
             self._store.append_progress(job_id, 0.55, "Running two-phase sandbox baseline")
             self._check_cancelled(job_id, cancel_ev)
 
-            sandbox = SandboxRunner(resolved_cfg)
+            job_monitor = _JobHardwareMonitor(self, job_id, cancel_ev)
+            sandbox = SandboxRunner(resolved_cfg, hardware_monitor=job_monitor)
             judge = JudgeAdapter(resolved_cfg, repo_root=self._repo_root)
             baseline_run_dir = (
                 workspace_root / track_id.value / "runs" / f"baseline_{req.benchmark_id}"
@@ -791,7 +834,10 @@ class ApiJobManager:
                 ledger=ledger,
                 ratchet=ratchet,
                 patch_engine=PatchEngine(),
-                sandbox_runner=SandboxRunner(resolved_cfg),
+                sandbox_runner=SandboxRunner(
+                    resolved_cfg,
+                    hardware_monitor=_JobHardwareMonitor(self, job_id, cancel_ev),
+                ),
                 judge_adapter=JudgeAdapter(resolved_cfg, repo_root=self._repo_root),
                 planner=planner,
                 harness_registry=harness_registry,
@@ -914,6 +960,7 @@ class ApiJobManager:
             )
 
             adapter = ExternalRepoAdapter(
+                hardware_monitor=_JobHardwareMonitor(self, job_id, cancel_ev),
                 train_timeout_sec=resolved_cfg.sandbox_train_timeout_sec,
                 poll_interval_sec=resolved_cfg.hardware_poll_interval_sec,
             )
@@ -1288,21 +1335,18 @@ class ApiJobManager:
             # Auto-codify & lock once a live external repo pipeline completes successfully.
             if not req.mock and spec.pipeline_status != "codified_locked":
                 reg_path = workspace_root / "external_repos_registry.json"
-                if reg_path.is_file():
-                    raw_reg = json.loads(reg_path.read_text(encoding="utf-8"))
-                    if isinstance(raw_reg, dict) and spec.repo_id in raw_reg:
-                        locked = spec.model_copy(
-                            update={
-                                "pipeline_status": "codified_locked",
-                                "codified_profile_sha256": spec.compute_profile_sha256(),
-                            }
-                        )
-                        raw_reg[spec.repo_id] = locked.model_dump(mode="json")
-                        reg_path.write_text(
-                            json.dumps(raw_reg, indent=2, sort_keys=True) + "\n",
-                            encoding="utf-8",
-                            newline="\n",
-                        )
+                with EXTERNAL_REPO_REGISTRY_LOCK:
+                    if reg_path.is_file():
+                        raw_reg = json.loads(reg_path.read_text(encoding="utf-8"))
+                        if isinstance(raw_reg, dict) and spec.repo_id in raw_reg:
+                            locked = spec.model_copy(
+                                update={
+                                    "pipeline_status": "codified_locked",
+                                    "codified_profile_sha256": spec.compute_profile_sha256(),
+                                }
+                            )
+                            raw_reg[spec.repo_id] = locked.model_dump(mode="json")
+                            atomic_write_json(reg_path, raw_reg)
             self._store.complete_job(
                 job_id,
                 result.model_dump(mode="json"),

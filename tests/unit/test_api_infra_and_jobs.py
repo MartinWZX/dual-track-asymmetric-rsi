@@ -567,3 +567,78 @@ def test_single_process_webui_static_serving_and_api_isolation(tmp_path: Path) -
         env_res = client.get("/api/v1/env/status", headers=headers)
         assert env_res.status_code == 200
         assert env_res.json()["data"]["webui_bundled"] is True
+
+        # Unknown POST /api/* route returns 404 NOT_FOUND (not 405 from SPA GET catch-all)
+        missing_post = client.post("/api/v1/does-not-exist", headers=headers, json={})
+        assert missing_post.status_code == 404
+        assert missing_post.json()["error"]["code"] == "NOT_FOUND"
+
+        # Missing root dot-extension asset returns 404 (not index.html)
+        missing_icon = client.get("/favicon.ico")
+        assert missing_icon.status_code == 404
+
+
+def test_sse_drains_over_1000_events_and_cancel_kills_monitor_subprocess(tmp_path: Path) -> None:
+    """Verify SSE terminal drain handles >1000 events and _JobHardwareMonitor supports cancel."""
+    import asyncio
+    import threading
+    import time
+
+    from src.api.job_manager import ApiJobManager, _JobHardwareMonitor
+    from src.api.job_store import ApiJobStore
+    from src.api.sse import stream_job_events
+
+    store = ApiJobStore(tmp_path / "jobs_sse.sqlite")
+    job = store.create_job(
+        kind="knowledge_ingest",
+        track_id=None,
+        benchmark_id=None,
+        lock_key=None,
+        request_payload={},
+    )
+    for idx in range(1050):
+        store.append_log(job.job_id, f"line-{idx}")
+    store.complete_job(job.job_id, {"done": True}, "finished")
+
+    async def _collect() -> list[str]:
+        frames: list[str] = []
+        async for frame in stream_job_events(
+            job_store=store,
+            job_id=job.job_id,
+            after_seq=0,
+            heartbeat_interval_sec=5.0,
+            poll_interval_sec=0.01,
+        ):
+            frames.append(frame)
+        return frames
+
+    frames = asyncio.run(_collect())
+    assert len(frames) >= 1052
+    assert any("event: succeeded" in f for f in frames)
+
+    # Verify _JobHardwareMonitor kills active subprocess immediately on cancel_event
+    mgr = ApiJobManager(repo_root=_REPO_ROOT, job_store=store, max_workers=1)
+    try:
+        cancel_ev = threading.Event()
+        monitor = _JobHardwareMonitor(mgr, job.job_id, cancel_ev)
+
+        def _trigger_cancel() -> None:
+            time.sleep(0.15)
+            cancel_ev.set()
+
+        t = threading.Thread(target=_trigger_cancel, daemon=True)
+        t.start()
+        tel = monitor.measure_subprocess(
+            [sys.executable, "-c", "import time; time.sleep(10)"],
+            cwd=tmp_path,
+            env=os.environ,
+            timeout_sec=10.0,
+            poll_interval_sec=0.02,
+            sample_count=1,
+            use_nvml=False,
+        )
+        t.join(timeout=2.0)
+        assert tel.elapsed_sec < 3.0
+        assert tel.exit_code != 0
+    finally:
+        mgr.shutdown()

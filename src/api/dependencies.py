@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -143,17 +144,24 @@ class ApiServices:
         return tid
 
 
+_SERVICES_INIT_LOCK = threading.Lock()
+
+
 def get_services(request: Request) -> ApiServices:
     """FastAPI dependency returning the lifespan-managed ApiServices container."""
     services = getattr(request.app.state, "services", None)
     if isinstance(services, ApiServices):
         return services
-    factory = getattr(request.app.state, "services_factory", None)
-    if callable(factory):
-        created = factory()
-        if isinstance(created, ApiServices):
-            request.app.state.services = created
-            return created
+    with _SERVICES_INIT_LOCK:
+        services = getattr(request.app.state, "services", None)
+        if isinstance(services, ApiServices):
+            return services
+        factory = getattr(request.app.state, "services_factory", None)
+        if callable(factory):
+            created = factory()
+            if isinstance(created, ApiServices):
+                request.app.state.services = created
+                return created
     raise RuntimeError("API services are not initialized")
 
 

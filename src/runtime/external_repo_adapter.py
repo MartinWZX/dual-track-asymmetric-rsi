@@ -17,7 +17,11 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from src.contracts.exceptions import IntegrityViolationError, ReadOnlyViolationError
+from src.contracts.exceptions import (
+    IntegrityViolationError,
+    ReadOnlyViolationError,
+    SandboxExecutionError,
+)
 from src.contracts.interfaces.s6_runtime import HardwareMonitorProtocol
 from src.contracts.redactor import contains_sensitive_data, redact_text
 from src.contracts.schemas.common import TrackId
@@ -110,7 +114,7 @@ def _resolve_entrypoint_script(argv: Sequence[str], base_dir: Path) -> Path | No
     return None
 
 
-class ExternalTrainingFailure(RuntimeError):
+class ExternalTrainingFailure(SandboxExecutionError, RuntimeError):
     """Structured failure raised when an external training/eval run crashes or fails parsing."""
 
     def __init__(

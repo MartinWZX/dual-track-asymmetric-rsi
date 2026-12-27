@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import hashlib
 import json
 import os
 import re
+import time
 from collections.abc import Mapping
 from urllib.parse import urlsplit
 
@@ -52,6 +54,39 @@ def _strip_json_fences(raw_text: str) -> str:
         if len(lines) >= 2 and lines[-1].strip() == "```":
             return "\n".join(lines[1:-1]).strip()
     return stripped
+
+
+def _extract_balanced_json_dict(text: str) -> dict[str, object] | None:
+    """Extract the first valid JSON object from raw, fenced, or prose-wrapped text."""
+    cleaned = _strip_json_fences(text)
+    with contextlib.suppress(ValueError):
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return {str(k): v for k, v in parsed.items()}
+
+    decoder = json.JSONDecoder()
+    for idx, ch in enumerate(cleaned):
+        if ch != "{":
+            continue
+        try:
+            obj, _end = decoder.raw_decode(cleaned, idx)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            return {str(k): v for k, v in obj.items()}
+    return None
+
+
+def _retry_backoff_sec(attempt: int, retry_after_header: str | None = None) -> float:
+    base = min(5.0, 0.5 * float(2**attempt))
+    if retry_after_header:
+        try:
+            parsed = float(retry_after_header.strip())
+            if parsed >= 0.0:
+                return min(5.0, parsed)
+        except ValueError:
+            return base
+    return base
 
 
 def _extract_usage(provider: str, payload: Mapping[str, object]) -> CanonicalTokenUsage | None:
@@ -528,6 +563,8 @@ class ApiRouter:
                     resp = self._send_http_attempt(url=url, headers=headers, req_bytes=req_bytes)
                 except httpx.HTTPError as exc:
                     if http_attempt < max_http:
+                        if self._transport is None:
+                            time.sleep(_retry_backoff_sec(http_attempt))
                         continue
                     redacted = redact_exception_message(exc)
                     raise RsiBaseError(
@@ -539,6 +576,13 @@ class ApiRouter:
                     break
                 if resp.status_code == 429 or 500 <= resp.status_code < 600:
                     if http_attempt < max_http:
+                        if self._transport is None:
+                            time.sleep(
+                                _retry_backoff_sec(
+                                    http_attempt,
+                                    resp.headers.get("retry-after"),
+                                )
+                            )
                         continue
                     raise RsiBaseError(
                         redact_text(
@@ -575,12 +619,7 @@ class ApiRouter:
             if outer_json is not None:
                 raw_content = _extract_content_text(pricing.provider, outer_json)
                 if raw_content is not None:
-                    try:
-                        inner = json.loads(_strip_json_fences(raw_content))
-                        if isinstance(inner, dict):
-                            parsed_content = {str(k): v for k, v in inner.items()}
-                    except ValueError:
-                        parsed_content = None
+                    parsed_content = _extract_balanced_json_dict(raw_content)
 
             if parsed_content is not None:
                 return parsed_content

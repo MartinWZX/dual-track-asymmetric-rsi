@@ -124,6 +124,30 @@ _SCHEMA_SQL: tuple[str, ...] = (
         created_utc TEXT NOT NULL
     );
     """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_experiments_track_bench_valid
+        ON experiments(track_id, benchmark_id, valid);
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_experiments_ab_arm
+        ON experiments(track_id, benchmark_id, meta_revision_id, ab_arm);
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_experiments_island
+        ON experiments(track_id, benchmark_id, island_id, experiment_id DESC);
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_baselines_track_bench
+        ON baselines(track_id, benchmark_id, valid);
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_meta_revisions_track_bench
+        ON meta_revisions(track_id, benchmark_id);
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_api_cost_utc_date
+        ON api_cost_ledger(utc_date);
+    """,
 )
 
 
@@ -192,7 +216,7 @@ class SqliteLedger:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, timeout=30.0)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA busy_timeout=30000;")
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA foreign_keys=ON;")
         return conn
@@ -208,6 +232,7 @@ class SqliteLedger:
 
     def _init_db(self) -> None:
         with self._session() as conn:
+            conn.execute("PRAGMA journal_mode=WAL;")
             for ddl in _SCHEMA_SQL:
                 conn.execute(ddl)
             conn.commit()

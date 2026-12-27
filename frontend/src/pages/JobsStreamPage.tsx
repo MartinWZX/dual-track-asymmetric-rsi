@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, RefreshCw, Search, Square } from "lucide-react";
 import { clsx } from "clsx";
-import type { JobStatus } from "../api/types";
+import type { HardCaseFeedbackSummary, JobStatus } from "../api/types";
 import { useAuth } from "../state/auth";
 import { useLocale } from "../state/i18n";
 import { useSse } from "../state/sseStore";
@@ -67,6 +67,7 @@ export function JobsStreamPage({
     openJobStream,
     entriesByJob,
     connectionStatus,
+    streamError,
     transportMode,
     setTransportMode,
     reconnectActiveStream,
@@ -391,7 +392,21 @@ export function JobsStreamPage({
                 <span className="ml-2 font-mono-tech text-[10px] text-[var(--text-muted)]">
                   {selectedJobId ?? "stream-console"}
                 </span>
+                {filteredEntries.length > 500 ? (
+                  <span className="ml-auto font-mono-tech text-[10px] text-[var(--text-muted)]">
+                    showing latest 500 of {filteredEntries.length}
+                  </span>
+                ) : null}
               </div>
+              {streamError ? (
+                <div
+                  data-testid="job-stream-error"
+                  role="alert"
+                  className="border-b border-[var(--pastel-rose-border)] bg-[var(--pastel-rose-bg)] px-3.5 py-1.5 font-mono-tech text-[11px] text-[var(--accent-danger)]"
+                >
+                  SSE error: {streamError}
+                </div>
+              ) : null}
               <div
                 ref={terminalRef}
                 data-testid="job-terminal-output"
@@ -407,7 +422,7 @@ export function JobsStreamPage({
                   </p>
                 ) : (
                   <div className="space-y-1">
-                    {filteredEntries.map((entry) => (
+                    {filteredEntries.slice(-500).map((entry) => (
                       <div key={entry.key} className="flex gap-2 leading-5">
                         <span className="shrink-0 text-[var(--text-muted)]">
                           #{entry.seq ?? "hb"}
@@ -455,6 +470,12 @@ export function JobsStreamPage({
                     title={t("Generational Comparison Outcome", "代际对比与基线晋升结果")}
                     subtitle={`${detail.kind} · ${detail.track_id ?? "—"}`}
                     rows={generationalRows}
+                    hardCaseFeedback={
+                      (detail.result_payload?.hard_case_feedback as
+                        | HardCaseFeedbackSummary
+                        | null
+                        | undefined) ?? null
+                    }
                     chartHeight={180}
                   />
                 ) : null}

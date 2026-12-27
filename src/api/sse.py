@@ -59,7 +59,7 @@ async def stream_job_events(
     last_emit = time.monotonic()
 
     while True:
-        events = job_store.list_events(job_id, after_seq=cursor)
+        events = await asyncio.to_thread(job_store.list_events, job_id, after_seq=cursor)
         for ev in events:
             yield format_sse_frame(
                 event_id=ev.event_id,
@@ -71,17 +71,23 @@ async def stream_job_events(
             if ev.event_type in _TERMINAL_STATUSES:
                 return
 
-        job = job_store.get_job(job_id)
+        job = await asyncio.to_thread(job_store.get_job, job_id)
         if job is None:
             return
         if job.status in _TERMINAL_STATUSES:
-            trailing = job_store.list_events(job_id, after_seq=cursor)
-            for ev in trailing:
-                yield format_sse_frame(
-                    event_id=ev.event_id,
-                    event_type=ev.event_type,
-                    data=ev.model_dump(mode="json"),
+            while True:
+                trailing = await asyncio.to_thread(
+                    job_store.list_events, job_id, after_seq=cursor
                 )
+                if not trailing:
+                    break
+                for ev in trailing:
+                    yield format_sse_frame(
+                        event_id=ev.event_id,
+                        event_type=ev.event_type,
+                        data=ev.model_dump(mode="json"),
+                    )
+                    cursor = ev.event_id
             return
 
         now = time.monotonic()

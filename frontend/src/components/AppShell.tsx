@@ -57,6 +57,7 @@ export function AppShell({
     theme,
     toggleTheme,
     manifestStatus,
+    manifestError,
     reverifyManifest,
   } = useAuth();
   const { locale, toggleLocale, t } = useLocale();
@@ -229,22 +230,29 @@ export function AppShell({
 
             {/* eval_readonly shield pill + manual re-verify */}
             <div
+              title={manifestStatus === "unverified" ? (manifestError ?? undefined) : undefined}
               className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px]"
               style={{
                 backgroundColor:
                   manifestStatus === "verified"
                     ? "var(--pastel-mint-bg)"
-                    : "var(--pastel-rose-bg)",
+                    : manifestStatus === "unverified"
+                      ? "var(--pastel-rose-bg)"
+                      : "var(--bg-surface-2)",
                 borderColor:
                   manifestStatus === "verified"
                     ? "var(--pastel-mint-border)"
-                    : "var(--pastel-rose-border)",
+                    : manifestStatus === "unverified"
+                      ? "var(--pastel-rose-border)"
+                      : "var(--border-subtle)",
               }}
             >
               {manifestStatus === "verified" ? (
                 <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent-valid)]" aria-hidden="true" />
-              ) : (
+              ) : manifestStatus === "unverified" ? (
                 <ShieldAlert className="h-3.5 w-3.5 text-[var(--accent-danger)]" aria-hidden="true" />
+              ) : (
+                <ShieldCheck className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
               )}
               <span
                 data-testid="manifest-shield-badge"
@@ -253,7 +261,9 @@ export function AppShell({
                   color:
                     manifestStatus === "verified"
                       ? "var(--accent-valid)"
-                      : "var(--accent-danger)",
+                      : manifestStatus === "unverified"
+                        ? "var(--accent-danger)"
+                        : "var(--text-secondary)",
                 }}
               >
                 eval_readonly: {manifestStatus.toUpperCase()}

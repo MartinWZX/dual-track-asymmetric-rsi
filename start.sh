@@ -12,6 +12,7 @@ SKIP_INIT="false"
 REBUILD_UI="false"
 API_HOST="${RSI_API_HOST:-localhost}"
 API_PORT="${RSI_API_PORT:-8000}"
+CLI_API_PORT=""
 WEB_HOST="localhost"
 WEB_PORT="5173"
 
@@ -59,7 +60,8 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --api-port)
-      API_PORT="${2:?Missing value for --api-port}"
+      CLI_API_PORT="${2:?Missing value for --api-port}"
+      API_PORT="$CLI_API_PORT"
       shift 2
       ;;
     --web-port)
@@ -103,9 +105,14 @@ load_dotenv() {
 
 load_dotenv "$SCRIPT_DIR/.env"
 
-# Re-apply defaults if still empty after .env load
+# Re-apply defaults while preserving explicit --api-port CLI override precedence
 API_HOST="${RSI_API_HOST:-$API_HOST}"
-API_PORT="${RSI_API_PORT:-$API_PORT}"
+API_PORT="${CLI_API_PORT:-${RSI_API_PORT:-$API_PORT}}"
+if [[ -n "${RSI_API_TOKEN:-}" ]]; then
+  AUTH_MODE_LABEL="Bearer token enabled"
+else
+  AUTH_MODE_LABEL="Direct local access (no login required)"
+fi
 
 open_url() {
   local url="$1"
@@ -182,7 +189,7 @@ if [[ "$MODE" == "single" ]]; then
   echo " Dual-Track Asymmetric RSI — Single-Process Local WebUI"
   echo "   Web Console : $API_URL"
   echo "   API Health  : ${API_URL}/api/v1/health"
-  echo "   Auth Mode   : Direct local access (no login required)"
+  echo "   Auth Mode   : $AUTH_MODE_LABEL"
   echo "   Press Ctrl+C to stop cleanly."
   echo "============================================================"
 
@@ -241,7 +248,7 @@ echo "============================================================"
 echo " RSI Full-Stack is Running!"
 echo "   Web Console : $WEB_URL"
 echo "   API Health  : ${API_URL}/api/v1/health"
-echo "   Auth Mode   : Direct local access (no login required)"
+echo "   Auth Mode   : $AUTH_MODE_LABEL"
 echo "   Press Ctrl+C to stop both services cleanly."
 echo "============================================================"
 

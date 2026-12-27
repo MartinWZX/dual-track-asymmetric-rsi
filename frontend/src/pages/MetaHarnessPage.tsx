@@ -32,6 +32,7 @@ export function MetaHarnessPage(): React.JSX.Element {
   const [proposeRationale, setProposeRationale] = useState<string>("");
   const [lastEvaluation, setLastEvaluation] = useState<MetaRevisionDecision | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
+  const [proposeError, setProposeError] = useState<unknown>(null);
 
   const configQuery = useQuery({
     queryKey: ["system", "config"],
@@ -116,11 +117,12 @@ export function MetaHarnessPage(): React.JSX.Element {
       }),
     onSuccess: () => {
       setActionError(null);
+      setProposeError(null);
       setProposeModalOpen(false);
       void queryClient.invalidateQueries({ queryKey: ["meta"] });
       void queryClient.invalidateQueries({ queryKey: ["tracks"] });
     },
-    onError: (err) => setActionError(err),
+    onError: (err) => setProposeError(err),
   });
 
   const evaluateMutation = useMutation({
@@ -243,6 +245,9 @@ export function MetaHarnessPage(): React.JSX.Element {
 
   if (metaStateQuery.isLoading) {
     return <LoadingState label="Loading outer meta-evolution FSM and harness state..." />;
+  }
+  if (metaStateQuery.error) {
+    return <ErrorBanner error={metaStateQuery.error} title="Failed to Load Meta State" />;
   }
 
   const canPropose = !outerFrozen && fsm?.status === "IDLE" && fsm.cooldown_remaining === 0;
@@ -647,12 +652,19 @@ export function MetaHarnessPage(): React.JSX.Element {
               <button
                 type="button"
                 aria-label="Close Propose Modal"
-                onClick={() => setProposeModalOpen(false)}
+                onClick={() => {
+                  setProposeError(null);
+                  setProposeModalOpen(false);
+                }}
                 className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
+
+            {proposeError ? (
+              <ErrorBanner error={proposeError} title="Propose Revision Failed" />
+            ) : null}
 
             <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
               <div>

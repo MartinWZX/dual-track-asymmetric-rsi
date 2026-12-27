@@ -565,7 +565,8 @@ def test_webui_env_readiness_axis_file_and_external_repo_delete(tmp_path: Path) 
             },
             headers=headers,
         )
-        assert bad_prompt.status_code == 400
+        assert bad_prompt.status_code == 422
+        assert bad_prompt.json()["error"]["code"] == "VALIDATION_ERROR"
 
         exp_res = client.post(
             "/api/v1/tracks/track_a/export",

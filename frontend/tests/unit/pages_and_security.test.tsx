@@ -798,6 +798,10 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
     await waitFor(() => expect(screen.getByTestId("page-overview")).toBeInTheDocument());
     await user.click(screen.getByTestId("nav-tracks"));
     await user.click(await screen.findByTestId("track-switch-track_b"));
+    const panel = await screen.findByTestId("tracks-generational-comparison");
+    expect(panel).toHaveTextContent("SMOKE_OK");
+    expect(panel).toHaveTextContent("OOM_BACKOFF(1)");
+    expect(panel).toHaveTextContent("SEEDS(2)");
     const fb = await screen.findByTestId("tracks-generational-comparison-hard-case-feedback");
     expect(fb).toHaveTextContent("small_object_mask");
     expect(fb).toHaveTextContent("75.0%");

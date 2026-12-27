@@ -23,6 +23,15 @@ app = typer.Typer(
 )
 
 
+def _format_browser_url(host: str, port: int) -> str:
+    clean_host = host.strip()
+    if clean_host in {"0.0.0.0", "::", "[::]"}:
+        clean_host = "localhost"
+    elif ":" in clean_host and not clean_host.startswith("["):
+        clean_host = f"[{clean_host}]"
+    return f"http://{clean_host}:{port}"
+
+
 def _resolve_repo_root(repo_root: Path | None) -> Path:
     return (repo_root if repo_root is not None else Path.cwd()).resolve()
 
@@ -70,21 +79,23 @@ def serve(
             port=port,
             web_dist_dir=resolved_ui_dir,
         )
+        if serve_ui is False and api_cfg.web_dist_dir is not None:
+            api_cfg = api_cfg.model_copy(update={"web_dist_dir": None})
+        browser_url = _format_browser_url(api_cfg.host, api_cfg.port)
         should_auto_token = auto_token and not api_cfg.api_token
         if should_auto_token:
             generated_token = secrets.token_urlsafe(24)
             api_cfg = api_cfg.model_copy(update={"api_token": generated_token})
-            url = f"http://{api_cfg.host}:{api_cfg.port}"
-            typer.echo(f"WebUI URL: {url}")
+            typer.echo(f"WebUI URL: {browser_url}")
             typer.echo(f"API Token (auto-generated for this session): {generated_token}")
-        elif resolved_ui_dir is not None:
-            typer.echo(f"WebUI URL: http://{api_cfg.host}:{api_cfg.port}")
+        elif api_cfg.web_dist_dir is not None:
+            typer.echo(f"WebUI URL: {browser_url}")
         api_app = create_app(api_cfg)
-        if open_browser and resolved_ui_dir is not None:
+        if open_browser and api_cfg.web_dist_dir is not None:
             timer = threading.Timer(
                 1.2,
                 webbrowser.open,
-                args=(f"http://{api_cfg.host}:{api_cfg.port}",),
+                args=(browser_url,),
             )
             timer.daemon = True
             timer.start()

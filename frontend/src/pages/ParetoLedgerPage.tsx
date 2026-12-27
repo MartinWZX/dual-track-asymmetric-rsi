@@ -14,7 +14,8 @@ import {
 } from "../components/UiPrimitives";
 
 export function ParetoLedgerPage(): React.JSX.Element {
-  const { apiClient, isUnlocked } = useAuth();
+  const { apiClient, isUnlocked, theme } = useAuth();
+  const axisTextColor = theme === "dark" ? "#94A3B8" : "#475569";
   const { t } = useLocale();
 
   const [trackFilter, setTrackFilter] = useState<"" | TrackId>("");
@@ -125,8 +126,22 @@ export function ParetoLedgerPage(): React.JSX.Element {
     const frontierPts: Array<{ value: [number, number, number]; experiment: ExperimentRecord }> = [];
     const validPts: Array<{ value: [number, number, number]; experiment: ExperimentRecord }> = [];
     const invalidPts: Array<{ value: [number, number, number]; experiment: ExperimentRecord }> = [];
+    const seenIds = new Set<number>();
+
+    for (const grp of paretoQuery.data?.groups ?? []) {
+      for (const exp of grp.frontier_experiments) {
+        if (abArmFilter && exp.ab_arm !== abArmFilter) continue;
+        if (validOnly && !exp.valid) continue;
+        seenIds.add(exp.experiment_id);
+        frontierPts.push({
+          value: [exp.effective_fps, exp.primary_score, exp.peak_vram_mb],
+          experiment: exp,
+        });
+      }
+    }
 
     for (const exp of experiments) {
+      if (seenIds.has(exp.experiment_id)) continue;
       const point = {
         value: [exp.effective_fps, exp.primary_score, exp.peak_vram_mb] as [number, number, number],
         experiment: exp,
@@ -165,7 +180,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
       },
       legend: {
         top: 4,
-        textStyle: { color: "#94A3B8", fontSize: 11 },
+        textStyle: { color: axisTextColor, fontSize: 11 },
       },
       grid: { left: 56, right: 24, top: 38, bottom: 42 },
       xAxis: {
@@ -173,13 +188,13 @@ export function ParetoLedgerPage(): React.JSX.Element {
         nameLocation: "middle",
         nameGap: 24,
         type: "value",
-        axisLabel: { color: "#94A3B8" },
+        axisLabel: { color: axisTextColor },
         splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       yAxis: {
         name: "Primary Score",
         type: "value",
-        axisLabel: { color: "#94A3B8" },
+        axisLabel: { color: axisTextColor },
         splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       series: [
@@ -207,7 +222,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
         },
       ],
     };
-  }, [experiments, frontierIdSet, selectedBenchSpec]);
+  }, [experiments, frontierIdSet, selectedBenchSpec, paretoQuery.data, abArmFilter, validOnly, axisTextColor]);
 
   const costChartOption = useMemo<EChartsCoreOption>(() => {
     const entries = costsQuery.data?.entries ?? [];
@@ -276,18 +291,18 @@ export function ParetoLedgerPage(): React.JSX.Element {
     return {
       backgroundColor: "transparent",
       tooltip: { trigger: "axis" },
-      legend: { top: 2, textStyle: { color: "#94A3B8", fontSize: 11 } },
+      legend: { top: 2, textStyle: { color: axisTextColor, fontSize: 11 } },
       grid: { left: 56, right: 24, top: 34, bottom: 32 },
       xAxis: {
         type: "category",
         data: labels,
-        axisLabel: { color: "#94A3B8", fontSize: 10 },
+        axisLabel: { color: axisTextColor, fontSize: 10 },
       },
       yAxis: {
         type: "value",
         scale: true,
         name: t("Primary Score", "核心得分"),
-        axisLabel: { color: "#94A3B8", fontSize: 10 },
+        axisLabel: { color: axisTextColor, fontSize: 10 },
         splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       series: [
@@ -311,7 +326,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
         },
       ],
     };
-  }, [experiments, baselinesQuery.data, benchmarkFilter, t]);
+  }, [experiments, baselinesQuery.data, benchmarkFilter, t, axisTextColor]);
 
   const allBenchmarks = useMemo(() => {
     const benches = configQuery.data?.benchmarks ?? {};
@@ -377,7 +392,10 @@ export function ParetoLedgerPage(): React.JSX.Element {
           data-testid="filter-ab-arm"
           aria-label="Filter by A/B Arm"
           value={abArmFilter}
-          onChange={(e) => setAbArmFilter(e.target.value as "" | "none" | "base" | "cand")}
+          onChange={(e) => {
+            setAbArmFilter(e.target.value as "" | "none" | "base" | "cand");
+            setOffset(0);
+          }}
           className="btn-secondary-soft rounded-full px-3.5 py-1.5 font-mono-tech text-xs"
         >
           <option value="">All Arms</option>
