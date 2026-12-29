@@ -1345,3 +1345,24 @@ def test_scheduler_run_cycle_fails_closed_on_manifest_tamper(tmp_path: Path) -> 
     with pytest.raises(IntegrityViolationError):
         scheduler_post.run_cycle(TrackId.TRACK_A, "ci_mock_a")
     assert ratchet_post.get_frontier_commit(TrackId.TRACK_A, "ci_mock_a") == bootstrap_sha
+
+
+def test_batch2_patch_engine_nfkc_and_scheduler_track_mismatch(tmp_path: Path) -> None:
+    """Verify Batch 2: NFKC Unicode RCE guard & scheduler track-benchmark alignment."""
+    scheduler, _, ratchet, *_ = _build_scheduler(tmp_path / "sched")
+    base_sha = ratchet.get_frontier_commit(TrackId.TRACK_A, "ci_mock_a")
+    wt = ratchet.prepare_island(TrackId.TRACK_A, "ci_mock_a", "island-0", base_sha)
+
+    engine = PatchEngine()
+    # Fullwidth "eval" normalizes to "eval" under PEP 3131 NFKC
+    fullwidth_eval = "\uff45\uff56\uff41\uff4c('1')"
+    proposal = FileEditProposal(
+        target_file="tracks/track_a_llm/local_harness.py",
+        evolve_block_content=f"X = {fullwidth_eval}\n",
+        rationale="NFKC escape attempt",
+    )
+    with pytest.raises(PatchValidationError):
+        engine.apply_patch(wt, proposal, allowed_files=["tracks/track_a_llm/local_harness.py"])
+
+    with pytest.raises(ValueError, match="belongs to"):
+        scheduler.run_cycle(TrackId.TRACK_B, "ci_mock_a")

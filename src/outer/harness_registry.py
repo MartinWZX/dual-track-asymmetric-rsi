@@ -18,6 +18,14 @@ _DEFAULT_HARNESS_DIRS: dict[TrackId, str] = {
 
 _BOT_GIT_NAME: str = "rsi-bot"
 _BOT_GIT_EMAIL: str = "rsi-bot@users.noreply.github.com"
+_GIT_TIMEOUT_SEC: float = 60.0
+
+
+def _validate_safe_ref(ref: str, field_name: str = "ref") -> str:
+    stripped = ref.strip()
+    if not stripped or stripped.startswith("-") or "\x00" in stripped:
+        raise ReadOnlyViolationError(f"Unsafe harness {field_name}: {ref!r}")
+    return stripped
 
 
 def _run_git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -27,6 +35,8 @@ def _run_git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedP
         check=check,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        timeout=_GIT_TIMEOUT_SEC,
     )
 
 
@@ -83,8 +93,10 @@ class HarnessRegistry:
         self._mirror_tree(track_harness_dir, repo_dir)
 
     def _validate_harness_rel_path(self, track_id: TrackId, rel_path: str) -> PurePosixPath:
+        if "\x00" in rel_path or rel_path.endswith("/"):
+            raise ReadOnlyViolationError(f"Unsafe harness path {rel_path!r}")
         posix = PurePosixPath(rel_path)
-        if posix.is_absolute() or ".." in posix.parts or "\\" in rel_path:
+        if posix.is_absolute() or ".." in posix.parts or "." in posix.parts or "\\" in rel_path:
             raise ReadOnlyViolationError(f"Unsafe harness path {rel_path!r}")
         normalized = posix.as_posix()
         allowed_prefixes = ("harnesses/shared/", f"{self._harness_dirs[track_id].rstrip('/')}/")
@@ -97,7 +109,13 @@ class HarnessRegistry:
     def init_or_open(self, track_id: TrackId) -> str:
         """Initialize or open harness_repo on refs/heads/active and return its commit SHA."""
         repo_dir = self._harness_repo(track_id)
-        if not (repo_dir / ".git").exists():
+        has_valid_head = (
+            (repo_dir / ".git").exists()
+            and _run_git(repo_dir, "rev-parse", "--verify", "HEAD", check=False).returncode == 0
+        )
+        if not has_valid_head:
+            if repo_dir.exists() and not has_valid_head:
+                shutil.rmtree(repo_dir, ignore_errors=True)
             repo_dir.mkdir(parents=True, exist_ok=True)
             _run_git(repo_dir, "init")
             _run_git(repo_dir, "checkout", "-B", "active")
@@ -139,12 +157,19 @@ class HarnessRegistry:
             repo_resolved = repo_dir.resolve()
             for posix_rel, content in validated_updates:
                 target = repo_dir / posix_rel.as_posix()
-                target.parent.mkdir(parents=True, exist_ok=True)
+                curr = repo_dir
+                for part in posix_rel.parts:
+                    curr = curr / part
+                    if curr.is_symlink():
+                        raise ReadOnlyViolationError(
+                            f"Symlink forbidden in harness target path: {posix_rel}"
+                        )
                 resolved_target = target.resolve()
                 if not resolved_target.is_relative_to(repo_resolved):
                     raise ReadOnlyViolationError(
                         f"Resolved harness target escaped repo: {posix_rel}"
                     )
+                target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(content, encoding="utf-8", newline="\n")
                 updated_rel_strs.append(posix_rel.as_posix())
 
@@ -160,19 +185,32 @@ class HarnessRegistry:
             _run_git(repo_dir, "update-ref", f"refs/heads/cand-r{rev_id}", cand_sha)
             return cand_sha
         finally:
-            _run_git(repo_dir, "checkout", "active")
+            _run_git(repo_dir, "reset", "--hard", check=False)
+            _run_git(repo_dir, "clean", "-fd", check=False)
+            _run_git(repo_dir, "checkout", "active", check=False)
 
     def load_harness(self, track_id: TrackId, ref: str) -> dict[str, str]:
-        """Load all harness markdown files pinned at ref via git show."""
+        """Load all harness files pinned at ref via git show."""
+        safe_ref = _validate_safe_ref(ref, "ref")
         repo_dir = self._harness_repo(track_id)
-        resolved_ref = ref
-        if not ref.startswith("refs/") and self._ref_exists(repo_dir, f"refs/heads/{ref}"):
-            resolved_ref = f"refs/heads/{ref}"
+        resolved_ref = safe_ref
+        if not safe_ref.startswith("refs/") and self._ref_exists(
+            repo_dir, f"refs/heads/{safe_ref}"
+        ):
+            resolved_ref = f"refs/heads/{safe_ref}"
 
-        names_raw = _git_stdout(repo_dir, "ls-tree", "-r", "--name-only", resolved_ref)
+        names_raw = _run_git(
+            repo_dir,
+            "-c",
+            "core.quotepath=false",
+            "ls-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            resolved_ref,
+        ).stdout
         files: dict[str, str] = {}
-        for line in names_raw.splitlines():
-            rel_path = line.strip()
+        for rel_path in names_raw.split("\x00"):
             if not rel_path:
                 continue
             proc = _run_git(repo_dir, "show", f"{resolved_ref}:{rel_path}")
@@ -186,20 +224,22 @@ class HarnessRegistry:
         rev_id: int,
     ) -> None:
         """Align refs/heads/active to active_commit and remove refs/heads/cand-r<rev_id>."""
+        safe_commit = _validate_safe_ref(active_commit, "active_commit")
         repo_dir = self._harness_repo(track_id)
-        _run_git(repo_dir, "checkout", "-B", "active", active_commit)
-        _run_git(repo_dir, "reset", "--hard", active_commit)
+        _run_git(repo_dir, "checkout", "-B", "active", safe_commit)
+        _run_git(repo_dir, "reset", "--hard", safe_commit)
         cand_ref = f"refs/heads/cand-r{rev_id}"
         if self._ref_exists(repo_dir, cand_ref):
             _run_git(repo_dir, "update-ref", "-d", cand_ref)
 
     def reconcile_active_ref(self, track_id: TrackId, active_commit: str) -> None:
         """Startup self-heal: align refs/heads/active and delete all orphan cand-r* refs."""
+        safe_commit = _validate_safe_ref(active_commit, "active_commit")
         repo_dir = self._harness_repo(track_id)
         if not (repo_dir / ".git").exists():
             self.init_or_open(track_id)
-        _run_git(repo_dir, "checkout", "-B", "active", active_commit)
-        _run_git(repo_dir, "reset", "--hard", active_commit)
+        _run_git(repo_dir, "checkout", "-B", "active", safe_commit)
+        _run_git(repo_dir, "reset", "--hard", safe_commit)
         refs_out = _git_stdout(
             repo_dir, "for-each-ref", "--format=%(refname)", "refs/heads/cand-r*"
         )

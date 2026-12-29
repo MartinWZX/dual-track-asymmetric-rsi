@@ -938,3 +938,64 @@ print(json.dumps({"response": json.dumps(hyp)}))
 
     runner = CliRunner()
     assert runner.invoke(cli_mod.app, ["run", "--help"]).exit_code != 0
+
+
+def test_batch3_s1_security_and_reliability_hardening(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Batch 3: CLI env stripping, non-finite cost, JSON retry, HTTP SSRF, ultralytics."""
+    from src.contracts.exceptions import CloudEgressPrivacyError, ReadOnlyViolationError
+    from src.contracts.schemas.external_repo import ExternalRepoInspectionSummary
+    from src.outer.local_cli_provider import _extract_cli_usage
+    from src.outer.planner import build_heuristic_onboarding_plan
+    from src.runtime.ledger import SqliteLedger
+
+    # DEF-021: LocalCliProvider strips host cloud/HF/AWS secrets from child env
+    monkeypatch.setenv("HF_TOKEN", "hf_dummy_" + "A1b2C3d4E5f6G7h8I9j0K1l2")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "dummy_aws_secret_value_12345")
+    sys_cfg = load_system_config(_REPO_ROOT / "configs" / "system.yaml")
+    pricing = load_pricing_config(_REPO_ROOT / "configs" / "pricing.yaml")
+    store = SqliteLedger(tmp_path / "ledger.sqlite")
+    cli_provider = LocalCliProvider(sys_cfg, pricing, store)
+    child_env = cli_provider._build_child_env()
+    assert "HF_TOKEN" not in child_env
+    assert "AWS_SECRET_ACCESS_KEY" not in child_env
+    assert "PYTHONUTF8" in child_env
+
+    # DEF-033: Infinity cost_usd must not crash ApiCostRecord construction
+    _usage, cost_val = _extract_cli_usage({"cost_usd": float("inf")})
+    assert cost_val is None
+
+    # DEF-021: ApiRouter rejects cleartext http:// and negative max_output_tokens
+    router = ApiRouter(
+        sys_cfg,
+        pricing,
+        store,
+        api_keys={"openai": "sk-proj-" + "A1b2C3d4" * 3},
+        base_urls={"openai": "http://openai.example.invalid/v1"},
+    )
+    with pytest.raises(CloudEgressPrivacyError):
+        router.complete_json(
+            model="gpt-4o-mini",
+            system_prompt="sys",
+            user_prompt="usr",
+            max_output_tokens=64,
+        )
+    with pytest.raises(RsiBaseError, match="max_output_tokens"):
+        router.complete_json(
+            model="mock-reasoning",
+            system_prompt="sys",
+            user_prompt="usr",
+            max_output_tokens=-1,
+        )
+
+    # DEF-016: versioned ultralytics>=8.0 blocked in planner onboarding
+    bad_insp = ExternalRepoInspectionSummary(
+        repo_id_hint="bad_yolo",
+        local_path="workspace/bad_yolo",
+        detected_license="MIT",
+        dependency_hints=("torch>=2.0", "ultralytics>=8.0.0"),
+    )
+    with pytest.raises(ReadOnlyViolationError):
+        build_heuristic_onboarding_plan(bad_insp)

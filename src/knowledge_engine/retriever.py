@@ -13,11 +13,13 @@ from src.contracts.schemas.evolution_diff import (
     SanitizedKnowledgeBatch,
 )
 
-_TOKEN_RE = re.compile(r"[A-Za-z0-9_]+")
+_TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
+_MAX_FTS_TOKENS = 64
 
 _SCHEMA_SQL = """
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
+PRAGMA user_version=1;
 
 CREATE TABLE IF NOT EXISTS evolution_triplets (
     triplet_id TEXT PRIMARY KEY,
@@ -31,6 +33,9 @@ CREATE TABLE IF NOT EXISTS evolution_triplets (
     published_date TEXT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_evolution_triplets_track_date
+    ON evolution_triplets(track_id, published_date DESC);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS evolution_triplets_fts USING fts5(
     triplet_id UNINDEXED,
     track_id UNINDEXED,
@@ -43,11 +48,20 @@ CREATE VIRTUAL TABLE IF NOT EXISTS evolution_triplets_fts USING fts5(
 
 
 def _build_safe_fts_query(query_text: str) -> str | None:
-    """Tokenize query_text into [A-Za-z0-9_]+ tokens, double-quote each, and join with OR."""
+    """Tokenize query_text into Unicode word tokens, double-quote each, and join with OR."""
     tokens = _TOKEN_RE.findall(query_text)
     if not tokens:
         return None
-    unique_tokens = list(dict.fromkeys(tokens))
+    unique_tokens: list[str] = []
+    seen_lower: set[str] = set()
+    for token in tokens:
+        key = token.casefold()
+        if key in seen_lower:
+            continue
+        seen_lower.add(key)
+        unique_tokens.append(token)
+        if len(unique_tokens) >= _MAX_FTS_TOKENS:
+            break
     return " OR ".join(f'"{token}"' for token in unique_tokens)
 
 
@@ -57,6 +71,7 @@ class KnowledgeRetriever:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._db_path, timeout=30.0)
         conn.execute("PRAGMA busy_timeout=30000;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
         return conn
 
     def __init__(self, db_path: Path) -> None:
@@ -92,16 +107,19 @@ class KnowledgeRetriever:
                 expected_tradeoff = excluded.expected_tradeoff,
                 published_date = excluded.published_date;
         """
-        delete_fts_sql = "DELETE FROM evolution_triplets_fts WHERE triplet_id = ?;"
+        select_rowid_sql = "SELECT rowid FROM evolution_triplets WHERE triplet_id = ?;"
+        delete_fts_by_rowid_sql = "DELETE FROM evolution_triplets_fts WHERE rowid = ?;"
+        delete_fts_by_id_sql = "DELETE FROM evolution_triplets_fts WHERE triplet_id = ?;"
         insert_fts_sql = """
             INSERT INTO evolution_triplets_fts (
+                rowid,
                 triplet_id,
                 track_id,
                 axis_hint,
                 problem_slice,
                 mechanism_delta,
                 expected_tradeoff
-            ) VALUES (?, ?, ?, ?, ?, ?);
+            ) VALUES (?, ?, ?, ?, ?, ?, ?);
         """
 
         conn = self._connect()
@@ -109,6 +127,8 @@ class KnowledgeRetriever:
             conn.isolation_level = None
             conn.execute("BEGIN IMMEDIATE;")
             for triplet in batch.triplets:
+                existing_row = conn.execute(select_rowid_sql, (triplet.triplet_id,)).fetchone()
+                old_rowid = int(existing_row[0]) if existing_row is not None else None
                 conn.execute(
                     upsert_sql,
                     (
@@ -123,10 +143,19 @@ class KnowledgeRetriever:
                         triplet.published_date,
                     ),
                 )
-                conn.execute(delete_fts_sql, (triplet.triplet_id,))
+                current_row = conn.execute(select_rowid_sql, (triplet.triplet_id,)).fetchone()
+                assert current_row is not None
+                target_rowid = int(current_row[0])
+                if old_rowid is not None:
+                    deleted = conn.execute(delete_fts_by_rowid_sql, (old_rowid,))
+                    if deleted.rowcount == 0:
+                        conn.execute(delete_fts_by_id_sql, (triplet.triplet_id,))
+                else:
+                    conn.execute(delete_fts_by_rowid_sql, (target_rowid,))
                 conn.execute(
                     insert_fts_sql,
                     (
+                        target_rowid,
                         triplet.triplet_id,
                         triplet.track_id.value,
                         triplet.axis_hint,
@@ -136,8 +165,9 @@ class KnowledgeRetriever:
                     ),
                 )
             conn.execute("COMMIT;")
-        except Exception:
-            conn.execute("ROLLBACK;")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
             raise
         finally:
             conn.close()
@@ -183,9 +213,15 @@ class KnowledgeRetriever:
             "t.triplet_id ASC LIMIT ? OFFSET ?;"
         )
         with contextlib.closing(self._connect()) as conn:
-            total_row = conn.execute(count_sql, tuple(params)).fetchone()
-            total = int(total_row[0]) if total_row is not None else 0
-            rows = conn.execute(page_sql, (*params, limit, safe_offset)).fetchall()
+            conn.isolation_level = None
+            conn.execute("BEGIN;")
+            try:
+                total_row = conn.execute(count_sql, tuple(params)).fetchone()
+                total = int(total_row[0]) if total_row is not None else 0
+                rows = conn.execute(page_sql, (*params, limit, safe_offset)).fetchall()
+            finally:
+                if conn.in_transaction:
+                    conn.execute("COMMIT;")
 
         items = [
             EvolutionDiffTriplet(

@@ -23,7 +23,7 @@ _SENSITIVE_QUERY_KEYS: frozenset[str] = frozenset({"token", "api_key", "apikey",
 _UNIX_HOST_PREFIXES: tuple[str, ...] = tuple(
     f"/{name}/" for name in ("Users", "Volumes", "home", "root", "mnt")
 )
-_DELIMITERS: frozenset[str] = frozenset(" \t\r\n\"'`<>()[]{};,")
+_DELIMITERS: frozenset[str] = frozenset(" \t\r\n\"'`<>()[]{};,=")
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +151,18 @@ def _scrub_external_host_paths(text: str) -> str:
         is_unix_host = any(token.startswith(pref) for pref in _UNIX_HOST_PREFIXES)
         if is_unix_host or _is_windows_drive_path(token) or token.startswith("\\\\"):
             out.append("<REDACTED_PATH>")
+        elif ":" in token:
+            prefix, sep, rest = token.partition(":")
+            rest_unix = rest.lstrip("/") if rest.startswith("//") else rest
+            rest_pref = f"/{rest_unix}" if rest.startswith("//") and rest_unix else rest
+            if (
+                _is_windows_drive_path(rest)
+                or rest.startswith("\\\\")
+                or any(rest_pref.startswith(pref) for pref in _UNIX_HOST_PREFIXES)
+            ):
+                out.append(f"{prefix}{sep}<REDACTED_PATH>")
+            else:
+                out.append(token)
         else:
             out.append(token)
         i = j
@@ -318,7 +330,9 @@ def validate_live_execution_gate(
 
 
 __all__ = [
+    "EXTERNAL_REPO_REGISTRY_LOCK",
     "StreamTicketManager",
+    "atomic_write_json",
     "reject_query_token",
     "resolve_safe_subpath",
     "sanitize_for_api",

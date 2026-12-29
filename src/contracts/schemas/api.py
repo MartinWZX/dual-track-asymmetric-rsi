@@ -1,13 +1,14 @@
-"""L0 API envelope, pagination, and 6-domain control-plane Pydantic v2 schemas."""
+"""L0 API envelope, pagination, and 7-domain control-plane Pydantic v2 schemas."""
 
 from __future__ import annotations
 
+import datetime
 import math
 import re
 from pathlib import PurePosixPath
 from typing import Generic, Literal, TypeVar
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.contracts.redactor import contains_sensitive_data
 from src.contracts.schemas.common import (
@@ -61,6 +62,14 @@ def _validate_user_prompt(value: str) -> str:
     return stripped
 
 
+def _validate_iso_calendar_date(value: str, field_name: str = "date") -> str:
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"Invalid calendar date for {field_name}: {value!r}") from exc
+    return value
+
+
 def _validate_optional_export_subdir(value: str | None) -> str | None:
     if value is None:
         return None
@@ -71,6 +80,8 @@ def _validate_optional_export_subdir(value: str | None) -> str | None:
         return None
     if "\\" in stripped:
         raise ValueError(f"Backslashes are forbidden in output_subdir: {value!r}")
+    if len(stripped) >= 2 and stripped[0].isalpha() and stripped[1] == ":":
+        raise ValueError(f"Drive-prefixed path is forbidden in output_subdir: {value!r}")
     posix = PurePosixPath(stripped)
     if posix.is_absolute() or ".." in posix.parts:
         raise ValueError(f"output_subdir must be a safe relative path: {value!r}")
@@ -105,7 +116,10 @@ class ApiErrorDetail(StrictContractModel):
 def _ensure_finite_nested(value: object) -> None:
     if isinstance(value, float) and not math.isfinite(value):
         raise ValueError("Non-finite float (NaN/Inf) is forbidden in API payloads")
-    if isinstance(value, dict):
+    if isinstance(value, BaseModel):
+        for field_val in value.__dict__.values():
+            _ensure_finite_nested(field_val)
+    elif isinstance(value, dict):
         for v in value.values():
             _ensure_finite_nested(v)
     elif isinstance(value, (list, tuple)):
@@ -208,6 +222,11 @@ class SystemConfigSummaryResponse(StrictContractModel):
     outer_coordinator_frozen: bool = True
     web_only_operations: bool = True
 
+    @field_validator("knowledge_cutoff_date")
+    @classmethod
+    def _check_cutoff_date(cls, value: str) -> str:
+        return _validate_iso_calendar_date(value, "knowledge_cutoff_date")
+
 
 class RuntimeEnvStatusResponse(StrictContractModel):
     """Boolean-only credential and runtime environment status (never exposes raw secrets)."""
@@ -239,6 +258,13 @@ class KnowledgeIngestRequest(StrictContractModel):
     drop_post_cutoff: bool = False
     mock_delay_ms: int = Field(default=0, ge=0, le=2000)
 
+    @field_validator("cutoff_date")
+    @classmethod
+    def _check_cutoff_date(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _validate_iso_calendar_date(value, "cutoff_date")
+
 
 class KnowledgeIngestResult(StrictContractModel):
     """Summary of sanitized knowledge ingestion."""
@@ -247,6 +273,11 @@ class KnowledgeIngestResult(StrictContractModel):
     ingested_triplets: int = Field(ge=0)
     quarantined_post_cutoff_count: int = Field(ge=0)
     cutoff_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    @field_validator("cutoff_date")
+    @classmethod
+    def _check_result_cutoff_date(cls, value: str) -> str:
+        return _validate_iso_calendar_date(value, "cutoff_date")
 
 
 class KnowledgeSearchResponse(StrictContractModel):
@@ -371,7 +402,7 @@ class TrackExportResponse(StrictContractModel):
 
 
 class TrackRunRoundSummary(StrictContractModel):
-    """Per-round execution summary matching CLI run output."""
+    """Per-round execution summary for built-in track evolution runs."""
 
     round: int = Field(ge=1)
     experiment_id: int = Field(ge=1)
@@ -385,6 +416,12 @@ class TrackRunRoundSummary(StrictContractModel):
     score_delta: float = 0.0
     promoted: bool = False
     rolled_back: bool = False
+
+    @model_validator(mode="after")
+    def _validate_outcome_exclusivity(self) -> TrackRunRoundSummary:
+        if self.promoted and self.rolled_back:
+            raise ValueError("promoted and rolled_back cannot both be True")
+        return self
 
 
 class TrackRunResult(StrictContractModel):
@@ -484,6 +521,11 @@ class ApiCostLedgerEntry(StrictContractModel):
     usage_estimated: bool
     call_kind: str = Field(min_length=1)
     created_utc: str = Field(min_length=1)
+
+    @field_validator("utc_date")
+    @classmethod
+    def _check_utc_date(cls, value: str) -> str:
+        return _validate_iso_calendar_date(value, "utc_date")
 
 
 class ParetoFrontierGroup(StrictContractModel):
@@ -598,6 +640,12 @@ class JobRecord(StrictContractModel):
     started_utc: str | None = None
     finished_utc: str | None = None
 
+    @model_validator(mode="after")
+    def _validate_finite_payloads(self) -> JobRecord:
+        _ensure_finite_nested(self.request_payload)
+        _ensure_finite_nested(self.result_payload)
+        return self
+
 
 class JobEventRecord(StrictContractModel):
     """Persisted SSE event record for resumable Last-Event-ID streaming."""
@@ -607,6 +655,11 @@ class JobEventRecord(StrictContractModel):
     event_type: JobEventType
     payload: dict[str, object] = Field(default_factory=dict)
     created_utc: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _validate_finite_payload(self) -> JobEventRecord:
+        _ensure_finite_nested(self.payload)
+        return self
 
 
 # ---------------------------------------------------------------------------
@@ -788,6 +841,7 @@ __all__ = [
     "BaselineRecord",
     "CostSummaryResponse",
     "ExperimentDetailRecord",
+    "ExportFormat",
     "ExternalRepoAnalyzeRequest",
     "ExternalRepoAnalyzeResponse",
     "ExternalRepoCodifyRequest",

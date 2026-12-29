@@ -43,9 +43,12 @@ _RAW_TRUTH_OR_SAMPLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"(?i)\b(?:ground_truth|truth_path|expected_answer|raw_sample|sample_text|sample_id)\b"),
     ),
     ("truth_jsonl", re.compile(r"(?i)_truth\.jsonl")),
-    ("readonly_dataset_path", re.compile(r"eval_readonly/datasets/")),
+    ("readonly_dataset_path", re.compile(r"(?i)eval_readonly[/\\]datasets[/\\]")),
     ("image_binary_uri", re.compile(r"(?i)data:image/[a-z0-9.+-]+;base64,")),
 )
+
+_COPYLEFT_POLICY_RE = re.compile(r"(?i)(?:^|\b)(?:a?gpl|lgpl|sspl|busl)(?:\b|[-_\d])")
+_ULTRALYTICS_DEP_RE = re.compile(r"(?i)\bultralytics\b")
 
 
 def _assert_safe_egress_text(label: str, text: str) -> None:
@@ -126,17 +129,19 @@ def _find_marker_span(
     start_marker: str,
     end_marker: str,
 ) -> tuple[int, int] | None:
-    start_idx: int | None = None
-    end_idx: int | None = None
+    start_indices: list[int] = []
+    end_indices: list[int] = []
     for idx, line in enumerate(lines):
         stripped = line.rstrip("\r\n")
         if stripped == start_marker:
-            start_idx = idx
+            start_indices.append(idx)
         elif stripped == end_marker:
-            end_idx = idx
-    if start_idx is None or end_idx is None or start_idx >= end_idx:
+            end_indices.append(idx)
+    if len(start_indices) != 1 or len(end_indices) != 1:
         return None
-    return start_idx, end_idx
+    if start_indices[0] >= end_indices[0]:
+        return None
+    return start_indices[0], end_indices[0]
 
 
 def _compact_file_for_prompt(
@@ -180,9 +185,6 @@ def _splice_hash_evolve_block(original: str, replacement_body: str) -> str:
         else f"{replacement_body}\n"
     )
     return "".join(lines[: start_idx + 1]) + normalized + "".join(lines[end_idx:])
-
-
-_splice_py_evolve_block = _splice_hash_evolve_block
 
 
 def _validate_hypothesis_strict(
@@ -379,20 +381,24 @@ def _match_family_and_framework(tokens: str) -> tuple[str, str]:
     return "custom", "pytorch"
 
 
+def _assert_permissive_onboarding_policy(inspection: ExternalRepoInspectionSummary) -> None:
+    if _COPYLEFT_POLICY_RE.search(inspection.detected_license):
+        raise ReadOnlyViolationError(
+            f"Copyleft license {inspection.detected_license!r} is forbidden by repository policy"
+        )
+    if any(_ULTRALYTICS_DEP_RE.search(dep) for dep in inspection.dependency_hints):
+        raise ReadOnlyViolationError(
+            "Forbidden dependency 'ultralytics' detected (AGPL-3.0 policy)"
+        )
+
+
 def build_heuristic_onboarding_plan(
     inspection: ExternalRepoInspectionSummary,
     *,
     user_prompt: str = "",
 ) -> ExternalRepoOnboardingPlan:
     """Deterministically route an inspected repo into Track A (3-layer) or Track B (2-layer)."""
-    if re.search(r"(?i)(?:^|\b)(?:a?gpl|lgpl|sspl|busl)(?:\b|[-_\d])", inspection.detected_license):
-        raise ReadOnlyViolationError(
-            f"Copyleft license {inspection.detected_license!r} is forbidden by repository policy"
-        )
-    if any(dep.strip().lower() == "ultralytics" for dep in inspection.dependency_hints):
-        raise ReadOnlyViolationError(
-            "Forbidden dependency 'ultralytics' detected (AGPL-3.0 policy)"
-        )
+    _assert_permissive_onboarding_policy(inspection)
     primary_corpus = " ".join(
         [inspection.repo_id_hint, inspection.github_url or "", *inspection.top_level_entries]
     ).lower()
@@ -418,7 +424,7 @@ def build_heuristic_onboarding_plan(
     )
     track_id = TrackId.TRACK_A if is_track_a else TrackId.TRACK_B
 
-    existing = set(inspection.existing_recipe_files)
+    existing = tuple(sorted(set(inspection.existing_recipe_files)))
     data_file = (
         "rsi_recipes/data_and_training.py"
         if ("rsi_recipes/data_and_training.py" in existing or not existing)
@@ -824,7 +830,11 @@ class CloudPlanner:
         user_prompt: str = "",
     ) -> ExternalRepoOnboardingPlan:
         """Analyze an external repo once via Part 1 Skill+CLI+Schema to route Track A vs B."""
-        _assert_safe_egress_value("inspection", inspection.model_dump(mode="python"))
+        _assert_permissive_onboarding_policy(inspection)
+        egress_inspection = inspection.model_copy(
+            update={"local_path": f"mounted_repo/{inspection.repo_id_hint}"}
+        )
+        _assert_safe_egress_value("inspection", egress_inspection.model_dump(mode="python"))
         cleaned_guidance = user_prompt.strip()
         if cleaned_guidance:
             _assert_safe_egress_text("user_guidance", cleaned_guidance)
@@ -869,7 +879,9 @@ class CloudPlanner:
         _assert_safe_egress_text("system_prompt", system_prompt)
         onboarding_schema = ExternalRepoOnboardingPlan.model_json_schema()
 
-        payload_context: dict[str, object] = {"inspection": inspection.model_dump(mode="json")}
+        payload_context: dict[str, object] = {
+            "inspection": egress_inspection.model_dump(mode="json")
+        }
         if cleaned_guidance:
             payload_context["user_guidance"] = cleaned_guidance
         repair_feedback: str | None = None

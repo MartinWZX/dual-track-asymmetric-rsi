@@ -1430,3 +1430,85 @@ def test_cloud_planner_rejects_out_of_whitelist_target_file() -> None:
             retrieved_triplets=[_sample_triplet()],
             harness_files={"harnesses/track_a_llm/system_prompt.md": "# Prompt\nSafe.\n"},
         )
+
+
+def test_batch2_harness_registry_ref_injection_and_meta_evolver_global_rev_id(
+    tmp_path: Path,
+) -> None:
+    """Verify Batch 2: HarnessRegistry rejects -flag refs & MetaEvolver rev_ids never collide."""
+    from src.contracts.exceptions import ReadOnlyViolationError
+    from src.contracts.schemas.meta_review import FsmStateRecord, HarnessRevisionProposal
+
+    src_root = tmp_path / "src_repo"
+    (src_root / "harnesses" / "shared").mkdir(parents=True)
+    (src_root / "harnesses" / "shared" / "constitution.md").write_text("# C\n", encoding="utf-8")
+    (src_root / "harnesses" / "track_a_llm").mkdir(parents=True)
+    (src_root / "harnesses" / "track_a_llm" / "system_prompt.md").write_text(
+        "# A\n", encoding="utf-8"
+    )
+    (src_root / "harnesses" / "track_b_vision").mkdir(parents=True)
+    (src_root / "harnesses" / "track_b_vision" / "system_prompt.md").write_text(
+        "# B\n", encoding="utf-8"
+    )
+
+    reg = HarnessRegistry(tmp_path / "ws", src_root)
+    active_a = reg.init_or_open(TrackId.TRACK_A)
+    active_b = reg.init_or_open(TrackId.TRACK_B)
+    with pytest.raises(ReadOnlyViolationError):
+        reg.load_harness(TrackId.TRACK_A, "--all")
+    with pytest.raises(ReadOnlyViolationError):
+        reg.reconcile_active_ref(TrackId.TRACK_A, "-bad-ref")
+
+    # MetaEvolver cross-track revision IDs must not collide even without LedgerQueryProtocol
+    cfg = _make_system_config(tmp_path).model_copy(update={"outer_coordinator_frozen": False})
+    state_a = FsmStateRecord(
+        track_id=TrackId.TRACK_A,
+        status="IDLE",
+        active_harness_commit=active_a,
+    )
+    state_b = FsmStateRecord(
+        track_id=TrackId.TRACK_B,
+        status="IDLE",
+        active_harness_commit=active_b,
+    )
+
+    class _MultiTrackLedger(_CallLogLedger):
+        def __init__(self) -> None:
+            super().__init__(state=state_a)
+            self._states: dict[TrackId, FsmStateRecord] = {
+                TrackId.TRACK_A: state_a,
+                TrackId.TRACK_B: state_b,
+            }
+
+        def get_fsm_state(
+            self, track_id: TrackId, *, default_harness_commit: str = ""
+        ) -> FsmStateRecord:
+            return self._states[track_id]
+
+        def upsert_fsm_state(self, state: FsmStateRecord) -> None:
+            self._states[state.track_id] = state
+
+    ledger = _MultiTrackLedger()
+    ratchet = _CallLogRatchet(tmp_path)
+    evolver = MetaEvolver(cfg, ledger, reg, ratchet)
+    rev_a = evolver.propose_revision(
+        TrackId.TRACK_A,
+        "ci_mock_a",
+        HarnessRevisionProposal(
+            track_id=TrackId.TRACK_A,
+            benchmark_id="ci_mock_a",
+            file_updates={"harnesses/track_a_llm/system_prompt.md": "# A v2\n"},
+            rationale="Update A",
+        ),
+    )
+    rev_b = evolver.propose_revision(
+        TrackId.TRACK_B,
+        "ci_mock_b",
+        HarnessRevisionProposal(
+            track_id=TrackId.TRACK_B,
+            benchmark_id="ci_mock_b",
+            file_updates={"harnesses/track_b_vision/system_prompt.md": "# B v2\n"},
+            rationale="Update B",
+        ),
+    )
+    assert rev_a != rev_b

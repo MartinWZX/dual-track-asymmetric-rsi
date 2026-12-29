@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import shutil
+import subprocess
 import sys
+import uuid
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
@@ -141,23 +144,63 @@ class SandboxRunner:
                 return candidate
         return cwd_candidate
 
+    def _validate_non_eval_path(
+        self,
+        candidate: Path | None,
+        workspace_worktree: Path,
+        *,
+        label: str,
+    ) -> None:
+        if candidate is None:
+            return
+        eval_dir = self._resolve_eval_readonly_root(workspace_worktree)
+        resolved = candidate.resolve()
+        if "eval_readonly" in candidate.parts or "eval_readonly" in resolved.parts:
+            raise ReadOnlyViolationError(
+                f"{label} cannot reference eval_readonly: {candidate}"
+            )
+        if eval_dir.exists() and resolved.is_relative_to(eval_dir.resolve()):
+            raise ReadOnlyViolationError(
+                f"{label} resolves inside eval_readonly: {candidate}"
+            )
+        if "_truth" in candidate.name.lower() or "_truth" in resolved.name.lower():
+            raise ReadOnlyViolationError(
+                f"{label} cannot reference truth file: {candidate}"
+            )
+
     def _validate_train_data_path(
         self,
         train_data: Path | None,
         workspace_worktree: Path,
     ) -> None:
-        if train_data is None:
-            return
-        eval_dir = self._resolve_eval_readonly_root(workspace_worktree)
-        resolved_train = train_data.resolve()
-        if "eval_readonly" in train_data.parts or "eval_readonly" in resolved_train.parts:
+        self._validate_non_eval_path(train_data, workspace_worktree, label="train_data")
+
+    @staticmethod
+    def _validate_inputs_path(inputs_path: Path) -> Path:
+        resolved_inputs = inputs_path.resolve()
+        if "_truth" in resolved_inputs.name.lower() or "_truth" in inputs_path.name.lower():
             raise ReadOnlyViolationError(
-                f"train_data cannot reference eval_readonly: {train_data}"
+                f"Infer inputs_path cannot reference truth file: {inputs_path}"
             )
-        if eval_dir.exists() and resolved_train.is_relative_to(eval_dir.resolve()):
+        return resolved_inputs
+
+    @staticmethod
+    def _stage_single_file(run_dir: Path, stage_name: str, source_file: Path) -> Path:
+        raw_stage = run_dir / stage_name
+        if raw_stage.is_symlink():
             raise ReadOnlyViolationError(
-                f"train_data resolves inside eval_readonly: {train_data}"
+                f"{stage_name} staging directory cannot be a symlink: {raw_stage}"
             )
+        stage_dir = raw_stage.resolve()
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        for existing in list(stage_dir.iterdir()):
+            if existing.is_symlink() or not existing.is_dir():
+                existing.unlink()
+            else:
+                shutil.rmtree(existing)
+        if source_file.is_file():
+            shutil.copy2(source_file, stage_dir / source_file.name)
+        return stage_dir
 
     def build_docker_command(
         self,
@@ -171,9 +214,16 @@ class SandboxRunner:
         slices_path: Path | None = None,
         mock: bool = False,
         docker_image: str = "python:3.11-slim",
+        container_name: str | None = None,
     ) -> list[str]:
         """Build an isolated --read-only --network=none docker invocation for Phase 1 or 2."""
-        self._validate_train_data_path(train_data, workspace_worktree)
+        self._validate_non_eval_path(train_data, workspace_worktree, label="train_data")
+        self._validate_non_eval_path(slices_path, workspace_worktree, label="slices_path")
+        effective_image = (
+            os.environ.get("RSI_SANDBOX_DOCKER_IMAGE", "").strip() or docker_image
+            if docker_image == "python:3.11-slim"
+            else docker_image
+        )
 
         cmd: list[str] = [
             "docker",
@@ -181,6 +231,12 @@ class SandboxRunner:
             "--rm",
             "--read-only",
             "--network=none",
+            "--tmpfs",
+            "/tmp:rw,noexec,nosuid,size=256m",
+            "-e",
+            "HOME=/tmp",
+            "-e",
+            "TMPDIR=/tmp",
             "-e",
             "PYTHONPATH=/workspace",
             "-e",
@@ -192,6 +248,10 @@ class SandboxRunner:
             "-v",
             f"{workspace_worktree.resolve()}:/workspace:ro",
         ]
+        if container_name:
+            cmd.extend(["--name", container_name])
+        if self._config.runtime_profile == "live_gpu" and not mock:
+            cmd.extend(["--gpus", "all"])
 
         if runner_module.startswith("eval_readonly."):
             eval_dir = self._resolve_eval_readonly_root(workspace_worktree)
@@ -227,7 +287,8 @@ class SandboxRunner:
                     cmd.extend(["-v", f"{resolved_td}:/train_data:ro"])
                     container_args.extend(["--train-data", "/train_data"])
                 else:
-                    cmd.extend(["-v", f"{resolved_td.parent}:/train_data:ro"])
+                    staged_td = self._stage_single_file(run_dir, "phase1_train_data", resolved_td)
+                    cmd.extend(["-v", f"{staged_td}:/train_data:ro"])
                     container_args.extend(["--train-data", f"/train_data/{resolved_td.name}"])
 
             if slices_path is not None:
@@ -236,39 +297,25 @@ class SandboxRunner:
                     cmd.extend(["-v", f"{resolved_slices}:/slices:ro"])
                     container_args.extend(["--slices", "/slices"])
                 else:
-                    cmd.extend(["-v", f"{resolved_slices.parent}:/slices:ro"])
+                    staged_slices = self._stage_single_file(
+                        run_dir, "phase1_slices", resolved_slices
+                    )
+                    cmd.extend(["-v", f"{staged_slices}:/slices:ro"])
                     container_args.extend(["--slices", f"/slices/{resolved_slices.name}"])
 
             if mock:
                 container_args.append("--mock")
 
-            cmd.append(docker_image)
+            cmd.append(effective_image)
             cmd.extend(container_args)
             return cmd
 
         artifact_dir = (run_dir / "phase1_out" / "artifact").resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
         phase2_out = (run_dir / "phase2_out").resolve()
         phase2_out.mkdir(parents=True, exist_ok=True)
-        resolved_inputs = inputs_path.resolve()
-        if "_truth" in resolved_inputs.name or "_truth" in inputs_path.name:
-            raise ReadOnlyViolationError(
-                f"Infer inputs_path cannot reference truth file: {inputs_path}"
-            )
-
-        raw_phase2_inputs = run_dir / "phase2_inputs"
-        if raw_phase2_inputs.is_symlink():
-            raise ReadOnlyViolationError(
-                f"phase2_inputs staging directory cannot be a symlink: {raw_phase2_inputs}"
-            )
-        phase2_inputs = raw_phase2_inputs.resolve()
-        phase2_inputs.mkdir(parents=True, exist_ok=True)
-        for existing in list(phase2_inputs.iterdir()):
-            if existing.is_symlink() or not existing.is_dir():
-                existing.unlink()
-            else:
-                shutil.rmtree(existing)
-        if resolved_inputs.is_file():
-            shutil.copy2(resolved_inputs, phase2_inputs / resolved_inputs.name)
+        resolved_inputs = self._validate_inputs_path(inputs_path)
+        phase2_inputs = self._stage_single_file(run_dir, "phase2_inputs", resolved_inputs)
 
         cmd.extend(
             [
@@ -278,7 +325,7 @@ class SandboxRunner:
                 f"{phase2_inputs}:/inputs:ro",
                 "-v",
                 f"{phase2_out}:/outputs",
-                docker_image,
+                effective_image,
                 "python",
                 "-B",
                 "-m",
@@ -307,6 +354,18 @@ class SandboxRunner:
             newline="\n",
         )
 
+    @staticmethod
+    def _cleanup_docker_container(container_name: str | None) -> None:
+        if not container_name:
+            return
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(
+                ["docker", "rm", "-f", container_name],
+                capture_output=True,
+                timeout=10.0,
+                check=False,
+            )
+
     def run_two_phase(
         self,
         *,
@@ -319,7 +378,9 @@ class SandboxRunner:
         mock: bool = False,
     ) -> tuple[HardwareTelemetry, Path]:
         """Execute Phase 1 train and Phase 2 infer in isolation and persist telemetry."""
-        self._validate_train_data_path(train_data, workspace_worktree)
+        self._validate_non_eval_path(train_data, workspace_worktree, label="train_data")
+        self._validate_non_eval_path(slices_path, workspace_worktree, label="slices_path")
+        resolved_inputs = self._validate_inputs_path(inputs_path)
 
         run_dir.mkdir(parents=True, exist_ok=True)
         run_tmp = run_dir / "tmp"
@@ -331,7 +392,7 @@ class SandboxRunner:
         phase2_out.mkdir(parents=True, exist_ok=True)
         predictions_path = phase2_out / "predictions.jsonl"
 
-        sample_count = _count_jsonl_samples(inputs_path)
+        sample_count = _count_jsonl_samples(resolved_inputs)
         use_nvml = (self._config.runtime_profile == "live_gpu") and (not mock)
 
         if runner_module.startswith("eval_readonly."):
@@ -341,16 +402,19 @@ class SandboxRunner:
 
         env = build_sanitized_env(expected_root, run_tmp)
 
+        p1_container: str | None = None
         if self._config.sandbox_mode == "docker":
+            p1_container = f"rsi-p1-{uuid.uuid4().hex[:12]}"
             p1_cmd = self.build_docker_command(
                 phase="train",
                 runner_module=runner_module,
                 workspace_worktree=workspace_worktree,
                 run_dir=run_dir,
-                inputs_path=inputs_path,
+                inputs_path=resolved_inputs,
                 train_data=train_data,
                 slices_path=slices_path,
                 mock=mock,
+                container_name=p1_container,
             )
         else:
             p1_cmd = [
@@ -381,19 +445,24 @@ class SandboxRunner:
             sample_count=sample_count,
             use_nvml=use_nvml,
         )
+        if p1_tel.timed_out:
+            self._cleanup_docker_container(p1_container)
 
         if p1_tel.exit_code != 0 or p1_tel.timed_out or p1_tel.oom:
             self._write_telemetry(run_dir, p1_tel)
             return p1_tel, predictions_path
 
+        p2_container: str | None = None
         if self._config.sandbox_mode == "docker":
+            p2_container = f"rsi-p2-{uuid.uuid4().hex[:12]}"
             p2_cmd = self.build_docker_command(
                 phase="infer",
                 runner_module=runner_module,
                 workspace_worktree=workspace_worktree,
                 run_dir=run_dir,
-                inputs_path=inputs_path,
+                inputs_path=resolved_inputs,
                 mock=mock,
+                container_name=p2_container,
             )
         else:
             p2_cmd = [
@@ -408,7 +477,7 @@ class SandboxRunner:
                 "--artifact-in",
                 str(artifact_dir),
                 "--inputs",
-                str(inputs_path.resolve()),
+                str(resolved_inputs),
                 "--output",
                 str(predictions_path),
             ]
@@ -424,10 +493,19 @@ class SandboxRunner:
             sample_count=sample_count,
             use_nvml=use_nvml,
         )
+        if p2_tel.timed_out:
+            self._cleanup_docker_container(p2_container)
+
+        if p1_tel.peak_vram_mb > p2_tel.peak_vram_mb:
+            peak_vram_mb = p1_tel.peak_vram_mb
+            combined_vram_scope = p1_tel.vram_scope
+        else:
+            peak_vram_mb = p2_tel.peak_vram_mb
+            combined_vram_scope = p2_tel.vram_scope
 
         combined_tel = HardwareTelemetry(
-            peak_vram_mb=max(p1_tel.peak_vram_mb, p2_tel.peak_vram_mb),
-            vram_scope=p2_tel.vram_scope,
+            peak_vram_mb=peak_vram_mb,
+            vram_scope=combined_vram_scope,
             elapsed_sec=p2_tel.elapsed_sec,
             effective_fps=p2_tel.effective_fps,
             exit_code=p2_tel.exit_code,

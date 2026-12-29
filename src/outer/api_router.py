@@ -5,9 +5,11 @@ from __future__ import annotations
 import contextlib
 import datetime
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import threading
 import time
 from collections.abc import Mapping
 from urllib.parse import urlsplit
@@ -17,7 +19,7 @@ import httpx
 from src.contracts.exceptions import BudgetExceededError, CloudEgressPrivacyError, RsiBaseError
 from src.contracts.interfaces.s1_outer import ProviderProtocol
 from src.contracts.interfaces.s6_runtime import CostStoreProtocol
-from src.contracts.redactor import redact_exception_message, redact_text
+from src.contracts.redactor import contains_sensitive_data, redact_exception_message, redact_text
 from src.contracts.schemas.common import ApiCostRecord, CanonicalTokenUsage
 from src.contracts.schemas.config import ModelPricing, PricingConfig, SystemConfig
 from src.outer.local_cli_provider import LocalCliProvider
@@ -26,6 +28,24 @@ _DEFAULT_BASE_URLS: dict[str, str] = {
     "openai": "https://api.openai.com/v1",
     "anthropic": "https://api.anthropic.com/v1",
 }
+
+_API_EGRESS_FORBIDDEN_RE = re.compile(
+    r"(?i)(?:\b(?:ground_truth|truth_path|expected_answer|raw_sample|sample_text|sample_id)\b"
+    r"|_truth\.jsonl|eval_readonly[/\\]datasets[/\\]|data:image/[a-z0-9.+-]+;base64,)"
+)
+
+
+class _NonClosingTransport(httpx.BaseTransport):
+    """Wrapper preventing per-attempt httpx.Client teardown from closing caller transport."""
+
+    def __init__(self, inner: httpx.BaseTransport) -> None:
+        self._inner = inner
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        return self._inner.handle_request(request)
+
+    def close(self) -> None:
+        return None
 
 
 def _utc_today() -> str:
@@ -217,6 +237,24 @@ def _build_deterministic_mock_json(
                         break
                 raw_source = str(file_contents.get(target_file, ""))
                 inner_block = _extract_evolve_inner(raw_source, target_file)
+                mutated_block = inner_block
+                low_target = target_file.lower()
+                if low_target.endswith(".md"):
+                    cleaned_lines = [
+                        ln
+                        for ln in inner_block.splitlines()
+                        if not ln.strip().startswith("<!-- mock-proposal:")
+                    ]
+                    cleaned_lines.append(f"<!-- mock-proposal: {digest[:8]} -->")
+                    mutated_block = "\n".join(cleaned_lines)
+                elif low_target.endswith((".py", ".yaml", ".yml")):
+                    cleaned_lines = [
+                        ln
+                        for ln in inner_block.splitlines()
+                        if not ln.strip().startswith("# mock-proposal:")
+                    ]
+                    cleaned_lines.append(f"# mock-proposal: {digest[:8]}")
+                    mutated_block = "\n".join(cleaned_lines)
                 triplets = ctx.get("retrieved_triplets")
                 cited: list[str] = []
                 if isinstance(triplets, list):
@@ -235,7 +273,7 @@ def _build_deterministic_mock_json(
                     "expected_vram_delta_mb": 0.0,
                     "edit": {
                         "target_file": target_file,
-                        "evolve_block_content": inner_block,
+                        "evolve_block_content": mutated_block,
                         "rationale": f"Deterministic mock refinement ({model}, {digest[:8]})",
                     },
                     "cited_triplet_ids": cited,
@@ -295,11 +333,13 @@ class ApiRouter:
                 env_vars=self._env_vars,
             )
         )
+        self._budget_lock = threading.Lock()
         self._run_spent_usd: float = 0.0
 
     def get_run_spent_usd(self) -> float:
         """Return cumulative USD spent during this ApiRouter instance lifetime."""
-        return self._run_spent_usd
+        with self._budget_lock:
+            return self._run_spent_usd
 
     def get_run_cli_calls(self) -> int:
         """Return cumulative local CLI calls executed via the local_cli provider."""
@@ -332,9 +372,23 @@ class ApiRouter:
             raise RsiBaseError(f"Unsupported HTTP provider {provider!r}")
         base_url = self._base_urls[provider]
         parsed = urlsplit(base_url)
+        hostname = (parsed.hostname or "").strip().lower()
+        is_private_or_local = hostname in {"localhost", "localhost.localdomain"}
+        if hostname and not is_private_or_local:
+            with contextlib.suppress(ValueError):
+                ip = ipaddress.ip_address(hostname)
+                is_private_or_local = (
+                    ip.is_private
+                    or ip.is_loopback
+                    or ip.is_link_local
+                    or ip.is_unspecified
+                    or ip.is_reserved
+                )
         if (
-            parsed.scheme not in {"http", "https"}
+            parsed.scheme != "https"
             or not parsed.netloc
+            or not hostname
+            or is_private_or_local
             or parsed.username is not None
             or parsed.password is not None
             or bool(parsed.query)
@@ -342,7 +396,7 @@ class ApiRouter:
         ):
             raise CloudEgressPrivacyError(
                 f"Blocked unsafe base_url for provider {provider!r}: "
-                "non-HTTP(S) scheme, empty host, userinfo, query, or fragment is forbidden"
+                "must be https:// public host without userinfo, query, or fragment"
             )
         api_key = self._resolve_api_key(provider)
         if provider == "openai":
@@ -398,20 +452,21 @@ class ApiRouter:
             + max_output_tokens * pricing.output_usd_per_1m_tokens
         ) / 1_000_000.0
 
-        daily_spent = self._cost_store.get_daily_cost(utc_date)
-        if daily_spent + upper_est_usd > self._system_config.daily_budget_usd:
-            raise BudgetExceededError(
-                f"Daily budget exceeded: spent={daily_spent:.6f} + "
-                f"est={upper_est_usd:.6f} > limit={self._system_config.daily_budget_usd:.6f}"
-            )
-        if (
-            self._system_config.run_budget_usd is not None
-            and self._run_spent_usd + upper_est_usd > self._system_config.run_budget_usd
-        ):
-            raise BudgetExceededError(
-                f"Run budget exceeded: spent={self._run_spent_usd:.6f} + "
-                f"est={upper_est_usd:.6f} > limit={self._system_config.run_budget_usd:.6f}"
-            )
+        with self._budget_lock:
+            daily_spent = self._cost_store.get_daily_cost(utc_date)
+            if daily_spent + upper_est_usd > self._system_config.daily_budget_usd:
+                raise BudgetExceededError(
+                    f"Daily budget exceeded: spent={daily_spent:.6f} + "
+                    f"est={upper_est_usd:.6f} > limit={self._system_config.daily_budget_usd:.6f}"
+                )
+            if (
+                self._system_config.run_budget_usd is not None
+                and self._run_spent_usd + upper_est_usd > self._system_config.run_budget_usd
+            ):
+                raise BudgetExceededError(
+                    f"Run budget exceeded: spent={self._run_spent_usd:.6f} + "
+                    f"est={upper_est_usd:.6f} > limit={self._system_config.run_budget_usd:.6f}"
+                )
 
     def _record_billable_200(
         self,
@@ -448,8 +503,9 @@ class ApiRouter:
             usage_estimated=usage_estimated,
             call_kind=call_kind,
         )
-        self._cost_store.record_api_cost(record)
-        self._run_spent_usd += cost_usd
+        with self._budget_lock:
+            self._cost_store.record_api_cost(record)
+            self._run_spent_usd += cost_usd
 
     def _complete_mock(
         self,
@@ -486,8 +542,9 @@ class ApiRouter:
             usage_estimated=True,
             call_kind=call_kind,
         )
-        self._cost_store.record_api_cost(record)
-        self._run_spent_usd += cost_usd
+        with self._budget_lock:
+            self._cost_store.record_api_cost(record)
+            self._run_spent_usd += cost_usd
         return result
 
     def _send_http_attempt(
@@ -500,7 +557,7 @@ class ApiRouter:
         if self._transport is not None:
             client_ctx = httpx.Client(
                 timeout=self._system_config.api_timeout_sec,
-                transport=self._transport,
+                transport=_NonClosingTransport(self._transport),
             )
         else:
             client_ctx = httpx.Client(timeout=self._system_config.api_timeout_sec)
@@ -524,6 +581,8 @@ class ApiRouter:
             if max_output_tokens is not None
             else self._system_config.default_max_output_tokens
         )
+        if effective_max_out <= 0:
+            raise RsiBaseError("max_output_tokens must be positive")
         if pricing.provider == "mock":
             return self._complete_mock(
                 model=model,
@@ -542,6 +601,19 @@ class ApiRouter:
                 call_kind=call_kind,
                 json_schema=json_schema,
             )
+
+        for label, prompt_text in (("system_prompt", system_prompt), ("user_prompt", user_prompt)):
+            if "\x00" in prompt_text:
+                raise CloudEgressPrivacyError(f"Binary NUL byte forbidden in {label}")
+            hits = contains_sensitive_data(prompt_text)
+            if hits:
+                raise CloudEgressPrivacyError(
+                    f"Blocked sensitive data in {label} before HTTP egress: {hits}"
+                )
+            if _API_EGRESS_FORBIDDEN_RE.search(prompt_text):
+                raise CloudEgressPrivacyError(
+                    f"Blocked forbidden raw truth/sample reference in {label} before HTTP egress"
+                )
 
         url, headers, req_bytes = self._build_request(
             provider=pricing.provider,

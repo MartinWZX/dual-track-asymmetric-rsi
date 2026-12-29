@@ -5,11 +5,13 @@ from __future__ import annotations
 import contextlib
 import datetime
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -33,8 +35,13 @@ _RAW_TRUTH_OR_SAMPLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     ("truth_jsonl", re.compile(r"(?i)_truth\.jsonl")),
-    ("readonly_dataset_path", re.compile(r"eval_readonly/datasets/")),
+    ("readonly_dataset_path", re.compile(r"(?i)eval_readonly[/\\]datasets[/\\]")),
     ("image_binary_uri", re.compile(r"(?i)data:image/[a-z0-9.+-]+;base64,")),
+)
+
+_SENSITIVE_ENV_KEY_RE = re.compile(
+    r"(?i)(?:^|_)(?:API_KEY|APIKEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|CREDENTIAL|PRIVATE_KEY)"
+    r"|(?:^AWS_|^OPENAI_|^ANTHROPIC_|^HF_|^HUGGING_FACE_|^GITHUB_|^GH_|^RSI_API_TOKEN$)"
 )
 
 _FALLBACK_WRAPPER_FIELDS: tuple[str, ...] = (
@@ -133,6 +140,7 @@ def _extract_cli_usage(
     if (
         isinstance(raw_cost, (int, float))
         and not isinstance(raw_cost, bool)
+        and math.isfinite(float(raw_cost))
         and float(raw_cost) >= 0
     ):
         cost_val = float(raw_cost)
@@ -209,7 +217,14 @@ def _extract_usage_from_jsonl_events(
                 if isinstance(item, Mapping) and item.get("role") == "assistant":
                     usage = item.get("usage")
                     if isinstance(usage, Mapping):
-                        return {"usage": dict(usage)}
+                        out_end: dict[str, object] = {"usage": dict(usage)}
+                        nested_cost = usage.get("cost")
+                        if (
+                            isinstance(nested_cost, Mapping)
+                            and nested_cost.get("total") is not None
+                        ):
+                            out_end["cost_usd"] = nested_cost.get("total")
+                        return out_end
     for event in reversed(events):
         if isinstance(event.get("usage"), Mapping):
             return event
@@ -263,11 +278,13 @@ class LocalCliProvider:
         self._agent_name = agent_name
         self._cli_bin_override = cli_bin_override
         self._env_vars = dict(env_vars or {})
+        self._call_lock = threading.Lock()
         self._run_cli_calls: int = 0
 
     def get_run_cli_calls(self) -> int:
         """Return total local CLI calls attempted during this provider lifetime."""
-        return self._run_cli_calls
+        with self._call_lock:
+            return self._run_cli_calls
 
     def _resolve_agent_spec(self, model: str) -> LocalCliAgentSpec:
         candidate: str | None = self._agent_name
@@ -309,9 +326,11 @@ class LocalCliProvider:
         return resolved
 
     def _build_child_env(self) -> dict[str, str]:
-        env = dict(os.environ)
-        for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "RSI_API_TOKEN"):
-            env.pop(key, None)
+        env: dict[str, str] = {}
+        for key, val in os.environ.items():
+            if _SENSITIVE_ENV_KEY_RE.search(key):
+                continue
+            env[key] = val
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
         return env
@@ -411,13 +430,16 @@ class LocalCliProvider:
                 if fallback not in field_candidates:
                     field_candidates.append(fallback)
             for field in field_candidates:
-                raw_val = outer_json.get(field)
-                if isinstance(raw_val, dict):
-                    return outer_json, {str(k): v for k, v in raw_val.items()}
-                if isinstance(raw_val, str):
-                    inner = _extract_balanced_json_dict(raw_val)
-                    if inner is not None:
-                        return outer_json, inner
+                if field in outer_json:
+                    raw_val = outer_json.get(field)
+                    if isinstance(raw_val, dict):
+                        return outer_json, {str(k): v for k, v in raw_val.items()}
+                    if isinstance(raw_val, str):
+                        inner = _extract_balanced_json_dict(raw_val)
+                        if inner is not None:
+                            return outer_json, inner
+                        if field == spec.json_content_field:
+                            return outer_json, None
             return outer_json, outer_json
         if output_file_text:
             from_file = _extract_balanced_json_dict(output_file_text)
@@ -463,15 +485,32 @@ class LocalCliProvider:
         prompt_bytes = combined_prompt.encode("utf-8")
 
         timeout_sec = spec.timeout_sec
+        if timeout_sec is None:
+            raw_env_timeout = (
+                self._env_vars.get("RSI_LOCAL_CLI_TIMEOUT_SEC")
+                or os.environ.get("RSI_LOCAL_CLI_TIMEOUT_SEC", "")
+            ).strip()
+            if raw_env_timeout:
+                try:
+                    parsed_timeout = float(raw_env_timeout)
+                except ValueError as exc:
+                    raise RsiBaseError(
+                        f"Invalid RSI_LOCAL_CLI_TIMEOUT_SEC: {raw_env_timeout!r}"
+                    ) from exc
+                if not math.isfinite(parsed_timeout) or parsed_timeout <= 0:
+                    raise RsiBaseError("RSI_LOCAL_CLI_TIMEOUT_SEC must be a positive finite float")
+                timeout_sec = parsed_timeout
         child_env = self._build_child_env()
         max_retries = max(0, self._system_config.max_schema_retries)
 
         for attempt in range(max_retries + 1):
-            if max_calls is not None and self._run_cli_calls >= max_calls:
-                raise BudgetExceededError(
-                    f"Local CLI call cap reached: calls={self._run_cli_calls} >= limit={max_calls}"
-                )
-            self._run_cli_calls += 1
+            with self._call_lock:
+                if max_calls is not None and self._run_cli_calls >= max_calls:
+                    raise BudgetExceededError(
+                        f"Local CLI call cap reached: calls={self._run_cli_calls} "
+                        f">= limit={max_calls}"
+                    )
+                self._run_cli_calls += 1
 
             stdout_text = ""
             stderr_text = ""
@@ -503,6 +542,8 @@ class LocalCliProvider:
                 ]
                 stdin_payload: str | None = combined_prompt
                 if spec.prompt_mode == "arg":
+                    if combined_prompt.startswith("-"):
+                        cmd.append("--")
                     cmd.append(combined_prompt)
                     stdin_payload = None
 
@@ -559,6 +600,9 @@ class LocalCliProvider:
                     raise RsiBaseError(
                         f"Local CLI agent {spec.name!r} timed out after {limit_label}"
                     ) from exc
+                except BaseException:
+                    terminate_process_tree(proc)
+                    raise
 
                 if output_file_path is not None and output_file_path.is_file():
                     output_file_text = output_file_path.read_text(

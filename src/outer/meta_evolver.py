@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 
 from src.contracts.exceptions import (
@@ -77,22 +78,23 @@ class MetaEvolver:
         self._ledger = ledger
         self._harness_registry = harness_registry
         self._ratchet = ratchet
-        self._rev_counters: dict[TrackId, int] = {}
+        self._rev_lock = threading.Lock()
+        self._global_rev_counter: int = 0
 
     def _allocate_revision_id(self, track_id: TrackId, state: FsmStateRecord) -> int:
-        prev = self._rev_counters.get(track_id, 0)
-        pending_floor = state.pending_revision_id or 0
-        db_floor = 0
-        if isinstance(self._ledger, LedgerQueryProtocol):
-            existing, _ = self._ledger.query_meta_revisions(limit=1, offset=0)
-            if existing:
-                db_floor = max(db_floor, existing[0].revision_id)
-            for fsm in self._ledger.list_fsm_states().values():
-                if fsm.pending_revision_id is not None:
-                    db_floor = max(db_floor, fsm.pending_revision_id)
-        next_id = max(prev, pending_floor, db_floor) + 1
-        self._rev_counters[track_id] = next_id
-        return next_id
+        with self._rev_lock:
+            pending_floor = state.pending_revision_id or 0
+            db_floor = 0
+            if isinstance(self._ledger, LedgerQueryProtocol):
+                existing, _ = self._ledger.query_meta_revisions(limit=1, offset=0)
+                if existing:
+                    db_floor = max(db_floor, existing[0].revision_id)
+                for fsm in self._ledger.list_fsm_states().values():
+                    if fsm.pending_revision_id is not None:
+                        db_floor = max(db_floor, fsm.pending_revision_id)
+            next_id = max(self._global_rev_counter, pending_floor, db_floor) + 1
+            self._global_rev_counter = next_id
+            return next_id
 
     def propose_revision(
         self,
@@ -149,6 +151,8 @@ class MetaEvolver:
         anchor_code_commit = self._ratchet.get_frontier_commit(track_id, benchmark_id)
         anchor_frontier = self._ledger.get_anchor_frontier_score(track_id, benchmark_id)
         base_harness_commit = state.active_harness_commit
+        if base_harness_commit != default_active:
+            self._harness_registry.reconcile_active_ref(track_id, base_harness_commit)
         cand_harness_commit = self._harness_registry.commit_candidate_revision(
             track_id, rev_id, proposal
         )
@@ -269,29 +273,32 @@ class MetaEvolver:
         best_frontier_commit: str | None = None
         best_cand = self._ledger.get_best_valid_ab_candidate(track_id, benchmark_id, rev_id)
         if best_cand is not None and best_cand.valid:
-            cand_report = _experiment_to_eval_report(best_cand)
-            anchor_report = EvalReport(
-                experiment_id=0,
-                track_id=track_id,
-                benchmark_id=benchmark_id,
-                island_id="anchor",
-                primary_score=s_0,
-                effective_fps=best_cand.effective_fps,
-                peak_vram_mb=best_cand.peak_vram_mb,
-                vram_scope=best_cand.vram_scope,
-                valid=True,
-                applied_constraints_sha256="0" * 64,
-                repro=ReproQuadruple(
-                    code_commit_hash=state.anchor_code_commit or best_cand.code_commit_hash,
-                    harness_commit_hash=state.base_harness_commit,
-                    eval_manifest_sha256=best_cand.eval_manifest_sha256,
-                    config_sha256=best_cand.config_sha256,
-                ),
-            )
-            if is_better_frontier_candidate(
-                cand_report, best_cand.experiment_id, anchor_report, 0
-            ):
+            if s_0 <= 0.0:
                 best_frontier_commit = best_cand.code_commit_hash
+            else:
+                cand_report = _experiment_to_eval_report(best_cand)
+                anchor_report = EvalReport(
+                    experiment_id=0,
+                    track_id=track_id,
+                    benchmark_id=benchmark_id,
+                    island_id="anchor",
+                    primary_score=s_0,
+                    effective_fps=best_cand.effective_fps,
+                    peak_vram_mb=best_cand.peak_vram_mb,
+                    vram_scope=best_cand.vram_scope,
+                    valid=True,
+                    applied_constraints_sha256="0" * 64,
+                    repro=ReproQuadruple(
+                        code_commit_hash=state.anchor_code_commit or best_cand.code_commit_hash,
+                        harness_commit_hash=state.base_harness_commit,
+                        eval_manifest_sha256=best_cand.eval_manifest_sha256,
+                        config_sha256=best_cand.config_sha256,
+                    ),
+                )
+                if is_better_frontier_candidate(
+                    cand_report, best_cand.experiment_id, anchor_report, 0
+                ):
+                    best_frontier_commit = best_cand.code_commit_hash
 
         decision = MetaRevisionDecision(
             revision_id=rev_id,

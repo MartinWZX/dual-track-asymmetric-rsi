@@ -949,3 +949,145 @@ def test_l0_api_contracts_envelope_domains_and_validation() -> None:
         created_utc="2026-01-15T00:00:00Z",
     )
     assert j_create.status == "queued" and j_rec.progress == 1.0 and j_evt.event_id == 1
+
+
+def test_batch1_l0_hardening_nan_dotenv_dates_redos_and_exclusivity(tmp_path: Path) -> None:
+    """Verify Batch 1 L0 hardening: DEF-030, DEF-034, DEF-041."""
+    from src.contracts.schemas.config import AxisSpec, parse_dotenv_file
+    from src.contracts.schemas.external_repo import (
+        ExternalOutputParserSpec,
+        ExternalRepoMountSpec,
+        ExternalTrainingMetrics,
+        GenerationComparisonResult,
+    )
+
+    # DEF-030: nested BaseModel untyped dicts must reject NaN/Inf
+    with pytest.raises(ValidationError):
+        JobRecord(
+            job_id="job-nan",
+            kind="track_run",
+            status="succeeded",
+            result_payload={"score": float("nan")},
+            created_utc="2026-01-15T00:00:00Z",
+        )
+    with pytest.raises(ValidationError):
+        JobEventRecord(
+            event_id=2,
+            job_id="job-inf",
+            event_type="progress",
+            payload={"nested": [float("inf")]},
+            created_utc="2026-01-15T00:00:00Z",
+        )
+
+    # DEF-034: parse_dotenv_file handles quoted values with inline comments and export\t
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        'RSI_SANDBOX_MODE="subprocess_pgroup" # inline comment\n'
+        "export\tRSI_RUNTIME_PROFILE='ci_mock' # single quote\n"
+        "PLAIN_VAL=hello # trailing\n",
+        encoding="utf-8",
+    )
+    parsed_env = parse_dotenv_file(env_file)
+    assert parsed_env["RSI_SANDBOX_MODE"] == "subprocess_pgroup"
+    assert parsed_env["RSI_RUNTIME_PROFILE"] == "ci_mock"
+    assert parsed_env["PLAIN_VAL"] == "hello"
+
+    # DEF-041: invalid calendar dates rejected
+    with pytest.raises(ValidationError):
+        KnowledgeIngestRequest(cutoff_date="2025-02-30")
+    with pytest.raises(ValidationError):
+        ApiCostLedgerEntry(
+            id=1,
+            model="mock-reasoning",
+            provider="mock",
+            utc_date="2026-02-31",
+            uncached_input_tokens=1,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
+            output_tokens=1,
+            cost_usd=0.0,
+            usage_estimated=False,
+            call_kind="planner",
+            created_utc="2026-01-01T00:00:00Z",
+        )
+
+    # DEF-041: ReDoS nested {m,n} and nested groups rejected
+    with pytest.raises(ValidationError):
+        ExternalOutputParserSpec(
+            format="regex_log",
+            source="train_log",
+            regex_patterns={"primary_score": r"(a+){1,100}(\d+)"},
+        )
+    with pytest.raises(ValidationError):
+        ExternalOutputParserSpec(
+            format="regex_log",
+            source="train_log",
+            regex_patterns={"primary_score": r"((a)+)+(\d+)"},
+        )
+
+    # DEF-041: unsafe git_ref, drive-prefixed path, Track B prompt file, and promoted+rolled_back
+    with pytest.raises(ValidationError):
+        ExternalRepoMountSpec(
+            repo_id="bad_ref",
+            track_id=TrackId.TRACK_B,
+            display_name="Bad Ref",
+            local_path="workspace/r",
+            git_ref="main~1",
+            train_entrypoint=("python", "train.py"),
+            mutable_axes=(
+                AxisSpec(axis_id="data_and_training", description="d", mutable_files=("t.py",)),
+            ),
+        )
+    with pytest.raises(ValidationError):
+        ExternalRepoMountSpec(
+            repo_id="bad_track_b_file",
+            track_id=TrackId.TRACK_B,
+            display_name="Bad File",
+            local_path="workspace/r",
+            train_entrypoint=("python", "train.py"),
+            mutable_axes=(
+                AxisSpec(
+                    axis_id="data_and_training",
+                    description="d",
+                    mutable_files=("prompts/system_prompt.md",),
+                ),
+            ),
+        )
+    with pytest.raises(ValidationError):
+        ExternalRepoMountSpec(
+            repo_id="bad_drive",
+            track_id=TrackId.TRACK_B,
+            display_name="Bad Drive",
+            local_path="workspace/r",
+            export_output_subdir="C:out",
+            train_entrypoint=("python", "train.py"),
+            mutable_axes=(
+                AxisSpec(axis_id="data_and_training", description="d", mutable_files=("t.py",)),
+            ),
+        )
+    with pytest.raises(ValidationError):
+        TrackRunRoundSummary(
+            round=1,
+            experiment_id=1,
+            valid=True,
+            primary_score=0.8,
+            effective_fps=10.0,
+            peak_vram_mb=100.0,
+            code_commit_hash="a" * 40,
+            promoted=True,
+            rolled_back=True,
+        )
+    with pytest.raises(ValidationError):
+        GenerationComparisonResult(
+            generation=1,
+            repo_id="r",
+            track_id=TrackId.TRACK_B,
+            axis_id="data_and_training",
+            baseline_score=0.5,
+            candidate_score=0.6,
+            score_delta=0.1,
+            promoted=True,
+            rolled_back=True,
+            commit_hash="a" * 40,
+            metrics=ExternalTrainingMetrics(primary_score=0.6),
+        )

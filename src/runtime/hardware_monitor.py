@@ -36,6 +36,10 @@ _OOM_MARKERS: tuple[str, ...] = (
     "cuda error: out of memory",
 )
 
+# Any single-process/device VRAM byte reading >= 1 PiB is treated as an NVML sentinel
+# (e.g. NVML_VALUE_NOT_AVAILABLE == 0xFFFFFFFFFFFFFFFF).
+_NVML_MAX_PLAUSIBLE_BYTES: int = 1 << 50
+
 
 def build_sanitized_env(
     expected_root: Path,
@@ -53,8 +57,12 @@ def build_sanitized_env(
         if val is not None:
             env[key] = val
 
-    # Preserve virtualenv/interpreter directory on PATH so bare `python` invocations resolve
-    # consistently across Linux hosts without a system `/usr/bin/python` symlink.
+    if extra_env is not None:
+        for key, val in extra_env.items():
+            env[key] = val
+
+    # Preserve virtualenv/interpreter directory on PATH even if extra_env sets PATH,
+    # so bare `python` invocations resolve consistently across Linux hosts.
     if sys.executable:
         interp_dir = str(Path(os.path.abspath(sys.executable)).parent)
         existing_path = env.get("PATH", "")
@@ -63,10 +71,6 @@ def build_sanitized_env(
             env["PATH"] = (
                 f"{interp_dir}{os.pathsep}{existing_path}" if existing_path else interp_dir
             )
-
-    if extra_env is not None:
-        for key, val in extra_env.items():
-            env[key] = val
 
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONUTF8"] = "1"
@@ -124,15 +128,34 @@ def _nvml_call(obj: object, attr: str, *args: object) -> object:
     return result
 
 
+def _is_valid_nvml_bytes(value: object, not_available_sentinel: int | None) -> bool:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return False
+    if value < 0 or value >= _NVML_MAX_PLAUSIBLE_BYTES:
+        return False
+    return not (not_available_sentinel is not None and value == not_available_sentinel)
+
+
 def _sample_nvml_vram_mb(nvml_mod: object, root_pid: int) -> tuple[float, VramScope]:
     """Query NVML for process-tree VRAM first, falling back to device memory."""
     raw_count = _nvml_call(nvml_mod, "nvmlDeviceGetCount")
-    device_count = int(raw_count) if isinstance(raw_count, int) else 0
+    device_count = (
+        int(raw_count) if isinstance(raw_count, int) and not isinstance(raw_count, bool) else 0
+    )
+    if device_count <= 0:
+        raise SandboxExecutionError("NVML reported zero GPU devices")
+
+    raw_not_avail = getattr(nvml_mod, "NVML_VALUE_NOT_AVAILABLE", None)
+    not_avail_sentinel = (
+        raw_not_avail
+        if isinstance(raw_not_avail, int) and not isinstance(raw_not_avail, bool)
+        else None
+    )
     tree_pids = _collect_posix_descendants(root_pid) if os.name == "posix" else {root_pid}
 
-    process_bytes = 0
-    found_process = False
+    per_gpu_pid_bytes: dict[tuple[int, int], int] = {}
     device_used_bytes = 0
+    device_mem_reads = 0
 
     for idx in range(device_count):
         handle = _nvml_call(nvml_mod, "nvmlDeviceGetHandleByIndex", idx)
@@ -150,21 +173,31 @@ def _sample_nvml_vram_mb(nvml_mod: object, root_pid: int) -> tuple[float, VramSc
             if not isinstance(procs, (list, tuple)):
                 continue
             for item in procs:
-                item_pid = int(getattr(item, "pid", -1))
+                raw_pid = getattr(item, "pid", -1)
+                if isinstance(raw_pid, bool) or not isinstance(raw_pid, int):
+                    continue
                 used_mem = getattr(item, "usedGpuMemory", None)
-                if item_pid in tree_pids and isinstance(used_mem, int) and used_mem >= 0:
-                    process_bytes += used_mem
-                    found_process = True
+                if raw_pid in tree_pids and _is_valid_nvml_bytes(used_mem, not_avail_sentinel):
+                    assert isinstance(used_mem, int)
+                    key = (idx, raw_pid)
+                    prev = per_gpu_pid_bytes.get(key, 0)
+                    if used_mem > prev or key not in per_gpu_pid_bytes:
+                        per_gpu_pid_bytes[key] = used_mem
 
         try:
             mem_info = _nvml_call(nvml_mod, "nvmlDeviceGetMemoryInfo", handle)
-            used_val = getattr(mem_info, "used", 0)
-            device_used_bytes += int(used_val) if isinstance(used_val, int) else 0
+            used_val = getattr(mem_info, "used", None)
+            if _is_valid_nvml_bytes(used_val, not_avail_sentinel):
+                assert isinstance(used_val, int)
+                device_used_bytes += used_val
+                device_mem_reads += 1
         except Exception:
             continue
 
-    if found_process:
-        return process_bytes / (1024.0 * 1024.0), "process_nvml"
+    if per_gpu_pid_bytes:
+        return sum(per_gpu_pid_bytes.values()) / (1024.0 * 1024.0), "process_nvml"
+    if device_mem_reads == 0:
+        raise SandboxExecutionError("NVML failed to read process or device memory on all GPUs")
     return device_used_bytes / (1024.0 * 1024.0), "device_fallback"
 
 
@@ -226,6 +259,9 @@ class HardwareMonitor:
 
         peak_vram_mb = 0.0
         vram_scope: VramScope = "cpu_mock_zero"
+        process_peak_mb: float | None = None
+        fallback_peak_mb: float | None = None
+        nvml_last_error: Exception | None = None
         timed_out = False
         oom = False
         exit_code = -1
@@ -258,10 +294,10 @@ class HardwareMonitor:
                         stderr=stderr_target,
                     )
 
-                if on_process_start is not None:
-                    on_process_start(proc)
-
                 try:
+                    if on_process_start is not None:
+                        on_process_start(proc)
+
                     while proc.poll() is None:
                         if cancel_event is not None and cancel_event.is_set():
                             terminate_process_tree(proc)
@@ -274,13 +310,20 @@ class HardwareMonitor:
                         if nvml_mod is not None:
                             try:
                                 sample_mb, scope = _sample_nvml_vram_mb(nvml_mod, proc.pid)
-                                if sample_mb > peak_vram_mb:
-                                    peak_vram_mb = sample_mb
-                                if scope == "process_nvml" or vram_scope == "cpu_mock_zero":
-                                    vram_scope = scope
-                            except Exception:
-                                if vram_scope == "cpu_mock_zero":
-                                    vram_scope = "device_fallback"
+                                if scope == "process_nvml":
+                                    process_peak_mb = (
+                                        sample_mb
+                                        if process_peak_mb is None
+                                        else max(process_peak_mb, sample_mb)
+                                    )
+                                else:
+                                    fallback_peak_mb = (
+                                        sample_mb
+                                        if fallback_peak_mb is None
+                                        else max(fallback_peak_mb, sample_mb)
+                                    )
+                            except Exception as exc:
+                                nvml_last_error = exc
                         remaining = timeout_sec - (time.perf_counter() - start)
                         if remaining > 0:
                             time.sleep(min(poll_interval_sec, max(0.005, remaining)))
@@ -294,6 +337,31 @@ class HardwareMonitor:
                 exit_code = proc.returncode if proc.returncode is not None else -1
                 if timed_out and exit_code == 0:
                     exit_code = -1
+
+                if nvml_mod is not None:
+                    if process_peak_mb is None and fallback_peak_mb is None:
+                        try:
+                            sample_mb, scope = _sample_nvml_vram_mb(nvml_mod, proc.pid)
+                            if scope == "process_nvml":
+                                process_peak_mb = sample_mb
+                            else:
+                                fallback_peak_mb = sample_mb
+                        except Exception as exc:
+                            nvml_last_error = exc
+
+                    if process_peak_mb is not None:
+                        peak_vram_mb = process_peak_mb
+                        vram_scope = "process_nvml"
+                    elif fallback_peak_mb is not None:
+                        peak_vram_mb = fallback_peak_mb
+                        vram_scope = "device_fallback"
+                    elif nvml_last_error is not None:
+                        raise SandboxExecutionError(
+                            "NVML telemetry polling failed with zero valid samples: "
+                            f"{redact_exception_message(nvml_last_error)}"
+                        ) from nvml_last_error
+                    else:
+                        vram_scope = "device_fallback"
 
                 stderr_file.flush()
                 stderr_file.seek(0, os.SEEK_END)

@@ -155,6 +155,43 @@ def _utc_now_iso() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat()
 
 
+def _row_to_fsm_state(row: sqlite3.Row) -> FsmStateRecord:
+    raw_cursors = json.loads(str(row["benchmark_axis_cursors_json"]))
+    cursors = {str(k): int(v) for k, v in raw_cursors.items()}
+    return FsmStateRecord(
+        track_id=TrackId(str(row["track_id"])),
+        status=cast(RunStatus, str(row["status"])),
+        active_harness_commit=str(row["active_harness_commit"]),
+        pending_revision_id=(
+            int(row["pending_revision_id"])
+            if row["pending_revision_id"] is not None
+            else None
+        ),
+        ab_benchmark_id=(
+            str(row["ab_benchmark_id"]) if row["ab_benchmark_id"] is not None else None
+        ),
+        base_harness_commit=(
+            str(row["base_harness_commit"])
+            if row["base_harness_commit"] is not None
+            else None
+        ),
+        cand_harness_commit=(
+            str(row["cand_harness_commit"])
+            if row["cand_harness_commit"] is not None
+            else None
+        ),
+        anchor_code_commit=(
+            str(row["anchor_code_commit"])
+            if row["anchor_code_commit"] is not None
+            else None
+        ),
+        anchor_frontier=float(row["anchor_frontier"]),
+        consecutive_rollbacks=int(row["consecutive_rollbacks"]),
+        cooldown_remaining=int(row["cooldown_remaining"]),
+        benchmark_axis_cursors=cursors,
+    )
+
+
 def _row_to_experiment(row: sqlite3.Row) -> ExperimentRecord:
     return ExperimentRecord(
         experiment_id=int(row["experiment_id"]),
@@ -230,11 +267,41 @@ class SqliteLedger:
         finally:
             conn.close()
 
+    @contextmanager
+    def _write_session(self) -> Iterator[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            conn.isolation_level = None
+            conn.execute("BEGIN IMMEDIATE;")
+            yield conn
+            conn.execute("COMMIT;")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
+
+    @contextmanager
+    def _read_snapshot(self) -> Iterator[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            conn.isolation_level = None
+            conn.execute("BEGIN;")
+            try:
+                yield conn
+            finally:
+                if conn.in_transaction:
+                    conn.execute("COMMIT;")
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
         with self._session() as conn:
             conn.execute("PRAGMA journal_mode=WAL;")
             for ddl in _SCHEMA_SQL:
                 conn.execute(ddl)
+            conn.execute("PRAGMA user_version = 1;")
             conn.commit()
 
     def get_daily_cost(self, utc_date: str) -> float:
@@ -249,10 +316,7 @@ class SqliteLedger:
 
     def record_api_cost(self, record: ApiCostRecord) -> None:
         """Atomically persist an API billing record inside BEGIN IMMEDIATE."""
-        conn = self._connect()
-        try:
-            conn.isolation_level = None
-            conn.execute("BEGIN IMMEDIATE;")
+        with self._write_session() as conn:
             conn.execute(
                 """
                 INSERT INTO api_cost_ledger (
@@ -275,12 +339,6 @@ class SqliteLedger:
                     _utc_now_iso(),
                 ),
             )
-            conn.execute("COMMIT;")
-        except Exception:
-            conn.execute("ROLLBACK;")
-            raise
-        finally:
-            conn.close()
 
     def record_experiment(
         self,
@@ -291,7 +349,7 @@ class SqliteLedger:
     ) -> int:
         """Persist an EvalReport row into experiments and return experiment_id."""
         ts = created_utc if created_utc is not None else _utc_now_iso()
-        with self._session() as conn:
+        with self._write_session() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO experiments (
@@ -324,7 +382,6 @@ class SqliteLedger:
                     ts,
                 ),
             )
-            conn.commit()
             assert cur.lastrowid is not None
             return int(cur.lastrowid)
 
@@ -337,7 +394,7 @@ class SqliteLedger:
         report: EvalReport,
     ) -> int:
         """Persist a baseline evaluation report into baselines and return baseline_id."""
-        with self._session() as conn:
+        with self._write_session() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO baselines (
@@ -367,7 +424,6 @@ class SqliteLedger:
                     _utc_now_iso(),
                 ),
             )
-            conn.commit()
             assert cur.lastrowid is not None
             return int(cur.lastrowid)
 
@@ -392,40 +448,7 @@ class SqliteLedger:
                 active_harness_commit=commit_val,
             )
 
-        raw_cursors = json.loads(str(row["benchmark_axis_cursors_json"]))
-        cursors = {str(k): int(v) for k, v in raw_cursors.items()}
-        return FsmStateRecord(
-            track_id=TrackId(str(row["track_id"])),
-            status=cast(RunStatus, str(row["status"])),
-            active_harness_commit=str(row["active_harness_commit"]),
-            pending_revision_id=(
-                int(row["pending_revision_id"])
-                if row["pending_revision_id"] is not None
-                else None
-            ),
-            ab_benchmark_id=(
-                str(row["ab_benchmark_id"]) if row["ab_benchmark_id"] is not None else None
-            ),
-            base_harness_commit=(
-                str(row["base_harness_commit"])
-                if row["base_harness_commit"] is not None
-                else None
-            ),
-            cand_harness_commit=(
-                str(row["cand_harness_commit"])
-                if row["cand_harness_commit"] is not None
-                else None
-            ),
-            anchor_code_commit=(
-                str(row["anchor_code_commit"])
-                if row["anchor_code_commit"] is not None
-                else None
-            ),
-            anchor_frontier=float(row["anchor_frontier"]),
-            consecutive_rollbacks=int(row["consecutive_rollbacks"]),
-            cooldown_remaining=int(row["cooldown_remaining"]),
-            benchmark_axis_cursors=cursors,
-        )
+        return _row_to_fsm_state(row)
 
     def _upsert_fsm_state_with_conn(self, conn: sqlite3.Connection, state: FsmStateRecord) -> None:
         conn.execute(
@@ -467,9 +490,8 @@ class SqliteLedger:
 
     def upsert_fsm_state(self, state: FsmStateRecord) -> None:
         """Insert or update the FSM state row for state.track_id."""
-        with self._session() as conn:
+        with self._write_session() as conn:
             self._upsert_fsm_state_with_conn(conn, state)
-            conn.commit()
 
     def get_ab_arm_experiments(
         self,
@@ -574,10 +596,7 @@ class SqliteLedger:
         new_state: FsmStateRecord,
     ) -> None:
         """Atomically record MetaRevisionDecision and update FSM state."""
-        conn = self._connect()
-        try:
-            conn.isolation_level = None
-            conn.execute("BEGIN IMMEDIATE;")
+        with self._write_session() as conn:
             conn.execute(
                 """
                 INSERT INTO meta_revisions (
@@ -587,6 +606,8 @@ class SqliteLedger:
                     consecutive_rollbacks, cooldown_remaining, created_utc
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(revision_id) DO UPDATE SET
+                    track_id = excluded.track_id,
+                    benchmark_id = excluded.benchmark_id,
                     decision = excluded.decision,
                     k_base = excluded.k_base,
                     k_cand = excluded.k_cand,
@@ -619,12 +640,6 @@ class SqliteLedger:
                 ),
             )
             self._upsert_fsm_state_with_conn(conn, new_state)
-            conn.execute("COMMIT;")
-        except Exception:
-            conn.execute("ROLLBACK;")
-            raise
-        finally:
-            conn.close()
 
     def list_experiments(self) -> list[ExperimentRecord]:
         """Return all persisted experiment rows ordered by experiment_id ASC."""
@@ -633,24 +648,28 @@ class SqliteLedger:
         return [_row_to_experiment(r) for r in rows]
 
     def _collect_protected_commits(self) -> set[str]:
-        all_exps = self.list_experiments()
         protected: set[str] = set()
+        with self._read_snapshot() as conn:
+            exp_rows = conn.execute(
+                "SELECT * FROM experiments ORDER BY experiment_id ASC;"
+            ).fetchall()
+            all_exps = [_row_to_experiment(r) for r in exp_rows]
 
-        by_bench: dict[tuple[TrackId, str], list[ExperimentRecord]] = {}
-        latest_by_island: dict[tuple[TrackId, str, str], ExperimentRecord] = {}
-        for exp in all_exps:
-            by_bench.setdefault((exp.track_id, exp.benchmark_id), []).append(exp)
-            latest_by_island[(exp.track_id, exp.benchmark_id, exp.island_id)] = exp
+            by_bench: dict[tuple[TrackId, str], list[ExperimentRecord]] = {}
+            latest_by_island: dict[tuple[TrackId, str, str], ExperimentRecord] = {}
+            for exp in all_exps:
+                by_bench.setdefault((exp.track_id, exp.benchmark_id), []).append(exp)
+                latest_by_island[(exp.track_id, exp.benchmark_id, exp.island_id)] = exp
 
-        for recs in by_bench.values():
-            for frontier_exp in _pareto_non_dominated(recs):
-                protected.add(frontier_exp.code_commit_hash)
-                protected.add(f"exp_{frontier_exp.experiment_id}")
+            for recs in by_bench.values():
+                for frontier_exp in _pareto_non_dominated(recs):
+                    protected.add(frontier_exp.code_commit_hash)
+                    protected.add(f"exp_{frontier_exp.experiment_id}")
 
-        for latest_exp in latest_by_island.values():
-            protected.add(latest_exp.code_commit_hash)
+            for latest_exp in latest_by_island.values():
+                protected.add(latest_exp.code_commit_hash)
+                protected.add(f"exp_{latest_exp.experiment_id}")
 
-        with self._session() as conn:
             fsm_rows = conn.execute("SELECT * FROM fsm_state;").fetchall()
             for frow in fsm_rows:
                 if frow["anchor_code_commit"] is not None:
@@ -658,11 +677,13 @@ class SqliteLedger:
                 if frow["pending_revision_id"] is not None:
                     rev_id = int(frow["pending_revision_id"])
                     ab_rows = conn.execute(
-                        "SELECT code_commit_hash FROM experiments WHERE meta_revision_id = ?;",
+                        "SELECT experiment_id, code_commit_hash FROM experiments "
+                        "WHERE meta_revision_id = ?;",
                         (rev_id,),
                     ).fetchall()
                     for ab_row in ab_rows:
                         protected.add(str(ab_row["code_commit_hash"]))
+                        protected.add(f"exp_{int(ab_row['experiment_id'])}")
 
         return protected
 
@@ -755,7 +776,7 @@ class SqliteLedger:
             clauses.append("valid = 1")
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with self._session() as conn:
+        with self._read_snapshot() as conn:
             count_row = conn.execute(
                 f"SELECT COUNT(*) AS cnt FROM experiments {where_sql};",
                 tuple(params),
@@ -833,7 +854,7 @@ class SqliteLedger:
             params.append(benchmark_id)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with self._session() as conn:
+        with self._read_snapshot() as conn:
             count_row = conn.execute(
                 f"SELECT COUNT(*) AS cnt FROM baselines {where_sql};",
                 tuple(params),
@@ -892,7 +913,7 @@ class SqliteLedger:
             params.append(benchmark_id)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with self._session() as conn:
+        with self._read_snapshot() as conn:
             count_row = conn.execute(
                 f"SELECT COUNT(*) AS cnt FROM meta_revisions {where_sql};",
                 tuple(params),
@@ -950,7 +971,7 @@ class SqliteLedger:
             params.append(provider)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with self._session() as conn:
+        with self._read_snapshot() as conn:
             agg_row = conn.execute(
                 f"SELECT COUNT(*) AS cnt, COALESCE(SUM(cost_usd), 0.0) AS total_cost "
                 f"FROM api_cost_ledger {where_sql};",
@@ -1030,11 +1051,11 @@ class SqliteLedger:
     def list_fsm_states(self) -> dict[TrackId, FsmStateRecord]:
         """Return all persisted track FSM states keyed by TrackId."""
         with self._session() as conn:
-            rows = conn.execute("SELECT track_id FROM fsm_state ORDER BY track_id ASC;").fetchall()
+            rows = conn.execute("SELECT * FROM fsm_state ORDER BY track_id ASC;").fetchall()
         states: dict[TrackId, FsmStateRecord] = {}
         for row in rows:
-            tid = TrackId(str(row["track_id"]))
-            states[tid] = self.get_fsm_state(tid)
+            state = _row_to_fsm_state(row)
+            states[state.track_id] = state
         return states
 
 

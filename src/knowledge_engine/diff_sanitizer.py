@@ -96,7 +96,7 @@ _BENCHMARK_PATTERNS: tuple[re.Pattern[str], ...] = (
 _PAPER_REF_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"(?i)(?:https?://)?[a@4][\s._-]*r[\s._-]*x[\s._-]*[i1!][\s._-]*v"
-        r"(?:\.org/(?:abs|pdf)/)?(?:[\s:._/-]*\d{4}\.\d{4,5}(?:v\d+)?)?"
+        r"(?:\.org/(?:abs|pdf|html)/)?(?:[\s:._/-]*\d{4}\.\d{4,5}(?:v\d+)?)?"
     ),
     re.compile(r"(?i)(?<![A-Za-z0-9])(?:biorxiv|medrxiv|openreview)(?![A-Za-z0-9])"),
 )
@@ -149,6 +149,15 @@ def _anonymize_non_empty(text: str) -> str:
     return _anonymize_concepts(text) or _EMPTY_ANONYMIZED_FALLBACK
 
 
+def _anonymize_identifier(identifier: str) -> str:
+    """Sanitize proprietary tokens inside node/triplet IDs while keeping clean IDs intact."""
+    cleaned = _anonymize_concepts(identifier)
+    if cleaned == identifier:
+        return identifier
+    normalized = re.sub(r"[^A-Za-z0-9_.-]+", "_", cleaned.lower()).strip("_")
+    return normalized or "anonymized_id"
+
+
 class DiffSanitizer:
     """Enforce R-M6-TIME temporal cutoffs and strip proprietary identifiers."""
 
@@ -172,6 +181,7 @@ class DiffSanitizer:
         )
         return node.model_copy(
             update={
+                "node_id": _anonymize_identifier(node.node_id),
                 "title": _anonymize_non_empty(node.title),
                 "architecture_dim": _anonymize_non_empty(node.architecture_dim),
                 "objective_dim": _anonymize_non_empty(node.objective_dim),
@@ -235,6 +245,9 @@ class DiffSanitizer:
             sanitized_triplets.append(
                 triplet.model_copy(
                     update={
+                        "triplet_id": _anonymize_identifier(triplet.triplet_id),
+                        "parent_node_id": _anonymize_identifier(triplet.parent_node_id),
+                        "child_node_id": _anonymize_identifier(triplet.child_node_id),
                         "axis_hint": _anonymize_non_empty(triplet.axis_hint),
                         "problem_slice": _anonymize_non_empty(triplet.problem_slice),
                         "mechanism_delta": _anonymize_non_empty(triplet.mechanism_delta),

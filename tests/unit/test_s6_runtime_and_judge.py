@@ -1584,3 +1584,299 @@ def test_judge_adapter_enforces_optional_track_a_quality_vetoes(tmp_path: Path) 
     assert any(r.startswith("hallucination_exceeded:") for r in report.veto_reasons)
     assert any(r.startswith("format_compliance_below_min:") for r in report.veto_reasons)
     assert any(r.startswith("general_retention_below_min:") for r in report.veto_reasons)
+
+
+def test_batch4_judge_adapter_fail_closed_missing_quality_metrics_and_module_guard(
+    tmp_path: Path,
+) -> None:
+    """DEF-026 & DEF-036: JudgeAdapter rejects non-eval_readonly modules and missing metrics."""
+    from src.runtime.judge_adapter import JudgeAdapter
+
+    eval_judges = tmp_path / "eval_readonly" / "judges"
+    eval_judges.mkdir(parents=True)
+    (tmp_path / "eval_readonly" / "__init__.py").write_text("", encoding="utf-8")
+    (eval_judges / "__init__.py").write_text("", encoding="utf-8")
+    (eval_judges / "sparse_judge.py").write_text(
+        "import argparse, hashlib, json\n"
+        "p = argparse.ArgumentParser()\n"
+        "p.add_argument('--predictions', required=True)\n"
+        "p.add_argument('--truth', required=True)\n"
+        "p.add_argument('--constraints-json', required=True)\n"
+        "args = p.parse_args()\n"
+        "sha = hashlib.sha256(args.constraints_json.encode('utf-8')).hexdigest()\n"
+        "print(json.dumps({\n"
+        "    'primary_score': 0.9,\n"
+        "    'sample_count': 1,\n"
+        "    'sample_ids': ['s1'],\n"
+        "    'error_buckets': {},\n"
+        "    'applied_constraints_sha256': sha,\n"
+        "    'details': {},\n"
+        "}))\n",
+        encoding="utf-8",
+    )
+
+    truth_path = tmp_path / "truth.jsonl"
+    truth_path.write_text('{"sample_id":"s1","target":{"answer_text":"ok"}}\n', encoding="utf-8")
+    preds_path = tmp_path / "preds.jsonl"
+    preds_path.write_text(
+        '{"sample_id":"s1","prediction":{"answer_text":"ok"}}\n', encoding="utf-8"
+    )
+    bench = BenchmarkSpec(
+        benchmark_id="ci_mock_a",
+        track_id=TrackId.TRACK_A,
+        tier="ci_mock",
+        inputs_path=str(tmp_path / "inputs.jsonl"),
+        truth_path=str(truth_path),
+        max_vram_mb=4096.0,
+        min_fps=5.0,
+        max_hallucination_rate=0.1,
+        min_format_compliance_rate=0.9,
+        min_general_retention_score=0.8,
+    )
+    tel = HardwareTelemetry(
+        peak_vram_mb=100.0,
+        vram_scope="cpu_mock_zero",
+        elapsed_sec=0.1,
+        effective_fps=10.0,
+        exit_code=0,
+        sample_count=1,
+    )
+    adapter = JudgeAdapter(repo_root=tmp_path)
+
+    with pytest.raises(ReadOnlyViolationError):
+        adapter.evaluate(
+            benchmark=bench,
+            predictions_path=preds_path,
+            telemetry=tel,
+            repro=_make_repro(),
+            island_id="island-0",
+            judge_module="os.path",
+        )
+
+    rep = adapter.evaluate(
+        benchmark=bench,
+        predictions_path=preds_path,
+        telemetry=tel,
+        repro=_make_repro(),
+        island_id="island-0",
+        judge_module="eval_readonly.judges.sparse_judge",
+    )
+    assert rep.valid is False
+    assert "hallucination_rate_missing" in rep.veto_reasons
+    assert "format_compliance_rate_missing" in rep.veto_reasons
+    assert "general_retention_score_missing" in rep.veto_reasons
+
+
+def test_batch4_sandbox_vram_scope_truth_and_slices_guards(tmp_path: Path) -> None:
+    """DEF-026 & DEF-036: SandboxRunner blocks _truth/slices escapes and keeps P1 vram_scope."""
+    from src.runtime.sandbox_runner import SandboxRunner
+
+    repo_root = tmp_path / "repo"
+    eval_dir = repo_root / "eval_readonly" / "datasets"
+    eval_dir.mkdir(parents=True)
+    truth_file = eval_dir / "ci_mock_truth.jsonl"
+    truth_file.write_text('{"sample_id":"s1"}\n', encoding="utf-8")
+    inputs_file = eval_dir / "ci_mock_inputs.jsonl"
+    inputs_file.write_text('{"sample_id":"s1"}\n', encoding="utf-8")
+    worktree = repo_root / "workspace" / "island_0"
+    worktree.mkdir(parents=True)
+
+    cfg = _make_system_config(
+        workspace_root=repo_root / "workspace",
+        eval_manifest_path=repo_root / "eval_readonly" / "integrity_manifest.sha256",
+    )
+
+    class _PhaseTelemetryMonitor:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def measure_subprocess(
+            self,
+            cmd: object,
+            *,
+            cwd: Path,
+            env: object,
+            timeout_sec: float,
+            poll_interval_sec: float,
+            sample_count: int,
+            use_nvml: bool,
+            log_path: Path | None = None,
+        ) -> HardwareTelemetry:
+            self.calls += 1
+            if self.calls == 1:
+                return HardwareTelemetry(
+                    peak_vram_mb=2048.0,
+                    vram_scope="process_nvml",
+                    elapsed_sec=0.2,
+                    effective_fps=10.0,
+                    exit_code=0,
+                    sample_count=sample_count,
+                )
+            return HardwareTelemetry(
+                peak_vram_mb=512.0,
+                vram_scope="device_fallback",
+                elapsed_sec=0.1,
+                effective_fps=25.0,
+                exit_code=0,
+                sample_count=sample_count,
+            )
+
+    runner = SandboxRunner(cfg, hardware_monitor=_PhaseTelemetryMonitor())
+    with pytest.raises(ReadOnlyViolationError):
+        runner.run_two_phase(
+            runner_module="tracks.track_a_llm.runner",
+            workspace_worktree=worktree,
+            run_dir=tmp_path / "run_truth",
+            inputs_path=truth_file,
+            mock=True,
+        )
+    with pytest.raises(ReadOnlyViolationError):
+        runner.run_two_phase(
+            runner_module="tracks.track_a_llm.runner",
+            workspace_worktree=worktree,
+            run_dir=tmp_path / "run_slices",
+            inputs_path=inputs_file,
+            slices_path=truth_file,
+            mock=True,
+        )
+
+    combined, _ = runner.run_two_phase(
+        runner_module="tracks.track_a_llm.runner",
+        workspace_worktree=worktree,
+        run_dir=tmp_path / "run_scope",
+        inputs_path=inputs_file,
+        mock=True,
+    )
+    assert combined.peak_vram_mb == pytest.approx(2048.0)
+    assert combined.vram_scope == "process_nvml"
+
+
+def test_batch4_hardware_monitor_isolates_process_nvml_and_cleans_on_start_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DEF-019: process_nvml peak ignores early device_fallback and cleans up on callback error."""
+    import types
+
+    from src.runtime.hardware_monitor import HardwareMonitor, build_sanitized_env
+
+    run_tmp = tmp_path / "tmp"
+    env = build_sanitized_env(tmp_path, run_tmp, extra_env={"PATH": "/usr/bin"})
+    interp_dir = str(Path(os.path.abspath(sys.executable)).parent)
+    assert env["PATH"].split(os.pathsep)[0] == interp_dir
+
+    # 1. Early device_fallback (4096 MB) must not pollute later process_nvml (256 MB)
+    polls = {"n": 0}
+
+    def _fake_compute(_handle: object) -> list[object]:
+        polls["n"] += 1
+        if polls["n"] == 1:
+            return []
+        return [types.SimpleNamespace(pid=last_pid["pid"], usedGpuMemory=256 * 1024 * 1024)]
+
+    last_pid: dict[str, int] = {"pid": -1}
+
+    def _capture_pid(proc: subprocess.Popen[bytes] | subprocess.Popen[str]) -> None:
+        last_pid["pid"] = proc.pid
+
+    fake_nvml = types.SimpleNamespace(
+        nvmlInit=lambda: None,
+        nvmlShutdown=lambda: None,
+        nvmlDeviceGetCount=lambda: 1,
+        nvmlDeviceGetHandleByIndex=lambda _i: "gpu0",
+        nvmlDeviceGetComputeRunningProcesses=_fake_compute,
+        nvmlDeviceGetGraphicsRunningProcesses=lambda _h: [],
+        nvmlDeviceGetMemoryInfo=lambda _h: types.SimpleNamespace(used=4096 * 1024 * 1024),
+    )
+    monkeypatch.setattr(importlib, "import_module", lambda _name: fake_nvml)
+    mon = HardwareMonitor(on_process_start=_capture_pid)
+    tel = mon.measure_subprocess(
+        [sys.executable, "-c", "import time; time.sleep(0.08)"],
+        cwd=tmp_path,
+        env=env,
+        timeout_sec=5.0,
+        poll_interval_sec=0.01,
+        sample_count=2,
+        use_nvml=True,
+    )
+    assert tel.vram_scope == "process_nvml"
+    assert tel.peak_vram_mb == pytest.approx(256.0, abs=1.0)
+
+    # 2. Exception in on_process_start must terminate spawned subprocess and call on_process_end
+    spawned: list[subprocess.Popen[bytes] | subprocess.Popen[str]] = []
+    ended = {"called": False}
+
+    def _boom_start(proc: subprocess.Popen[bytes] | subprocess.Popen[str]) -> None:
+        spawned.append(proc)
+        raise RuntimeError("callback failure")
+
+    def _on_end() -> None:
+        ended["called"] = True
+
+    mon_boom = HardwareMonitor(on_process_start=_boom_start, on_process_end=_on_end)
+    with pytest.raises(RuntimeError, match="callback failure"):
+        mon_boom.measure_subprocess(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            cwd=tmp_path,
+            env=env,
+            timeout_sec=5.0,
+            poll_interval_sec=0.02,
+            sample_count=1,
+            use_nvml=False,
+        )
+    assert ended["called"] is True
+    assert len(spawned) == 1
+    assert spawned[0].poll() is not None
+
+
+def test_batch4_ledger_user_version_ab_pruning_and_list_fsm_states(tmp_path: Path) -> None:
+    """DEF-020 & DEF-046: Verify user_version=1, PENDING_AB_EVAL exp_id protection, and FSM list."""
+    from src.runtime.ledger import SqliteLedger
+
+    ws = tmp_path / "ws"
+    db_path = ws / "ledger.sqlite"
+    ledger = SqliteLedger(db_path)
+
+    with sqlite3.connect(db_path) as conn:
+        uv = conn.execute("PRAGMA user_version;").fetchone()[0]
+    assert int(uv) == 1
+
+    exp_ab = ledger.record_experiment(
+        _make_report(
+            primary_score=0.40,
+            code_commit=_COMMIT_A,
+            island_id="island-ab",
+            ab_arm="cand",
+            meta_revision_id=7,
+        ),
+        axis_id="local_prompt_harness",
+    )
+    ledger.record_experiment(
+        _make_report(
+            primary_score=0.95,
+            code_commit=_COMMIT_B,
+            island_id="island-ab",
+            ab_arm="none",
+        ),
+        axis_id="local_prompt_harness",
+    )
+    pending_state = FsmStateRecord(
+        track_id=TrackId.TRACK_A,
+        status="PENDING_AB_EVAL",
+        active_harness_commit=_HARNESS_A,
+        pending_revision_id=7,
+        ab_benchmark_id="ci_mock_a",
+        base_harness_commit=_HARNESS_A,
+        cand_harness_commit=_HARNESS_B,
+        anchor_code_commit=_COMMIT_A,
+        anchor_frontier=0.4,
+    )
+    ledger.upsert_fsm_state(pending_state)
+
+    ab_dir = ws / "runs" / f"exp_{exp_ab}"
+    ab_dir.mkdir(parents=True)
+    ledger.prune_non_frontier_artifacts(ws, protected_paths=[])
+    assert ab_dir.exists()
+
+    states = ledger.list_fsm_states()
+    assert states[TrackId.TRACK_A] == pending_state

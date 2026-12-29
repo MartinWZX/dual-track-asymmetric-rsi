@@ -297,8 +297,8 @@ def parse_dotenv_file(env_path: Path) -> dict[str, str]:
         stripped = raw_line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if stripped.startswith("export "):
-            stripped = stripped[len("export ") :].strip()
+        if stripped.startswith(("export ", "export\t")):
+            stripped = stripped[len("export") :].strip()
         if "=" not in stripped:
             continue
         key, raw_val = stripped.split("=", 1)
@@ -306,10 +306,15 @@ def parse_dotenv_file(env_path: Path) -> dict[str, str]:
         if not clean_key:
             continue
         val = raw_val.strip()
-        if len(val) >= 2 and val[0] == val[-1] and val[0] in {'"', "'"}:
-            val = val[1:-1]
-        elif " #" in val:
-            val = val.split(" #", 1)[0].rstrip()
+        if val and val[0] in {'"', "'"}:
+            quote = val[0]
+            end_idx = val.find(quote, 1)
+            if end_idx != -1:
+                trailing = val[end_idx + 1 :].strip()
+                if not trailing or trailing.startswith("#"):
+                    val = val[1:end_idx]
+        elif " #" in val or "\t#" in val:
+            val = val.split("#", 1)[0].rstrip()
         parsed[clean_key] = val
     return parsed
 

@@ -53,7 +53,10 @@ _ALLOWED_TRAINING_ENV_KEYS: frozenset[str] = frozenset(
         "PYTHONUNBUFFERED",
     }
 )
-_NESTED_QUANTIFIER_RE = re.compile(r"\([^)]*[+*][^)]*\)[+*]")
+_NESTED_QUANTIFIER_RE = re.compile(
+    r"\((?:[^()]|\([^()]*\))*(?:[+*]|\{\d+,\d*\})(?:[^()]|\([^()]*\))*\)(?:[+*]|\{\d+,\d*\})"
+)
+_UNSAFE_GIT_REF_RE = re.compile(r"[\s~^:?*\[\]\\]|@\{")
 _PLACEHOLDER_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 
 
@@ -70,6 +73,8 @@ def _validate_relative_path(raw_path: str, field_name: str) -> str:
         raise ValueError(f"{field_name} must be non-empty")
     if "\\" in normalized:
         raise ValueError(f"Backslashes are forbidden in {field_name}: {raw_path!r}")
+    if len(normalized) >= 2 and normalized[0].isalpha() and normalized[1] == ":":
+        raise ValueError(f"Drive-prefixed path is forbidden in {field_name}: {raw_path!r}")
     posix = PurePosixPath(normalized)
     if posix.is_absolute() or ".." in posix.parts:
         raise ValueError(f"{field_name} must be a safe relative path: {raw_path!r}")
@@ -379,7 +384,12 @@ class ExternalRepoMountSpec(StrictContractModel):
     def _validate_git_ref(cls, value: str) -> str:
         _reject_nul(value, "git_ref")
         stripped = value.strip()
-        if not stripped or stripped.startswith("-") or ".." in stripped:
+        if (
+            not stripped
+            or stripped.startswith("-")
+            or ".." in stripped
+            or _UNSAFE_GIT_REF_RE.search(stripped)
+        ):
             raise ValueError(f"Unsafe git_ref: {value!r}")
         return stripped
 
@@ -474,6 +484,13 @@ class ExternalRepoMountSpec(StrictContractModel):
                         f"Track B vision repo {self.repo_id!r} must not declare a prompt/harness "
                         f"layer: {axis.axis_id!r}"
                     )
+                for rel_file in axis.mutable_files:
+                    low_file = rel_file.lower()
+                    if any(tok in low_file for tok in _FORBIDDEN_VISION_AXIS_TOKENS):
+                        raise ValueError(
+                            f"Track B vision repo {self.repo_id!r} must not target prompt/harness "
+                            f"file: {rel_file!r}"
+                        )
         elif len(self.mutable_axes) > 3:
             raise ValueError(
                 f"Track A LLM repo {self.repo_id!r} supports at most 3 optimization layers, "
@@ -621,6 +638,12 @@ class GenerationComparisonResult(StrictContractModel):
     smoke_passed: bool | None = None
     oom_backoff_attempts: int = Field(default=0, ge=0)
     seed_scores: tuple[float, ...] = ()
+
+    @model_validator(mode="after")
+    def _validate_outcome_exclusivity(self) -> GenerationComparisonResult:
+        if self.promoted and self.rolled_back:
+            raise ValueError("promoted and rolled_back cannot both be True")
+        return self
 
 
 def load_external_repos_config(path: Path) -> ExternalReposConfig:

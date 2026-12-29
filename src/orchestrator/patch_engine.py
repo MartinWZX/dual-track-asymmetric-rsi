@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import io
+import os
 import subprocess
+import tempfile
 import tokenize
+import unicodedata
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
@@ -18,6 +22,8 @@ PY_END_MARKER: str = "# EVOLVE-BLOCK-END"
 MD_START_MARKER: str = "<!-- EVOLVE-BLOCK-START -->"
 MD_END_MARKER: str = "<!-- EVOLVE-BLOCK-END -->"
 MAX_MD_EVOLVE_BYTES: int = 65_536
+MAX_PY_EVOLVE_BYTES: int = 131_072
+_GIT_TIMEOUT_SEC: float = 30.0
 
 ALLOWED_STDLIB_IMPORTS: frozenset[str] = frozenset(
     {
@@ -142,6 +148,31 @@ BANNED_ATTR_NAMES: frozenset[str] = frozenset(
         "format_map",
         "mro",
         "subclasses",
+        "get_type_hints",
+        "eval_type_backport",
+        "ForwardRef",
+        "operator",
+        "attrgetter",
+        "methodcaller",
+        "types",
+        "CodeType",
+        "FunctionType",
+        "FrameType",
+        "ModuleType",
+        "warnings",
+        "abc",
+        "contextlib",
+        "copyreg",
+        "weakref",
+        "traceback",
+        "reprlib",
+        "tokenize",
+        "ast",
+        "dis",
+        "marshal",
+        "shelve",
+        "sqlite3",
+        "keyword",
     }
 )
 
@@ -378,10 +409,15 @@ def _find_py_marker_lines(source: str) -> tuple[int, int]:
     return start_line, end_line
 
 
+def _normalize_ident(name: str) -> str:
+    return unicodedata.normalize("NFKC", name)
+
+
 def _validate_identifier(name: str, *, allow_single_underscore: bool = True) -> None:
-    if name in _BANNED_CALL_NAMES or name in BANNED_ATTR_NAMES:
+    norm = _normalize_ident(name)
+    if norm in _BANNED_CALL_NAMES or norm in BANNED_ATTR_NAMES:
         raise PatchValidationError(f"Disallowed identifier {name!r} inside EVOLVE-BLOCK")
-    if name.startswith("_") and not (allow_single_underscore and name == "_"):
+    if norm.startswith("_") and not (allow_single_underscore and norm == "_"):
         raise PatchValidationError(f"Underscore-prefixed identifier {name!r} is forbidden")
 
 
@@ -389,37 +425,43 @@ def _validate_import_node(node: ast.Import | ast.ImportFrom) -> None:
     banned_alias_targets = BANNED_ATTR_NAMES | BANNED_IO_METHODS | _BANNED_CALL_NAMES
     if isinstance(node, ast.Import):
         for alias in node.names:
-            if alias.name == "*" or alias.name not in ALLOWED_IMPORTS:
+            norm_name = _normalize_ident(alias.name)
+            if norm_name == "*" or norm_name not in ALLOWED_IMPORTS:
                 raise PatchValidationError(f"Import {alias.name!r} is not whitelisted")
-            if alias.name.startswith("_") or alias.name in banned_alias_targets:
+            if norm_name.startswith("_") or norm_name in banned_alias_targets:
                 raise PatchValidationError(f"Import target {alias.name!r} is forbidden")
-            if alias.asname is not None and (
-                not alias.asname
-                or alias.asname.startswith("_")
-                or alias.asname in banned_alias_targets
-                or alias.asname in _RESTRICTED_CALL_NAMES
-            ):
-                raise PatchValidationError(f"Import alias {alias.asname!r} is forbidden")
+            if alias.asname is not None:
+                norm_as = _normalize_ident(alias.asname)
+                if (
+                    not norm_as
+                    or norm_as.startswith("_")
+                    or norm_as in banned_alias_targets
+                    or norm_as in _RESTRICTED_CALL_NAMES
+                ):
+                    raise PatchValidationError(f"Import alias {alias.asname!r} is forbidden")
         return
 
     if node.level != 0:
         raise PatchValidationError("Relative imports are forbidden inside EVOLVE-BLOCK")
-    if node.module is None or node.module not in ALLOWED_IMPORTS:
+    if node.module is None or _normalize_ident(node.module) not in ALLOWED_IMPORTS:
         raise PatchValidationError(f"ImportFrom module {node.module!r} is not whitelisted")
     for alias in node.names:
-        if alias.name == "*":
+        norm_name = _normalize_ident(alias.name)
+        if norm_name == "*":
             raise PatchValidationError("Wildcard imports are forbidden inside EVOLVE-BLOCK")
-        if alias.name.startswith("_") or alias.name in banned_alias_targets:
+        if norm_name.startswith("_") or norm_name in banned_alias_targets:
             raise PatchValidationError(
                 f"Imported symbol {alias.name!r} from {node.module!r} is forbidden"
             )
-        if alias.asname is not None and (
-            not alias.asname
-            or alias.asname.startswith("_")
-            or alias.asname in banned_alias_targets
-            or alias.asname in _RESTRICTED_CALL_NAMES
-        ):
-            raise PatchValidationError(f"Import alias {alias.asname!r} is forbidden")
+        if alias.asname is not None:
+            norm_as = _normalize_ident(alias.asname)
+            if (
+                not norm_as
+                or norm_as.startswith("_")
+                or norm_as in banned_alias_targets
+                or norm_as in _RESTRICTED_CALL_NAMES
+            ):
+                raise PatchValidationError(f"Import alias {alias.asname!r} is forbidden")
 
 
 def _validate_restricted_call(call: ast.Call, fn_name: str) -> None:
@@ -505,17 +547,19 @@ def _validate_ast_subtree(node: ast.AST, *, parent: ast.AST | None, in_class: bo
         return
 
     if isinstance(node, ast.Attribute):
-        if node.attr in BANNED_IO_METHODS or node.attr in BANNED_ATTR_NAMES:
+        norm_attr = _normalize_ident(node.attr)
+        if norm_attr in BANNED_IO_METHODS or norm_attr in BANNED_ATTR_NAMES:
             raise PatchValidationError(f"Forbidden attribute {node.attr!r}")
-        if node.attr.startswith("_") and not _is_zero_arg_super_init(node, parent):
+        if norm_attr.startswith("_") and not _is_zero_arg_super_init(node, parent):
             raise PatchValidationError(f"Underscore-prefixed attribute {node.attr!r} is forbidden")
     elif isinstance(node, ast.Name):
-        if node.id in _RESTRICTED_CALL_NAMES:
+        norm_id = _normalize_ident(node.id)
+        if norm_id in _RESTRICTED_CALL_NAMES:
             if not (isinstance(parent, ast.Call) and parent.func is node):
                 raise PatchValidationError(
                     f"Reference to {node.id!r} outside direct call is forbidden"
                 )
-            _validate_restricted_call(parent, node.id)
+            _validate_restricted_call(parent, norm_id)
         else:
             _validate_identifier(node.id, allow_single_underscore=True)
     elif isinstance(node, ast.Subscript):
@@ -628,11 +672,20 @@ class PatchEngine:
 
     def _prepare_py_source(self, original_text: str, edit_body: str, target_path: Path) -> str:
         try:
-            edit_body.encode("utf-8")
+            encoded = edit_body.encode("utf-8")
         except UnicodeEncodeError as exc:
             raise PatchValidationError("Python evolve block contains invalid UTF-8") from exc
         if not edit_body.strip():
             raise PatchValidationError("Python evolve block cannot be empty")
+        if len(encoded) > MAX_PY_EVOLVE_BYTES:
+            raise PatchValidationError(
+                f"Python evolve block exceeds {MAX_PY_EVOLVE_BYTES} bytes"
+            )
+        sensitive = contains_sensitive_data(edit_body)
+        if sensitive:
+            raise PatchValidationError(
+                f"Sensitive content blocked in Python evolve block: {', '.join(sensitive)}"
+            )
         if "\r" in edit_body:
             normalized_body = edit_body.replace("\r\n", "\n")
             if "\r" in normalized_body:
@@ -752,21 +805,49 @@ class PatchEngine:
         if new_source == original_text:
             raise PatchValidationError(f"Patch to {rel_posix!r} produces no changes")
 
+        pre_head_proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=island_root,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=_GIT_TIMEOUT_SEC,
+        )
+        pre_head = pre_head_proc.stdout.strip() if pre_head_proc.returncode == 0 else None
+
+        tmp_path: Path | None = None
         try:
-            resolved_target.write_bytes(new_source.encode("utf-8"))
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{resolved_target.name}.",
+                suffix=".tmp",
+                dir=str(resolved_target.parent),
+            )
+            tmp_path = Path(tmp_name)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(new_source.encode("utf-8"))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_path, resolved_target)
+            tmp_path = None
+
             subprocess.run(
                 ["git", "add", "--", rel_posix],
                 cwd=island_root,
                 check=True,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                timeout=_GIT_TIMEOUT_SEC,
             )
             subprocess.run(
-                ["git", "commit", "-m", f"patch: {rel_posix}"],
+                ["git", "commit", "--only", "-m", f"patch: {rel_posix}", "--", rel_posix],
                 cwd=island_root,
                 check=True,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                timeout=_GIT_TIMEOUT_SEC,
             )
             head_proc = subprocess.run(
                 ["git", "rev-parse", "HEAD"],
@@ -774,8 +855,23 @@ class PatchEngine:
                 check=True,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                timeout=_GIT_TIMEOUT_SEC,
             )
-        except (OSError, subprocess.CalledProcessError) as exc:
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            if tmp_path is not None:
+                with contextlib.suppress(OSError):
+                    tmp_path.unlink(missing_ok=True)
+            if pre_head:
+                subprocess.run(
+                    ["git", "reset", "--hard", pre_head],
+                    cwd=island_root,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=_GIT_TIMEOUT_SEC,
+                )
             resolved_target.write_bytes(original_bytes)
             subprocess.run(
                 ["git", "reset", "--", rel_posix],
@@ -783,6 +879,8 @@ class PatchEngine:
                 check=False,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                timeout=_GIT_TIMEOUT_SEC,
             )
             detail = (
                 exc.stderr.strip()

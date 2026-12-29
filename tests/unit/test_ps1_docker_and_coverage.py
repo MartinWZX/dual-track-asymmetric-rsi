@@ -195,7 +195,9 @@ def test_docker_command_dir_and_file_mounts_and_phase2_staging(tmp_path: Path) -
     assert "--train-data" in cmd_dirs and "/train_data" in cmd_dirs
     assert "--slices" in cmd_dirs and "/slices" in cmd_dirs
 
-    # Phase 1 with file train_data and file slices_path
+    # Phase 1 with file train_data and file slices_path stages isolated copies (no parent exposure)
+    sibling_secret = tmp_path / "sibling_secret.txt"
+    sibling_secret.write_text("must not be staged\n", encoding="utf-8")
     train_file = tmp_path / "train.jsonl"
     train_file.write_text("{}\n", encoding="utf-8")
     slices_file = tmp_path / "slices.json"
@@ -210,10 +212,16 @@ def test_docker_command_dir_and_file_mounts_and_phase2_staging(tmp_path: Path) -
         slices_path=slices_file,
         mock=False,
     )
-    assert f"{train_file.parent.resolve()}:/train_data:ro" in cmd_files
+    p1_td_stage = (run_dir / "phase1_train_data").resolve()
+    p1_slices_stage = (run_dir / "phase1_slices").resolve()
+    assert f"{p1_td_stage}:/train_data:ro" in cmd_files
     assert f"/train_data/{train_file.name}" in cmd_files
-    assert f"{slices_file.parent.resolve()}:/slices:ro" in cmd_files
+    assert f"{p1_slices_stage}:/slices:ro" in cmd_files
     assert f"/slices/{slices_file.name}" in cmd_files
+    assert (p1_td_stage / train_file.name).is_file()
+    assert not (p1_td_stage / sibling_secret.name).exists()
+    assert (p1_slices_stage / slices_file.name).is_file()
+    assert not (p1_slices_stage / sibling_secret.name).exists()
 
     # Phase 2 cleans pre-existing stale files/dirs in phase2_inputs and stages only inputs_path
     p2_stage = run_dir / "phase2_inputs"

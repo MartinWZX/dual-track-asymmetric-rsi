@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 
-from src.contracts.exceptions import PatchValidationError
+from src.contracts.exceptions import PatchValidationError, ReadOnlyViolationError
 from src.contracts.interfaces.s1_outer import HarnessRegistryProtocol, PlannerProtocol
 from src.contracts.interfaces.s2_knowledge import KnowledgeRetrieverProtocol
 from src.contracts.interfaces.s3_orchestrator import (
@@ -41,6 +42,10 @@ def _canonical_constraints_sha256(benchmark: BenchmarkSpec) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+_SAFE_ISLAND_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+_GIT_TIMEOUT_SEC: float = 30.0
+
+
 def _git_head_sha(worktree_dir: Path) -> str:
     proc = subprocess.run(
         ["git", "rev-parse", "HEAD"],
@@ -48,8 +53,47 @@ def _git_head_sha(worktree_dir: Path) -> str:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        timeout=_GIT_TIMEOUT_SEC,
     )
     return proc.stdout.strip()
+
+
+def _reset_worktree_hard(worktree_dir: Path, commit_sha: str) -> None:
+    subprocess.run(
+        ["git", "reset", "--hard", commit_sha],
+        cwd=worktree_dir,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=_GIT_TIMEOUT_SEC,
+    )
+    subprocess.run(
+        ["git", "clean", "-fd"],
+        cwd=worktree_dir,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=_GIT_TIMEOUT_SEC,
+    )
+
+
+def _read_safe_worktree_file(worktree_dir: Path, rel: str) -> str:
+    wt_resolved = worktree_dir.resolve()
+    target = worktree_dir / rel
+    curr = target
+    while curr != worktree_dir:
+        if curr.is_symlink():
+            raise ReadOnlyViolationError(f"Symlink forbidden in worktree file: {rel!r}")
+        if curr.parent == curr:
+            break
+        curr = curr.parent
+    resolved = target.resolve()
+    if not resolved.is_relative_to(wt_resolved) or not resolved.is_file():
+        raise ReadOnlyViolationError(f"Target file outside worktree: {rel!r}")
+    return resolved.read_text(encoding="utf-8")
 
 
 def _parse_ab_rev_id(dir_name: str) -> int | None:
@@ -94,9 +138,11 @@ class OrchestratorScheduler:
         self._retriever = retriever
         self._mock = mock
         self._workspace_root = self._resolve_repo_path(config.workspace_root)
-        self._last_reports: dict[tuple[TrackId, str], EvalReport] = {}
+        self._last_reports: dict[tuple[TrackId, str, AbArm], EvalReport] = {}
         self._incumbents: dict[tuple[TrackId, str], tuple[EvalReport, int]] = {}
-        self._last_comparisons: dict[tuple[TrackId, str], tuple[str, float, float, bool, bool]] = {}
+        self._last_comparisons: dict[
+            tuple[TrackId, str, AbArm], tuple[str, float, float, bool, bool]
+        ] = {}
 
     def get_last_round_comparison(
         self,
@@ -104,7 +150,9 @@ class OrchestratorScheduler:
         benchmark_id: str,
     ) -> tuple[str, float, float, bool, bool]:
         """Return (axis_id, baseline_score, score_delta, promoted, rolled_back) for last round."""
-        return self._last_comparisons.get((track_id, benchmark_id), ("", 0.0, 0.0, False, False))
+        return self._last_comparisons.get(
+            (track_id, benchmark_id, "none"), ("", 0.0, 0.0, False, False)
+        )
 
     def _resolve_repo_path(self, raw_path: str) -> Path:
         path = Path(raw_path)
@@ -121,7 +169,8 @@ class OrchestratorScheduler:
             track_benchmarks.append(benchmark_id)
         self._ratchet.init_or_open(track_id, track_benchmarks)
 
-        fsm_state = self._ledger.get_fsm_state(track_id)
+        default_active = self._harness_registry.init_or_open(track_id)
+        fsm_state = self._ledger.get_fsm_state(track_id, default_harness_commit=default_active)
         self._harness_registry.reconcile_active_ref(track_id, fsm_state.active_harness_commit)
 
         islands_dir = self._workspace_root / track_id.value / "islands"
@@ -219,10 +268,11 @@ class OrchestratorScheduler:
         axis_id: str,
         parent_commit: str,
         anchor_score: float,
+        ab_arm: AbArm = "none",
         user_prompt: str = "",
     ) -> FailureSliceSummary:
-        prev = self._last_reports.get((track_id, benchmark_id))
-        last_cmp = self._last_comparisons.get((track_id, benchmark_id))
+        prev = self._last_reports.get((track_id, benchmark_id, ab_arm))
+        last_cmp = self._last_comparisons.get((track_id, benchmark_id, ab_arm))
         gen_suffix = ""
         if last_cmp is not None:
             _last_axis, base_score, delta, promoted, _rolled = last_cmp
@@ -263,26 +313,31 @@ class OrchestratorScheduler:
         cand_exp_id: int,
         prior_anchor_score: float,
     ) -> bool:
+        if not cand_report.valid:
+            return False
         inc_entry = self._incumbents.get((track_id, benchmark_id))
         if inc_entry is not None:
             inc_report, inc_exp_id = inc_entry
             return is_better_frontier_candidate(cand_report, cand_exp_id, inc_report, inc_exp_id)
         if prior_anchor_score <= 0.0:
-            synthetic_invalid = cand_report.model_copy(
-                update={"valid": False, "primary_score": 0.0}
-            )
-            return is_better_frontier_candidate(
-                cand_report, cand_exp_id, synthetic_invalid, 0
-            )
-        synthetic_inc = cand_report.model_copy(
-            update={
-                "valid": True,
-                "primary_score": prior_anchor_score,
-                "effective_fps": 0.0,
-                "peak_vram_mb": 0.0,
-            }
+            return True
+        return cand_report.primary_score > prior_anchor_score
+
+    def _merge_and_upsert_cursor(
+        self,
+        track_id: TrackId,
+        benchmark_id: str,
+        next_cursor: int,
+        default_harness_commit: str,
+    ) -> None:
+        latest_fsm = self._ledger.get_fsm_state(
+            track_id, default_harness_commit=default_harness_commit
         )
-        return is_better_frontier_candidate(cand_report, cand_exp_id, synthetic_inc, 0)
+        updated_cursors = dict(latest_fsm.benchmark_axis_cursors)
+        updated_cursors[benchmark_id] = next_cursor
+        self._ledger.upsert_fsm_state(
+            latest_fsm.model_copy(update={"benchmark_axis_cursors": updated_cursors})
+        )
 
     def run_cycle(
         self,
@@ -296,35 +351,54 @@ class OrchestratorScheduler:
     ) -> EvalReport:
         """Execute one manifest-verified, axis-frozen proposal, sandbox, and judge cycle."""
         benchmark = self._benchmarks.benchmarks[benchmark_id]
+        if benchmark.track_id != track_id:
+            raise ValueError(
+                f"Benchmark {benchmark_id!r} belongs to {benchmark.track_id.value!r}, "
+                f"not {track_id.value!r}"
+            )
+        if not _SAFE_ISLAND_RE.match(island_id) or ".." in island_id:
+            raise ReadOnlyViolationError(f"Unsafe island_id: {island_id!r}")
         track_spec = self._config.tracks[track_id]
 
         # Pre-trial manifest check (fail-closed before planner/sandbox/ledger)
         eval_manifest_sha256 = self._verify_manifest()
         config_sha256 = self._compute_config_sha256(track_id)
 
-        fsm_state = self._ledger.get_fsm_state(track_id)
+        default_active = self._harness_registry.init_or_open(track_id)
+        fsm_state = self._ledger.get_fsm_state(track_id, default_harness_commit=default_active)
         axes = self._schedule.axes
         cycles_per_axis = self._schedule.max_cycles_per_axis
         total_slots = len(axes) * cycles_per_axis
         raw_cursor = fsm_state.benchmark_axis_cursors.get(benchmark_id, 0)
         axis = axes[(raw_cursor // cycles_per_axis) % len(axes)]
-        next_cursor = (raw_cursor + 1) % total_slots
+        next_cursor = raw_cursor if ab_arm == "base" else (raw_cursor + 1) % total_slots
 
         effective_rev_id = (
             meta_revision_id if meta_revision_id is not None else fsm_state.pending_revision_id
         )
         if ab_arm == "none":
             effective_rev_id = meta_revision_id
+            effective_island_id = island_id
             harness_commit_hash = fsm_state.active_harness_commit
         elif ab_arm == "base":
+            effective_island_id = (
+                f"ab-base-r{effective_rev_id}"
+                if (effective_rev_id is not None and island_id == "island-0")
+                else island_id
+            )
             harness_commit_hash = fsm_state.base_harness_commit or fsm_state.active_harness_commit
         else:
+            effective_island_id = (
+                f"ab-cand-r{effective_rev_id}"
+                if (effective_rev_id is not None and island_id == "island-0")
+                else island_id
+            )
             harness_commit_hash = fsm_state.cand_harness_commit or fsm_state.active_harness_commit
 
         worktree_dir, parent_commit = self._prepare_cycle_worktree(
             track_id=track_id,
             benchmark_id=benchmark_id,
-            island_id=island_id,
+            island_id=effective_island_id,
             ab_arm=ab_arm,
             rev_id=effective_rev_id,
             anchor_code_commit=fsm_state.anchor_code_commit,
@@ -332,7 +406,7 @@ class OrchestratorScheduler:
 
         harness_files = self._harness_registry.load_harness(track_id, harness_commit_hash)
         file_contents = {
-            rel: (worktree_dir / rel).read_text(encoding="utf-8") for rel in axis.mutable_files
+            rel: _read_safe_worktree_file(worktree_dir, rel) for rel in axis.mutable_files
         }
         prior_anchor_score = self._ledger.get_anchor_frontier_score(track_id, benchmark_id)
         slice_summary = self._build_slice_summary(
@@ -341,6 +415,7 @@ class OrchestratorScheduler:
             axis_id=axis.axis_id,
             parent_commit=parent_commit,
             anchor_score=prior_anchor_score,
+            ab_arm=ab_arm,
             user_prompt=user_prompt,
         )
 
@@ -378,10 +453,6 @@ class OrchestratorScheduler:
         except PatchValidationError as exc:
             patch_error = str(exc)
 
-        updated_cursors = dict(fsm_state.benchmark_axis_cursors)
-        updated_cursors[benchmark_id] = next_cursor
-        updated_fsm = fsm_state.model_copy(update={"benchmark_axis_cursors": updated_cursors})
-
         if patch_error is not None:
             invalid_repro = ReproQuadruple(
                 code_commit_hash=parent_commit,
@@ -392,7 +463,7 @@ class OrchestratorScheduler:
             invalid_report = EvalReport(
                 track_id=track_id,
                 benchmark_id=benchmark_id,
-                island_id=island_id,
+                island_id=effective_island_id,
                 primary_score=0.0,
                 effective_fps=0.0,
                 peak_vram_mb=0.0,
@@ -406,10 +477,10 @@ class OrchestratorScheduler:
                 meta_revision_id=effective_rev_id,
             )
             exp_id = self._ledger.record_experiment(invalid_report, axis_id=axis.axis_id)
-            self._ledger.upsert_fsm_state(updated_fsm)
+            self._merge_and_upsert_cursor(track_id, benchmark_id, next_cursor, default_active)
             recorded = invalid_report.model_copy(update={"experiment_id": exp_id})
-            self._last_reports[(track_id, benchmark_id)] = recorded
-            self._last_comparisons[(track_id, benchmark_id)] = (
+            self._last_reports[(track_id, benchmark_id, ab_arm)] = recorded
+            self._last_comparisons[(track_id, benchmark_id, ab_arm)] = (
                 axis.axis_id,
                 prior_anchor_score,
                 0.0,
@@ -422,30 +493,36 @@ class OrchestratorScheduler:
             self._workspace_root
             / track_id.value
             / "runs"
-            / f"{benchmark_id}_{island_id}_{axis.axis_id}_{new_commit_hash[:12]}"
+            / f"{benchmark_id}_{effective_island_id}_{axis.axis_id}_{new_commit_hash[:12]}"
         )
         inputs_path = self._resolve_repo_path(benchmark.inputs_path)
-        telemetry, predictions_path = self._sandbox_runner.run_two_phase(
-            runner_module=track_spec.runner_module,
-            workspace_worktree=worktree_dir,
-            run_dir=run_dir,
-            inputs_path=inputs_path,
-            mock=self._mock,
-        )
-        repro = ReproQuadruple(
-            code_commit_hash=new_commit_hash,
-            harness_commit_hash=harness_commit_hash,
-            eval_manifest_sha256=eval_manifest_sha256,
-            config_sha256=config_sha256,
-        )
-        evaluated = self._judge_adapter.evaluate(
-            benchmark=benchmark,
-            predictions_path=predictions_path,
-            telemetry=telemetry,
-            repro=repro,
-            island_id=island_id,
-            judge_module=track_spec.judge_module,
-        )
+        try:
+            telemetry, predictions_path = self._sandbox_runner.run_two_phase(
+                runner_module=track_spec.runner_module,
+                workspace_worktree=worktree_dir,
+                run_dir=run_dir,
+                inputs_path=inputs_path,
+                mock=self._mock,
+            )
+            repro = ReproQuadruple(
+                code_commit_hash=new_commit_hash,
+                harness_commit_hash=harness_commit_hash,
+                eval_manifest_sha256=eval_manifest_sha256,
+                config_sha256=config_sha256,
+            )
+            evaluated = self._judge_adapter.evaluate(
+                benchmark=benchmark,
+                predictions_path=predictions_path,
+                telemetry=telemetry,
+                repro=repro,
+                island_id=effective_island_id,
+                judge_module=track_spec.judge_module,
+            )
+        except Exception:
+            if ab_arm != "none" and new_commit_hash != parent_commit:
+                _reset_worktree_hard(worktree_dir, parent_commit)
+            raise
+
         report = evaluated.model_copy(
             update={"ab_arm": ab_arm, "meta_revision_id": effective_rev_id}
         )
@@ -453,10 +530,13 @@ class OrchestratorScheduler:
         # Post-trial manifest verification (fail-closed before ledger/frontier mutation)
         self._verify_manifest()
 
+        if ab_arm != "none" and not report.valid and new_commit_hash != parent_commit:
+            _reset_worktree_hard(worktree_dir, parent_commit)
+
         exp_id = self._ledger.record_experiment(report, axis_id=axis.axis_id)
         report = report.model_copy(update={"experiment_id": exp_id})
-        self._ledger.upsert_fsm_state(updated_fsm)
-        self._last_reports[(track_id, benchmark_id)] = report
+        self._merge_and_upsert_cursor(track_id, benchmark_id, next_cursor, default_active)
+        self._last_reports[(track_id, benchmark_id, ab_arm)] = report
 
         inc_entry = self._incumbents.get((track_id, benchmark_id))
         baseline_score = inc_entry[0].primary_score if inc_entry is not None else prior_anchor_score
@@ -474,7 +554,7 @@ class OrchestratorScheduler:
 
         score_delta = report.primary_score - baseline_score
         rolled_back = (ab_arm == "none") and (not promoted)
-        self._last_comparisons[(track_id, benchmark_id)] = (
+        self._last_comparisons[(track_id, benchmark_id, ab_arm)] = (
             axis.axis_id,
             baseline_score,
             score_delta,

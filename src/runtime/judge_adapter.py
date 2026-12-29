@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import math
+import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,11 +18,14 @@ from src.contracts.exceptions import (
     ReadOnlyViolationError,
     SandboxExecutionError,
 )
+from src.contracts.process_utils import terminate_process_tree
 from src.contracts.redactor import redact_exception_message
 from src.contracts.schemas.common import ReproQuadruple
 from src.contracts.schemas.config import BenchmarkSpec, SystemConfig
 from src.contracts.schemas.eval_report import EvalReport, HardwareTelemetry, JudgeOutput
 from src.runtime.hardware_monitor import build_sanitized_env
+
+_ALLOWED_JUDGE_MODULE_RE = re.compile(r"^eval_readonly\.judges\.[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _canonical_constraints(benchmark: BenchmarkSpec) -> tuple[str, str]:
@@ -69,9 +76,9 @@ class JudgeAdapter:
         )
 
     def _validate_predictions_file(self, predictions_path: Path) -> Path:
-        if predictions_path.is_symlink():
+        if predictions_path.is_symlink() or predictions_path.parent.is_symlink():
             raise ReadOnlyViolationError(
-                f"predictions_path must not be a symlink: {predictions_path}"
+                f"predictions_path must not be or traverse a symlink: {predictions_path}"
             )
         if not predictions_path.is_file():
             raise SandboxExecutionError(
@@ -85,12 +92,32 @@ class JudgeAdapter:
         return predictions_path.resolve()
 
     def _resolve_truth_file(self, benchmark: BenchmarkSpec) -> Path:
-        candidate = Path(benchmark.truth_path)
-        if not candidate.is_absolute():
-            candidate = self._repo_root / candidate
-        if candidate.is_symlink() or not candidate.is_file():
+        raw_path = Path(benchmark.truth_path)
+        if not raw_path.is_absolute():
+            cur = self._repo_root
+            for part in raw_path.parts:
+                cur = cur / part
+                if cur.is_symlink():
+                    raise ReadOnlyViolationError(
+                        f"Truth dataset path traverses a symlink: {cur}"
+                    )
+            candidate = cur
+        else:
+            candidate = raw_path
+            if candidate.is_symlink() or candidate.parent.is_symlink():
+                raise ReadOnlyViolationError(
+                    f"Truth dataset path must not be or traverse a symlink: {candidate}"
+                )
+        if not candidate.is_file():
             raise SandboxExecutionError(f"Truth dataset missing or invalid: {candidate}")
         return candidate.resolve()
+
+    @staticmethod
+    def _validate_judge_module(judge_module: str) -> None:
+        if not _ALLOWED_JUDGE_MODULE_RE.fullmatch(judge_module):
+            raise ReadOnlyViolationError(
+                f"judge_module must reside under eval_readonly.judges.*: {judge_module!r}"
+            )
 
     def evaluate(
         self,
@@ -103,6 +130,7 @@ class JudgeAdapter:
         judge_module: str,
     ) -> EvalReport:
         """Invoke pure-stdlib judge subprocess and return validated EvalReport."""
+        self._validate_judge_module(judge_module)
         resolved_preds = self._validate_predictions_file(predictions_path)
         resolved_truth = self._resolve_truth_file(benchmark)
         truth_sample_ids = _load_truth_sample_ids(resolved_truth)
@@ -123,17 +151,23 @@ class JudgeAdapter:
                 "--constraints-json",
                 constraints_json,
             ]
+            proc: subprocess.Popen[str] | None = None
             try:
-                proc = subprocess.run(
+                proc = subprocess.Popen(
                     cmd,
                     cwd=tmp_dir,
                     env=env,
-                    capture_output=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
                     text=True,
-                    timeout=self._judge_timeout_sec,
-                    check=False,
+                    start_new_session=(os.name == "posix"),
                 )
+                stdout_text, stderr_text = proc.communicate(timeout=self._judge_timeout_sec)
             except subprocess.TimeoutExpired as exc:
+                if proc is not None:
+                    terminate_process_tree(proc)
+                    with contextlib.suppress(Exception):
+                        proc.communicate(timeout=2.0)
                 raise SandboxExecutionError(
                     f"Judge {judge_module} timed out after {self._judge_timeout_sec}s"
                 ) from exc
@@ -141,15 +175,21 @@ class JudgeAdapter:
                 raise SandboxExecutionError(
                     f"Judge invocation failed: {redact_exception_message(exc)}"
                 ) from exc
+            finally:
+                if proc is not None and proc.poll() is None:
+                    terminate_process_tree(proc)
+                    with contextlib.suppress(Exception):
+                        proc.communicate(timeout=2.0)
 
-        if proc.returncode != 0:
+        returncode = proc.returncode if proc is not None and proc.returncode is not None else -1
+        if returncode != 0:
             raise SandboxExecutionError(
-                f"Judge {judge_module} exited with {proc.returncode}: "
-                f"{redact_exception_message(RuntimeError(proc.stderr.strip()))}"
+                f"Judge {judge_module} exited with {returncode}: "
+                f"{redact_exception_message(RuntimeError(stderr_text.strip()))}"
             )
 
         try:
-            judge_output = JudgeOutput.model_validate_json(proc.stdout)
+            judge_output = JudgeOutput.model_validate_json(stdout_text)
         except Exception as exc:
             raise SandboxExecutionError(
                 f"Malformed JudgeOutput JSON from {judge_module}: {redact_exception_message(exc)}"
@@ -187,36 +227,45 @@ class JudgeAdapter:
             veto_reasons.append("sample_id_mismatch")
 
         details = judge_output.details
-        if (
-            benchmark.max_hallucination_rate is not None
-            and isinstance((raw_hall := details.get("hallucination_rate")), (int, float))
-            and not isinstance(raw_hall, bool)
-            and float(raw_hall) > benchmark.max_hallucination_rate
-        ):
-            veto_reasons.append(
-                f"hallucination_exceeded:{float(raw_hall):.4f}"
-                f">{benchmark.max_hallucination_rate:.4f}"
-            )
-        if (
-            benchmark.min_format_compliance_rate is not None
-            and isinstance((raw_fmt := details.get("format_compliance_rate")), (int, float))
-            and not isinstance(raw_fmt, bool)
-            and float(raw_fmt) < benchmark.min_format_compliance_rate
-        ):
-            veto_reasons.append(
-                f"format_compliance_below_min:{float(raw_fmt):.4f}"
-                f"<{benchmark.min_format_compliance_rate:.4f}"
-            )
-        if (
-            benchmark.min_general_retention_score is not None
-            and isinstance((raw_ret := details.get("general_retention_score")), (int, float))
-            and not isinstance(raw_ret, bool)
-            and float(raw_ret) < benchmark.min_general_retention_score
-        ):
-            veto_reasons.append(
-                f"general_retention_below_min:{float(raw_ret):.4f}"
-                f"<{benchmark.min_general_retention_score:.4f}"
-            )
+        if benchmark.max_hallucination_rate is not None:
+            raw_hall = details.get("hallucination_rate")
+            if (
+                isinstance(raw_hall, bool)
+                or not isinstance(raw_hall, (int, float))
+                or not math.isfinite(float(raw_hall))
+            ):
+                veto_reasons.append("hallucination_rate_missing")
+            elif float(raw_hall) > benchmark.max_hallucination_rate:
+                veto_reasons.append(
+                    f"hallucination_exceeded:{float(raw_hall):.4f}"
+                    f">{benchmark.max_hallucination_rate:.4f}"
+                )
+        if benchmark.min_format_compliance_rate is not None:
+            raw_fmt = details.get("format_compliance_rate")
+            if (
+                isinstance(raw_fmt, bool)
+                or not isinstance(raw_fmt, (int, float))
+                or not math.isfinite(float(raw_fmt))
+            ):
+                veto_reasons.append("format_compliance_rate_missing")
+            elif float(raw_fmt) < benchmark.min_format_compliance_rate:
+                veto_reasons.append(
+                    f"format_compliance_below_min:{float(raw_fmt):.4f}"
+                    f"<{benchmark.min_format_compliance_rate:.4f}"
+                )
+        if benchmark.min_general_retention_score is not None:
+            raw_ret = details.get("general_retention_score")
+            if (
+                isinstance(raw_ret, bool)
+                or not isinstance(raw_ret, (int, float))
+                or not math.isfinite(float(raw_ret))
+            ):
+                veto_reasons.append("general_retention_score_missing")
+            elif float(raw_ret) < benchmark.min_general_retention_score:
+                veto_reasons.append(
+                    f"general_retention_below_min:{float(raw_ret):.4f}"
+                    f"<{benchmark.min_general_retention_score:.4f}"
+                )
 
         return EvalReport(
             track_id=benchmark.track_id,

@@ -29,8 +29,10 @@ _SENSITIVE_KEY_NAMES: frozenset[str] = frozenset(
     }
 )
 
-_ALLOWED_CONTAINER_ROOTS: frozenset[str] = frozenset(
-    {"workspace", "train_data", "slices", "inputs", "outputs", "artifact"}
+_SENSITIVE_KEY_SUFFIX_RE = re.compile(  # privacy-audit: regex-def
+    r"(?i)(?:^|[._-])(?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|"
+    r"auth[_-]?token|bearer[_-]?token|id[_-]?token|token|client[_-]?secret|"
+    r"secret[_-]?key|secret|password|passwd|pwd|credential|private[_-]?key|authorization)$"
 )
 
 _KEY_PREFIX_RE = re.compile(  # privacy-audit: regex-def
@@ -52,16 +54,22 @@ _PEM_BLOCK_RE = re.compile(  # privacy-audit: regex-def
     r"-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"
 )
 _PEM_LINE_RE = re.compile(  # privacy-audit: regex-def
-    r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"
+    r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----(?:\r?\n[A-Za-z0-9+/=]{16,})*"
 )
 _BEARER_RE = re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._+/=-]{8,}")  # privacy-audit: regex-def
 _CRED_ASSIGN_RE = re.compile(  # privacy-audit: regex-def
-    r"(?i)(\b[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|credential)"
-    r"[A-Za-z0-9_.-]*\s*(?:=|:)\s*[\"']?)([A-Za-z0-9+/=_$!@#%^&*-]{12,})([\"']?)"
+    r"(?i)(\b[A-Za-z0-9_.-]*(?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|"
+    r"auth[_-]?token|bearer[_-]?token|token|client[_-]?secret|secret[_-]?key|secret|"
+    r"password|passwd|pwd|auth|credential)[\"']?\s*(?:=|:)\s*[\"']?)"
+    r"([A-Za-z0-9+/=_$!@#%^&*-]{12,})([\"']?)"
 )
-_URL_CRED_RE = re.compile(r"(https?://)([^/\s:@\"']+:[^/\s@\"']+)@")  # privacy-audit: regex-def
+_URL_CRED_RE = re.compile(  # privacy-audit: regex-def
+    r"(?i)((?:https?|ftps?|postgresql|postgres|mysql|redis|rediss|mongodb(?:\+srv)?|"
+    r"amqps?|socks[45][ah]?)://)([^/\s:@\"']+(?::[^/\s@\"']*)?)@"
+)
 _URL_QUERY_SECRET_RE = re.compile(  # privacy-audit: regex-def
-    r"(?i)([?&](?:api_key|apikey|key|token|access_token|secret|password|auth)=)([^&#\s]+)"
+    r"(?i)([?&](?:api_key|apikey|key|token|access_token|refresh_token|"
+    r"secret|client_secret|password|passwd|pwd|auth|credential)=)([^&#\s]+)"
 )
 _WIN_DRIVE_RE = re.compile(  # privacy-audit: regex-def
     r"(?<![A-Za-z0-9_+.-])[A-Za-z]:(?:\\|/(?!/))[^\s\"'`<>]*"
@@ -172,14 +180,7 @@ def redact_text(text: str) -> str:
     out = _WIN_DRIVE_RE.sub(REDACTED_PLACEHOLDER, out)
     out = _UNC_PATH_RE.sub(REDACTED_PLACEHOLDER, out)
 
-    def _replace_unix_path(match: re.Match[str]) -> str:
-        matched = match.group(0)
-        first_seg = matched.strip("/").split("/", 1)[0]
-        if first_seg in _ALLOWED_CONTAINER_ROOTS or "<" in matched:
-            return matched
-        return REDACTED_PLACEHOLDER
-
-    out = _UNIX_HOST_PATH_RE.sub(_replace_unix_path, out)
+    out = _UNIX_HOST_PATH_RE.sub(REDACTED_PLACEHOLDER, out)
     out = _LOOPBACK_PROXY_RE.sub(REDACTED_PLACEHOLDER, out)
     out = _RFC1918_RE.sub(REDACTED_PLACEHOLDER, out)
     out = _CN_MOBILE_RE.sub(REDACTED_PLACEHOLDER, out)
@@ -208,12 +209,19 @@ def _redact_value(value: object) -> object:
     return value
 
 
+def _is_sensitive_key_name(key: str) -> bool:
+    low = key.strip().lower()
+    if low in _SENSITIVE_KEY_NAMES:
+        return True
+    return bool(_SENSITIVE_KEY_SUFFIX_RE.search(low))
+
+
 def redact_mapping(mapping: Mapping[str, object]) -> dict[str, object]:
     """Recursively redact sensitive keys and string values in a mapping."""
     result: dict[str, object] = {}
     for key, val in mapping.items():
         key_str = str(key)
-        if key_str.lower() in _SENSITIVE_KEY_NAMES:
+        if _is_sensitive_key_name(key_str):
             result[key_str] = REDACTED_PLACEHOLDER
         else:
             result[key_str] = _redact_value(val)
@@ -232,7 +240,20 @@ def contains_sensitive_data(text: str) -> list[str]:
         categories.add("api_key")
     if _PEM_LINE_RE.search(text):
         categories.add("pem_key")
-    if _URL_CRED_RE.search(text):
+    if any(
+        not m.group(0).endswith(REDACTED_PLACEHOLDER)
+        for m in _BEARER_RE.finditer(text)
+    ):
+        categories.add("bearer_token")
+    if any(
+        m.group(2) != REDACTED_PLACEHOLDER and not _HEX_40_OR_64_RE.match(m.group(2))
+        for m in _CRED_ASSIGN_RE.finditer(text)
+    ):
+        categories.add("credential_assignment")
+    if any(
+        m.group(2) not in {REDACTED_PLACEHOLDER, "%5BREDACTED%5D"}
+        for m in _URL_CRED_RE.finditer(text)
+    ):
         categories.add("url_credentials")
     if any(
         m.group(2) not in {REDACTED_PLACEHOLDER, "%5BREDACTED%5D"}

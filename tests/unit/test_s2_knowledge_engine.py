@@ -636,3 +636,48 @@ def test_ingest_lineage_abort_vs_drop_post_cutoff_e2e(
     assert {t.triplet_id for t in batch.triplets} == {"t_pre", "t_extra"}
     multi_hits = KnowledgeRetriever(db_multi).retrieve_for_slice("multi_seed_token_probe", limit=5)
     assert [hit.triplet_id for hit in multi_hits] == ["t_extra"]
+
+
+def test_batch4_retriever_unicode_cjk_query_and_diff_sanitizer_html_and_ids(
+    tmp_path: Path,
+) -> None:
+    """DEF-040: FTS5 supports Unicode/CJK queries; DiffSanitizer scrubs arxiv /html/ and IDs."""
+    sanitizer = DiffSanitizer()
+    node = _make_node(
+        "gpt4o_lineage_node",
+        published_date="2025-05-01",
+        source_concept="See https://arxiv.org/html/2501.12345v1 for details",
+    )
+    triplet = _make_triplet(
+        "claude_triplet_1",
+        parent_node_id="gpt4o_lineage_node",
+        child_node_id="gpt4o_lineage_node",
+        problem_slice="小目标漏检 dense crowd occlusion",
+        mechanism_delta="高分辨率多尺度特征融合 pyramid fusion",
+        published_date="2025-05-02",
+    )
+    batch = sanitizer.ingest_batch([node], [triplet], "2026-01-01")
+    san_node = batch.nodes[0]
+    san_triplet = batch.triplets[0]
+
+    assert "arxiv" not in san_node.source_concept.lower()
+    assert "2501.12345" not in san_node.source_concept
+    assert "gpt" not in san_node.node_id.lower()
+    assert "claude" not in san_triplet.triplet_id.lower()
+    assert san_triplet.parent_node_id == san_node.node_id
+
+    db_path = tmp_path / "cjk_fts.sqlite"
+    retriever = KnowledgeRetriever(db_path)
+    assert retriever.index_batch(batch) == 1
+    assert retriever.index_batch(batch) == 1
+
+    cjk_hits, total = retriever.query_for_slice("小目标漏检", limit=5)
+    assert total == 1
+    assert len(cjk_hits) == 1
+    assert cjk_hits[0].triplet_id == san_triplet.triplet_id
+
+    with sqlite3.connect(db_path) as conn:
+        uv = conn.execute("PRAGMA user_version;").fetchone()[0]
+        fts_count = conn.execute("SELECT COUNT(*) FROM evolution_triplets_fts;").fetchone()[0]
+    assert int(uv) == 1
+    assert int(fts_count) == 1
