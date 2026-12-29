@@ -168,6 +168,7 @@ def analyze_external_repo(
     services: Annotated[ApiServices, Depends(get_services)],
 ) -> ApiResponse[ExternalRepoAnalyzeResponse]:
     """Analyze a cloned training repo once via Part 1 Skill+CLI+Schema to route Track A/B."""
+    services.check_rate_limit("external_repos:analyze", max_requests=60, window_sec=60.0)
     validate_live_execution_gate(
         mock=body.mock,
         confirm_live=body.confirm_live,
@@ -212,7 +213,10 @@ def analyze_external_repo(
         run_budget_usd=(body.run_budget_usd if not body.mock else None),
     )
     ledger = services.get_ledger(resolved_cfg)
-    harness_registry = HarnessRegistry(ws_root, services.config.repo_root)
+    harness_dirs = {tid: tspec.harness_dir for tid, tspec in resolved_cfg.tracks.items()}
+    harness_registry = HarnessRegistry(
+        ws_root, services.config.repo_root, harness_dirs=harness_dirs
+    )
     active_harness = harness_registry.init_or_open(TrackId.TRACK_A)
     harness_files = harness_registry.load_harness(TrackId.TRACK_A, active_harness)
 
@@ -274,16 +278,6 @@ def register_external_repo(
     services: Annotated[ApiServices, Depends(get_services)],
 ) -> ApiResponse[ExternalRepoStatusItem]:
     """Register or update an external GitHub training repository mount specification."""
-    existing = _load_user_external_repos_registry(services).get(body.spec.repo_id)
-    if (
-        existing is not None
-        and existing.pipeline_status == "codified_locked"
-        and not body.unlock_codified
-    ):
-        raise ReadOnlyViolationError(
-            f"External repo {body.spec.repo_id!r} pipeline is codified_locked "
-            f"(sha256={existing.codified_profile_sha256}); pass unlock_codified=True to overwrite"
-        )
     adapter = ExternalRepoAdapter()
     mounted, valid, issues = adapter.validate_mount(body.spec, services.config.repo_root)
     if mounted:
@@ -297,7 +291,21 @@ def register_external_repo(
                 f"External repo {body.spec.repo_id!r} rejected by license policy: "
                 f"{'; '.join(policy_issues)}"
             )
-    _save_registered_external_repo(services, body.spec)
+    with EXTERNAL_REPO_REGISTRY_LOCK:
+        registry = _load_user_external_repos_registry(services)
+        existing = registry.get(body.spec.repo_id)
+        if (
+            existing is not None
+            and existing.pipeline_status == "codified_locked"
+            and not body.unlock_codified
+        ):
+            raise ReadOnlyViolationError(
+                f"External repo {body.spec.repo_id!r} pipeline is codified_locked "
+                f"(sha256={existing.codified_profile_sha256}); pass unlock_codified=True "
+                "to overwrite"
+            )
+        registry[body.spec.repo_id] = body.spec
+        _write_user_external_repos_registry(services, registry)
     builtins = _load_builtin_external_repos(services)
     return make_api_response(
         request,
@@ -319,36 +327,39 @@ def codify_external_repo(
     services: Annotated[ApiServices, Depends(get_services)],
 ) -> ApiResponse[ExternalRepoCodifyResponse]:
     """Scaffold missing EVOLVE-BLOCK recipes, validate mount, and lock codified SHA-256."""
-    merged = _load_merged_external_repos(services)
-    if repo_id not in merged:
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "NOT_FOUND", "message": f"Unknown external repo {repo_id!r}"},
-        )
-    spec = merged[repo_id]
-    if (
-        spec.pipeline_status == "codified_locked"
-        and spec.codified_profile_sha256 is not None
-        and not body.force_recodify
-    ):
-        return make_api_response(
-            request,
-            ExternalRepoCodifyResponse(
-                repo_id=repo_id,
-                pipeline_status="codified_locked",
-                codified_profile_sha256=spec.codified_profile_sha256,
-                created_files=(),
-                spec=spec,
-            ),
-        )
+    with EXTERNAL_REPO_REGISTRY_LOCK:
+        merged = _load_merged_external_repos(services)
+        if repo_id not in merged:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "NOT_FOUND", "message": f"Unknown external repo {repo_id!r}"},
+            )
+        spec = merged[repo_id]
+        if (
+            spec.pipeline_status == "codified_locked"
+            and spec.codified_profile_sha256 is not None
+            and not body.force_recodify
+        ):
+            return make_api_response(
+                request,
+                ExternalRepoCodifyResponse(
+                    repo_id=repo_id,
+                    pipeline_status="codified_locked",
+                    codified_profile_sha256=spec.codified_profile_sha256,
+                    created_files=(),
+                    spec=spec,
+                ),
+            )
 
-    adapter = ExternalRepoAdapter()
-    locked_spec, created_files = adapter.codify_repo_pipeline(
-        spec,
-        services.config.repo_root,
-        scaffold_missing_recipes=body.scaffold_missing_recipes,
-    )
-    _save_registered_external_repo(services, locked_spec)
+        adapter = ExternalRepoAdapter()
+        locked_spec, created_files = adapter.codify_repo_pipeline(
+            spec,
+            services.config.repo_root,
+            scaffold_missing_recipes=body.scaffold_missing_recipes,
+        )
+        registry = _load_user_external_repos_registry(services)
+        registry[locked_spec.repo_id] = locked_spec
+        _write_user_external_repos_registry(services, registry)
     assert locked_spec.codified_profile_sha256 is not None
     return make_api_response(
         request,
@@ -373,6 +384,10 @@ def delete_external_repo(
     with EXTERNAL_REPO_REGISTRY_LOCK:
         registry = _load_user_external_repos_registry(services)
         if repo_id in registry:
+            if registry[repo_id].pipeline_status == "codified_locked":
+                raise ReadOnlyViolationError(
+                    f"External repo {repo_id!r} is codified_locked; unlock it before deleting"
+                )
             del registry[repo_id]
             _write_user_external_repos_registry(services, registry)
             return make_api_response(

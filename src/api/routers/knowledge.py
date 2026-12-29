@@ -51,8 +51,9 @@ def get_knowledge_stats(
             ),
         )
 
-    with contextlib.closing(sqlite3.connect(kdb_path)) as conn:
+    with contextlib.closing(sqlite3.connect(kdb_path, timeout=30.0)) as conn:
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=30000;")
         table_row = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='evolution_triplets';"
         ).fetchone()

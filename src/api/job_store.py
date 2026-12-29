@@ -60,7 +60,13 @@ _SCHEMA_SQL: tuple[str, ...] = (
     CREATE INDEX IF NOT EXISTS idx_api_job_events_job_seq
         ON api_job_events(job_id, event_id);
     """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_api_jobs_status_kind_created
+        ON api_jobs(status, kind, created_utc DESC);
+    """,
 )
+
+_TERMINAL_STATUSES: frozenset[str] = frozenset({"succeeded", "failed", "cancelled"})
 
 
 class JobConflictError(Exception):
@@ -141,6 +147,7 @@ class ApiJobStore:
         with closing(self._connect()) as conn, conn:
             for ddl in _SCHEMA_SQL:
                 conn.execute(ddl)
+            conn.execute("PRAGMA user_version = 1;")
 
     def _insert_event_with_conn(
         self,
@@ -191,7 +198,7 @@ class ApiJobStore:
             if lock_key is not None:
                 conflict = conn.execute(
                     """
-                    SELECT job_id FROM api_jobs
+                    SELECT job_id, lock_key FROM api_jobs
                     WHERE lock_key = ? AND status IN ('queued', 'running')
                     LIMIT 1;
                     """,
@@ -200,6 +207,52 @@ class ApiJobStore:
                 if conflict is not None:
                     raise JobConflictError(
                         active_job_id=str(conflict["job_id"]),
+                        lock_key=str(conflict["lock_key"]),
+                    )
+            if kind in {"track_baseline", "track_run"} and track_val is not None:
+                track_conflict = conn.execute(
+                    """
+                    SELECT job_id, lock_key FROM api_jobs
+                    WHERE track_id = ?
+                      AND kind IN ('track_baseline', 'track_run')
+                      AND status IN ('queued', 'running')
+                    LIMIT 1;
+                    """,
+                    (track_val,),
+                ).fetchone()
+                if track_conflict is not None:
+                    raise JobConflictError(
+                        active_job_id=str(track_conflict["job_id"]),
+                        lock_key=str(track_conflict["lock_key"] or lock_key or track_val),
+                    )
+            if kind == "external_repo_run" and benchmark_id is not None:
+                ext_conflict = conn.execute(
+                    """
+                    SELECT job_id, lock_key FROM api_jobs
+                    WHERE kind = 'external_repo_run'
+                      AND benchmark_id = ?
+                      AND status IN ('queued', 'running')
+                    LIMIT 1;
+                    """,
+                    (benchmark_id,),
+                ).fetchone()
+                if ext_conflict is not None:
+                    raise JobConflictError(
+                        active_job_id=str(ext_conflict["job_id"]),
+                        lock_key=str(ext_conflict["lock_key"] or lock_key or benchmark_id),
+                    )
+            if lock_key == "gpu:exclusive":
+                gpu_conflict = conn.execute(
+                    """
+                    SELECT job_id, lock_key FROM api_jobs
+                    WHERE kind IN ('track_baseline', 'track_run', 'external_repo_run')
+                      AND status IN ('queued', 'running')
+                    LIMIT 1;
+                    """,
+                ).fetchone()
+                if gpu_conflict is not None:
+                    raise JobConflictError(
+                        active_job_id=str(gpu_conflict["job_id"]),
                         lock_key=lock_key,
                     )
 
@@ -252,32 +305,35 @@ class ApiJobStore:
             row = conn.execute("SELECT * FROM api_jobs WHERE job_id = ?;", (job_id,)).fetchone()
             if row is None:
                 raise KeyError(f"Job {job_id!r} not found")
-            if bool(int(row["cancel_requested"])) or str(row["status"]) == "cancelled":
+            current_status = str(row["status"])
+            if current_status in _TERMINAL_STATUSES:
+                conn.execute("COMMIT;")
+                return _row_to_job(row)
+            if bool(int(row["cancel_requested"])):
                 conn.execute(
                     """
                     UPDATE api_jobs
                     SET status = 'cancelled', cancel_requested = 1,
                         progress_message = 'Cancelled before start',
                         finished_utc = COALESCE(finished_utc, ?)
-                    WHERE job_id = ?;
+                    WHERE job_id = ? AND status NOT IN ('succeeded', 'failed', 'cancelled');
                     """,
                     (now, job_id),
                 )
-                if str(row["status"]) != "cancelled":
-                    self._insert_event_with_conn(
-                        conn,
-                        job_id=job_id,
-                        event_type="cancelled",
-                        payload={"status": "cancelled", "message": "Cancelled before start"},
-                        created_utc=now,
-                    )
+                self._insert_event_with_conn(
+                    conn,
+                    job_id=job_id,
+                    event_type="cancelled",
+                    payload={"status": "cancelled", "message": "Cancelled before start"},
+                    created_utc=now,
+                )
             else:
                 conn.execute(
                     """
                     UPDATE api_jobs
                     SET status = 'running', started_utc = COALESCE(started_utc, ?),
                         progress_message = ?
-                    WHERE job_id = ?;
+                    WHERE job_id = ? AND status = 'queued';
                     """,
                     (now, message, job_id),
                 )
@@ -378,7 +434,7 @@ class ApiJobStore:
         result_payload: Mapping[str, object],
         message: str = "Job succeeded",
     ) -> JobRecord:
-        """Mark job succeeded with result_payload and emit terminal succeeded event."""
+        """Mark job succeeded with result_payload unless already in a terminal state."""
         now = _utc_now_iso()
         res_dict = dict(result_payload)
         res_json = json.dumps(res_dict, sort_keys=True, ensure_ascii=True)
@@ -386,30 +442,32 @@ class ApiJobStore:
         try:
             conn.isolation_level = None
             conn.execute("BEGIN IMMEDIATE;")
-            conn.execute(
+            cur = conn.execute(
                 """
                 UPDATE api_jobs
                 SET status = 'succeeded', progress = 1.0, progress_message = ?,
                     result_payload_json = ?, finished_utc = ?
-                WHERE job_id = ?;
+                WHERE job_id = ? AND status NOT IN ('succeeded', 'failed', 'cancelled');
                 """,
                 (message, res_json, now, job_id),
             )
-            self._insert_event_with_conn(
-                conn,
-                job_id=job_id,
-                event_type="succeeded",
-                payload={
-                    "status": "succeeded",
-                    "progress": 1.0,
-                    "message": message,
-                    "result": res_dict,
-                },
-                created_utc=now,
-            )
+            if cur.rowcount > 0:
+                self._insert_event_with_conn(
+                    conn,
+                    job_id=job_id,
+                    event_type="succeeded",
+                    payload={
+                        "status": "succeeded",
+                        "progress": 1.0,
+                        "message": message,
+                        "result": res_dict,
+                    },
+                    created_utc=now,
+                )
             row = conn.execute("SELECT * FROM api_jobs WHERE job_id = ?;", (job_id,)).fetchone()
             conn.execute("COMMIT;")
-            assert row is not None
+            if row is None:
+                raise KeyError(f"Job {job_id!r} not found")
             return _row_to_job(row)
         except Exception:
             if conn.in_transaction:
@@ -424,7 +482,7 @@ class ApiJobStore:
         error: ApiErrorDetail,
         message: str | None = None,
     ) -> JobRecord:
-        """Mark job failed with sanitized ApiErrorDetail and emit terminal failed event."""
+        """Mark job failed with sanitized ApiErrorDetail unless already terminal."""
         now = _utc_now_iso()
         msg = message if message is not None else error.message
         err_dict = error.model_dump(mode="json")
@@ -433,24 +491,26 @@ class ApiJobStore:
         try:
             conn.isolation_level = None
             conn.execute("BEGIN IMMEDIATE;")
-            conn.execute(
+            cur = conn.execute(
                 """
                 UPDATE api_jobs
                 SET status = 'failed', progress_message = ?, error_json = ?, finished_utc = ?
-                WHERE job_id = ?;
+                WHERE job_id = ? AND status NOT IN ('succeeded', 'failed', 'cancelled');
                 """,
                 (msg, err_json, now, job_id),
             )
-            self._insert_event_with_conn(
-                conn,
-                job_id=job_id,
-                event_type="failed",
-                payload={"status": "failed", "message": msg, "error": err_dict},
-                created_utc=now,
-            )
+            if cur.rowcount > 0:
+                self._insert_event_with_conn(
+                    conn,
+                    job_id=job_id,
+                    event_type="failed",
+                    payload={"status": "failed", "message": msg, "error": err_dict},
+                    created_utc=now,
+                )
             row = conn.execute("SELECT * FROM api_jobs WHERE job_id = ?;", (job_id,)).fetchone()
             conn.execute("COMMIT;")
-            assert row is not None
+            if row is None:
+                raise KeyError(f"Job {job_id!r} not found")
             return _row_to_job(row)
         except Exception:
             if conn.in_transaction:
@@ -521,7 +581,7 @@ class ApiJobStore:
             conn.close()
 
     def mark_cancelled(self, job_id: str, message: str = "Job cancelled") -> JobRecord:
-        """Finalize a running or queued job as cancelled with terminal cancelled event."""
+        """Finalize a running or queued job as cancelled unless already terminal."""
         now = _utc_now_iso()
         conn = self._connect()
         try:
@@ -530,23 +590,24 @@ class ApiJobStore:
             row = conn.execute("SELECT * FROM api_jobs WHERE job_id = ?;", (job_id,)).fetchone()
             if row is None:
                 raise KeyError(f"Job {job_id!r} not found")
-            if str(row["status"]) != "cancelled":
-                conn.execute(
+            if str(row["status"]) not in _TERMINAL_STATUSES:
+                cur = conn.execute(
                     """
                     UPDATE api_jobs
                     SET status = 'cancelled', cancel_requested = 1,
                         progress_message = ?, finished_utc = COALESCE(finished_utc, ?)
-                    WHERE job_id = ?;
+                    WHERE job_id = ? AND status NOT IN ('succeeded', 'failed', 'cancelled');
                     """,
                     (message, now, job_id),
                 )
-                self._insert_event_with_conn(
-                    conn,
-                    job_id=job_id,
-                    event_type="cancelled",
-                    payload={"status": "cancelled", "message": message},
-                    created_utc=now,
-                )
+                if cur.rowcount > 0:
+                    self._insert_event_with_conn(
+                        conn,
+                        job_id=job_id,
+                        event_type="cancelled",
+                        payload={"status": "cancelled", "message": message},
+                        created_utc=now,
+                    )
             updated = conn.execute(
                 "SELECT * FROM api_jobs WHERE job_id = ?;",
                 (job_id,),
@@ -554,6 +615,44 @@ class ApiJobStore:
             conn.execute("COMMIT;")
             assert updated is not None
             return _row_to_job(updated)
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
+
+    def cancel_queued_on_shutdown(self, message: str = "Cancelled on server shutdown") -> int:
+        """Mark all queued jobs cancelled during graceful shutdown so none remain stranded."""
+        now = _utc_now_iso()
+        conn = self._connect()
+        try:
+            conn.isolation_level = None
+            conn.execute("BEGIN IMMEDIATE;")
+            queued_rows = conn.execute(
+                "SELECT job_id FROM api_jobs WHERE status = 'queued';"
+            ).fetchall()
+            for qrow in queued_rows:
+                jid = str(qrow["job_id"])
+                cur = conn.execute(
+                    """
+                    UPDATE api_jobs
+                    SET status = 'cancelled', cancel_requested = 1,
+                        progress_message = ?, finished_utc = ?
+                    WHERE job_id = ? AND status = 'queued';
+                    """,
+                    (message, now, jid),
+                )
+                if cur.rowcount > 0:
+                    self._insert_event_with_conn(
+                        conn,
+                        job_id=jid,
+                        event_type="cancelled",
+                        payload={"status": "cancelled", "message": message},
+                        created_utc=now,
+                    )
+            conn.execute("COMMIT;")
+            return len(queued_rows)
         except Exception:
             if conn.in_transaction:
                 conn.execute("ROLLBACK;")
@@ -650,6 +749,38 @@ class ApiJobStore:
                 (*params, limit, offset),
             ).fetchall()
         return [_row_to_job(r) for r in rows], total
+
+    def get_job_and_events(
+        self,
+        job_id: str,
+        *,
+        after_seq: int = 0,
+        limit: int = 500,
+    ) -> tuple[JobRecord | None, list[JobEventRecord]]:
+        """Read job status and pending events atomically over a single SQLite connection."""
+        with closing(self._connect()) as conn:
+            conn.isolation_level = None
+            conn.execute("BEGIN;")
+            try:
+                job_row = conn.execute(
+                    "SELECT * FROM api_jobs WHERE job_id = ?;",
+                    (job_id,),
+                ).fetchone()
+                if job_row is None:
+                    return None, []
+                event_rows = conn.execute(
+                    """
+                    SELECT * FROM api_job_events
+                    WHERE job_id = ? AND event_id > ?
+                    ORDER BY event_id ASC
+                    LIMIT ?;
+                    """,
+                    (job_id, max(0, after_seq), max(1, limit)),
+                ).fetchall()
+                return _row_to_job(job_row), [_row_to_event(r) for r in event_rows]
+            finally:
+                if conn.in_transaction:
+                    conn.execute("COMMIT;")
 
     def list_events(
         self,

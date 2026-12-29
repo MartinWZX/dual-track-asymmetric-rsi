@@ -201,9 +201,15 @@ def evaluate_meta_revision(
         raise KeyError(f"Unknown benchmark {body.benchmark_id!r}")
     bench = benches.benchmarks[body.benchmark_id]
     if bench.track_id != body.track_id:
-        raise ValueError(
-            f"Benchmark {body.benchmark_id!r} belongs to {bench.track_id.value}, "
-            f"not {body.track_id.value}"
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "BENCHMARK_TRACK_MISMATCH",
+                "message": (
+                    f"Benchmark {body.benchmark_id!r} belongs to {bench.track_id.value}, "
+                    f"not {body.track_id.value}"
+                ),
+            },
         )
     ledger = services.get_ledger(sys_cfg)
     evolver, _ = services.build_meta_evolver(sys_cfg, ledger)

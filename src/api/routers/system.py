@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import importlib.util
 import shutil
-from typing import Annotated
+import subprocess
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Request
 
@@ -30,15 +33,56 @@ from src.runtime.sandbox_runner import verify_eval_manifest
 router = APIRouter(prefix="/api/v1", tags=["system"])
 
 
+def _probe_gpu_available() -> bool:
+    """Return True only when an actual GPU driver/device responds cleanly."""
+    if importlib.util.find_spec("pynvml") is not None:
+        with contextlib.suppress(Exception):
+            nvml = importlib.import_module("pynvml")
+            init_fn = getattr(nvml, "nvmlInit", None)
+            if callable(init_fn):
+                init_fn()
+                try:
+                    count_fn = getattr(nvml, "nvmlDeviceGetCount", None)
+                    if callable(count_fn):
+                        raw = count_fn()
+                        if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+                            return True
+                finally:
+                    shutdown_fn = getattr(nvml, "nvmlShutdown", None)
+                    if callable(shutdown_fn):
+                        with contextlib.suppress(Exception):
+                            shutdown_fn()
+    nvidia_smi = shutil.which("nvidia-smi")
+    if nvidia_smi is not None:
+        try:
+            proc = subprocess.run(
+                [nvidia_smi, "-L"],
+                capture_output=True,
+                text=True,
+                timeout=3.0,
+                check=False,
+            )
+            return proc.returncode == 0 and bool(proc.stdout.strip())
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    return False
+
+
 @router.get("/health", response_model=ApiResponse[HealthResponse])
 def get_health(
     request: Request,
     services: Annotated[ApiServices, Depends(get_services)],
 ) -> ApiResponse[HealthResponse]:
     """Sole public liveness and non-secret runtime posture probe."""
+    services.check_rate_limit("system:health", max_requests=300, window_sec=60.0)
     sys_cfg, _, _, _ = services.load_effective_configs()
+    health_status: Literal["ok", "degraded"] = "ok"
+    try:
+        services.job_store.list_jobs(limit=1, offset=0)
+    except Exception:
+        health_status = "degraded"
     payload = HealthResponse(
-        status="ok",
+        status=health_status,
         version="0.1.0",
         runtime_profile=sys_cfg.runtime_profile,
         sandbox_mode=sys_cfg.sandbox_mode,
@@ -156,9 +200,7 @@ def get_env_status(
         name: (shutil.which(agent_spec.executable) is not None)
         for name, agent_spec in sorted(sys_cfg.local_cli_agents.items())
     }
-    gpu_available = bool(
-        importlib.util.find_spec("pynvml") is not None or shutil.which("nvidia-smi") is not None
-    )
+    gpu_available = _probe_gpu_available()
     webui_bundled = bool(
         services.config.web_dist_dir is not None
         and (services.config.web_dist_dir / "index.html").is_file()

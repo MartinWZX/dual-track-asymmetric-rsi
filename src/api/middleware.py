@@ -19,6 +19,12 @@ _SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"cache-control", b"no-store"),
 )
 
+_IMMUTABLE_ASSET_HEADERS: tuple[tuple[bytes, bytes], ...] = (
+    (b"x-content-type-options", b"nosniff"),
+    (b"x-frame-options", b"DENY"),
+    (b"cache-control", b"public, max-age=31536000, immutable"),
+)
+
 _BODYLESS_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -33,6 +39,10 @@ def _extract_header(headers: list[tuple[bytes, bytes]], name_lower: bytes) -> st
     return None
 
 
+def _extract_all_headers(headers: list[tuple[bytes, bytes]], name_lower: bytes) -> list[str]:
+    return [val.decode("latin-1").strip() for key, val in headers if key.lower() == name_lower]
+
+
 def _normalize_request_id(raw: str | None) -> str:
     if raw is not None and _REQUEST_ID_RE.match(raw):
         return raw
@@ -43,19 +53,10 @@ def _upsert_headers(
     raw_headers: list[tuple[bytes, bytes]],
     additions: tuple[tuple[bytes, bytes], ...],
 ) -> list[tuple[bytes, bytes]]:
-    by_lower: dict[bytes, tuple[bytes, bytes]] = {}
-    ordered_keys: list[bytes] = []
-    for k, v in raw_headers:
-        kl = k.lower()
-        if kl not in by_lower:
-            ordered_keys.append(kl)
-        by_lower[kl] = (k, v)
-    for k, v in additions:
-        kl = k.lower()
-        if kl not in by_lower:
-            ordered_keys.append(kl)
-        by_lower[kl] = (k, v)
-    return [by_lower[kl] for kl in ordered_keys]
+    replace_keys = {k.lower() for k, _ in additions}
+    preserved = [(k, v) for k, v in raw_headers if k.lower() not in replace_keys]
+    preserved.extend(additions)
+    return preserved
 
 
 async def _send_json_error(
@@ -107,7 +108,17 @@ class ApiGuardMiddleware:
         if isinstance(state, dict):
             state["request_id"] = request_id
 
-        content_length_raw = _extract_header(raw_headers, b"content-length")
+        content_length_vals = _extract_all_headers(raw_headers, b"content-length")
+        if len(content_length_vals) > 1:
+            await _send_json_error(
+                send,
+                status_code=400,
+                request_id=request_id,
+                code="BAD_REQUEST",
+                message="Duplicate Content-Length headers are forbidden",
+            )
+            return
+        content_length_raw = content_length_vals[0] if content_length_vals else None
         if content_length_raw is not None:
             try:
                 declared_len = int(content_length_raw)
@@ -197,13 +208,22 @@ class ApiGuardMiddleware:
 
             effective_receive = replay_receive
 
+        req_path = str(scope.get("path", ""))
+        is_immutable_asset = req_path.startswith("/assets/") and method in {"GET", "HEAD"}
+
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 existing = list(message.get("headers", []))
+                status_code = int(message.get("status", 200))
+                base_headers = (
+                    _IMMUTABLE_ASSET_HEADERS
+                    if (is_immutable_asset and status_code == 200)
+                    else _SECURITY_HEADERS
+                )
                 updated = _upsert_headers(
                     existing,
                     (
-                        *_SECURITY_HEADERS,
+                        *base_headers,
                         (b"x-request-id", request_id.encode("ascii")),
                     ),
                 )

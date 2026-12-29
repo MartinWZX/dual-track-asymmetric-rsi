@@ -511,6 +511,9 @@ class ExternalRepoMountSpec(StrictContractModel):
         payload = {
             "repo_id": self.repo_id,
             "track_id": self.track_id.value,
+            "local_path": self.local_path,
+            "git_ref": self.git_ref,
+            "license_spdx": self.license_spdx,
             "model_family": self.model_family,
             "train_entrypoint": list(self.train_entrypoint),
             "smoke_entrypoint": list(self.smoke_entrypoint) if self.smoke_entrypoint else None,

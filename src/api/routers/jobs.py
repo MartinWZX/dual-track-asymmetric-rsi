@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -100,6 +101,7 @@ def create_stream_ticket(
     services: Annotated[ApiServices, Depends(get_services)],
 ) -> ApiResponse[dict[str, object]]:
     """Issue a bounded single-use job-bound 30s ticket for EventSource SSE streaming."""
+    services.check_rate_limit("jobs:stream_ticket", max_requests=120, window_sec=60.0)
     job = services.job_store.get_job(job_id)
     if job is None:
         raise KeyError(f"Job {job_id!r} not found")
@@ -126,7 +128,12 @@ async def stream_job_sse(
     if job is None:
         raise KeyError(f"Job {job_id!r} not found")
 
-    effective_after = after_seq if after_seq is not None else last_event_id_query
+    if after_seq is not None and last_event_id_query is not None:
+        effective_after: int | None = max(after_seq, last_event_id_query)
+    elif after_seq is not None:
+        effective_after = after_seq
+    else:
+        effective_after = last_event_id_query
     try:
         cursor = parse_resume_seq(last_event_id=last_event_id, after_seq=effective_after)
     except ValueError as exc:
@@ -135,13 +142,29 @@ async def stream_job_sse(
             detail={"code": "INVALID_SSE_CURSOR", "message": str(exc)},
         ) from exc
 
+    if not services.acquire_sse_slot():
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "SSE_STREAM_LIMIT",
+                "message": "Too many concurrent SSE streams",
+            },
+        )
+
+    async def _guarded_stream() -> AsyncIterator[str]:
+        try:
+            async for frame in stream_job_events(
+                job_store=services.job_store,
+                job_id=job_id,
+                after_seq=cursor,
+                heartbeat_interval_sec=services.heartbeat_interval_sec,
+            ):
+                yield frame
+        finally:
+            services.release_sse_slot()
+
     return StreamingResponse(
-        stream_job_events(
-            job_store=services.job_store,
-            job_id=job_id,
-            after_seq=cursor,
-            heartbeat_interval_sec=services.heartbeat_interval_sec,
-        ),
+        _guarded_stream(),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-store",

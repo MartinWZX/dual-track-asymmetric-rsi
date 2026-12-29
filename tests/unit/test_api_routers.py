@@ -587,3 +587,57 @@ def test_webui_env_readiness_axis_file_and_external_repo_delete(tmp_path: Path) 
             headers=headers,
         )
         assert exp_mismatch.status_code == 400
+
+
+def test_batch6b_router_parity_export_bounds_and_profile_sha(tmp_path: Path) -> None:
+    """DEF-029/039: Check export subdir containment, profile_sha sensitivity, and SSE cursor."""
+    from src.api.app import create_app
+    from src.api.config import ApiConfig
+    from src.contracts.schemas.common import TrackId
+    from src.contracts.schemas.config import AxisSpec
+    from src.contracts.schemas.external_repo import ExternalRepoMountSpec
+
+    spec_a = ExternalRepoMountSpec(
+        repo_id="sha_test",
+        track_id=TrackId.TRACK_B,
+        display_name="SHA Test",
+        local_path="workspace/mounted_repos/repo_a",
+        train_entrypoint=("python", "train.py"),
+        mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("cfg.py",)),),
+    )
+    spec_b = spec_a.model_copy(update={"local_path": "workspace/mounted_repos/repo_b"})
+    assert spec_a.compute_profile_sha256() != spec_b.compute_profile_sha256()
+
+    repo = _build_isolated_repo(tmp_path)
+    app = create_app(ApiConfig(repo_root=repo, api_token=_TEST_TOKEN))
+    headers = {"Authorization": f"Bearer {_TEST_TOKEN}"}
+    with TestClient(app) as client:
+        # Cross-benchmark traversal in output_subdir blocked
+        bad_exp = client.post(
+            "/api/v1/tracks/track_a/export",
+            json={
+                "benchmark_id": "ci_mock_a",
+                "export_format": "native",
+                "output_subdir": "../ci_mock_b/pwn",
+            },
+            headers=headers,
+        )
+        assert bad_exp.status_code in {403, 422}
+
+        # Combined ?after_seq= and ?last_event_id= respects the max cursor
+        job = app.state.services.job_store.create_job(
+            kind="knowledge_ingest",
+            track_id=None,
+            benchmark_id=None,
+            lock_key=None,
+            request_payload={"mock": True},
+        )
+        ev2 = app.state.services.job_store.append_log(job.job_id, "step-2")
+        app.state.services.job_store.complete_job(job.job_id, {"ok": True}, "done")
+        sse_resp = client.get(
+            f"/api/v1/jobs/{job.job_id}/events?after_seq=1&last_event_id={ev2.event_id}",
+            headers=headers,
+        )
+        assert sse_resp.status_code == 200
+        assert "step-2" not in sse_resp.text
+        assert "event: succeeded" in sse_resp.text

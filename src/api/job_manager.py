@@ -304,12 +304,15 @@ class ApiJobManager:
         proc: subprocess.Popen[bytes] | subprocess.Popen[str],
     ) -> None:
         """Register an active child subprocess for process-tree termination on cancel."""
+        kill_now = False
         with self._lock:
             ev = self._cancel_events.get(job_id)
             if ev is not None and ev.is_set():
-                terminate_process_tree(proc)
-                return
-            self._active_procs[job_id] = proc
+                kill_now = True
+            else:
+                self._active_procs[job_id] = proc
+        if kill_now:
+            terminate_process_tree(proc)
 
     def unregister_process(self, job_id: str) -> None:
         """Unregister a finished child subprocess."""
@@ -410,7 +413,7 @@ class ApiJobManager:
             kind="knowledge_ingest",
             track_id=None,
             benchmark_id=None,
-            lock_key=None,
+            lock_key="knowledge:ingest",
             request_payload=req.model_dump(mode="json"),
         )
         cancel_ev = self._get_or_create_cancel_event(job.job_id)
@@ -627,7 +630,10 @@ class ApiJobManager:
 
             ledger = SqliteLedger(ledger_path)
             ratchet = IslandRatchet(workspace_root, self._repo_root)
-            harness_registry = HarnessRegistry(workspace_root, self._repo_root)
+            harness_dirs = {tid: spec.harness_dir for tid, spec in resolved_cfg.tracks.items()}
+            harness_registry = HarnessRegistry(
+                workspace_root, self._repo_root, harness_dirs=harness_dirs
+            )
             track_benchmarks = [
                 spec.benchmark_id
                 for spec in benches.benchmarks.values()
@@ -655,6 +661,7 @@ class ApiJobManager:
                 inputs_path=_resolve_repo_subpath(self._repo_root, bench.inputs_path),
                 mock=req.mock,
             )
+            self._check_cancelled(job_id, cancel_ev)
 
             self._store.append_progress(job_id, 0.85, "Evaluating predictions with pure judge")
             self._check_cancelled(job_id, cancel_ev)
@@ -701,6 +708,9 @@ class ApiJobManager:
         except _JobCancelledError:
             self._store.mark_cancelled(job_id, "Baseline evaluation cancelled")
         except (RsiBaseError, OSError, ValueError) as exc:
+            if cancel_ev.is_set():
+                self._store.mark_cancelled(job_id, "Baseline evaluation cancelled")
+                return
             self._store.fail_job(
                 job_id,
                 ApiErrorDetail(
@@ -709,6 +719,9 @@ class ApiJobManager:
                 ),
             )
         except Exception as exc:
+            if cancel_ev.is_set():
+                self._store.mark_cancelled(job_id, "Baseline evaluation cancelled")
+                return
             self._store.fail_job(
                 job_id,
                 ApiErrorDetail(
@@ -774,7 +787,10 @@ class ApiJobManager:
 
             ledger = SqliteLedger(ledger_path)
             ratchet = IslandRatchet(workspace_root, self._repo_root)
-            harness_registry = HarnessRegistry(workspace_root, self._repo_root)
+            harness_dirs = {tid: spec.harness_dir for tid, spec in resolved_cfg.tracks.items()}
+            harness_registry = HarnessRegistry(
+                workspace_root, self._repo_root, harness_dirs=harness_dirs
+            )
             track_benchmarks = [
                 spec.benchmark_id
                 for spec in benches.benchmarks.values()
@@ -856,6 +872,7 @@ class ApiJobManager:
                     island_id=req.island_id,
                     user_prompt=req.user_prompt,
                 )
+                self._check_cancelled(job_id, cancel_ev)
                 assert rep.experiment_id is not None
                 axis_id, base_score, delta, promoted, rolled_back = (
                     scheduler.get_last_round_comparison(track_id, req.benchmark_id)
@@ -902,6 +919,9 @@ class ApiJobManager:
         except _JobCancelledError:
             self._store.mark_cancelled(job_id, "RSI evolution run cancelled")
         except (RsiBaseError, OSError, ValueError) as exc:
+            if cancel_ev.is_set():
+                self._store.mark_cancelled(job_id, "RSI evolution run cancelled")
+                return
             self._store.fail_job(
                 job_id,
                 ApiErrorDetail(
@@ -910,6 +930,9 @@ class ApiJobManager:
                 ),
             )
         except Exception as exc:
+            if cancel_ev.is_set():
+                self._store.mark_cancelled(job_id, "RSI evolution run cancelled")
+                return
             self._store.fail_job(
                 job_id,
                 ApiErrorDetail(
@@ -966,7 +989,9 @@ class ApiJobManager:
             )
             confirm_seeds = spec.resource_constraints.confirm_seeds
             primary_seed = confirm_seeds[0] if confirm_seeds else None
-            baseline_commit = adapter.init_or_mirror_repo(spec, workspace_root, self._repo_root)
+            baseline_commit = adapter.init_or_mirror_repo(
+                spec, workspace_root, self._repo_root, allow_mock_seed=req.mock
+            )
             base_wt = adapter.prepare_generation_worktree(spec, workspace_root, 0, baseline_commit)
             base_run_dir = workspace_root / "external_repos" / spec.repo_id / "runs" / "gen-0"
             _base_tel, baseline_metrics = adapter.run_training_entrypoint(
@@ -978,11 +1003,15 @@ class ApiJobManager:
                 repo_root=self._repo_root,
                 seed=primary_seed,
             )
+            self._check_cancelled(job_id, cancel_ev)
 
             ledger = SqliteLedger(ledger_path)
             kdb_path = workspace_root / "knowledge.sqlite"
             retriever = KnowledgeRetriever(kdb_path) if kdb_path.is_file() else None
-            harness_registry = HarnessRegistry(workspace_root, self._repo_root)
+            harness_dirs = {tid: tspec.harness_dir for tid, tspec in resolved_cfg.tracks.items()}
+            harness_registry = HarnessRegistry(
+                workspace_root, self._repo_root, harness_dirs=harness_dirs
+            )
             active_harness = harness_registry.init_or_open(spec.track_id)
             harness_files = harness_registry.load_harness(spec.track_id, active_harness)
 
@@ -1190,6 +1219,7 @@ class ApiJobManager:
                     if primary_seed is not None:
                         seed_scores = (cand_metrics.primary_score,)
                 except ExternalTrainingFailure as exc:
+                    self._check_cancelled(job_id, cancel_ev)
                     valid = False
                     if exc.category == "smoke_failed":
                         smoke_passed = False
@@ -1205,6 +1235,7 @@ class ApiJobManager:
                         }
                     )
                 except (RuntimeError, ValueError, OSError) as exc:
+                    self._check_cancelled(job_id, cancel_ev)
                     valid = False
                     safe_msg = sanitize_text_for_api(str(exc), repo_root=self._repo_root)[:240]
                     failure_summary = f"category=runtime_error;detail={safe_msg}"
@@ -1212,10 +1243,12 @@ class ApiJobManager:
                         update={"error_buckets": {"train_runtime_error": 1}}
                     )
 
+                self._check_cancelled(job_id, cancel_ev)
+
                 if valid and not req.mock and len(confirm_seeds) >= 2:
                     raw_d = cand_metrics.primary_score - baseline_metrics.primary_score
                     eff_d = raw_d if spec.metrics_mapping.higher_is_better else -raw_d
-                    seed0_vetoes = adapter._evaluate_resource_vetoes(spec, cand_metrics)
+                    seed0_vetoes = adapter.evaluate_resource_vetoes(spec, cand_metrics)
                     if (
                         not seed0_vetoes
                         and eff_d > spec.resource_constraints.min_promotion_delta
@@ -1239,6 +1272,7 @@ class ApiJobManager:
                                 )
                                 collected.append(s_metrics.primary_score)
                             except ExternalTrainingFailure as exc:
+                                self._check_cancelled(job_id, cancel_ev)
                                 valid = False
                                 failure_summary = (
                                     f"category=confirm_seed_{extra_seed}_{exc.category}"
@@ -1247,6 +1281,17 @@ class ApiJobManager:
                                         if exc.redacted_log_tail
                                         else ""
                                     )
+                                )
+                                break
+                            except (RuntimeError, ValueError, OSError) as exc:
+                                self._check_cancelled(job_id, cancel_ev)
+                                valid = False
+                                safe_msg = sanitize_text_for_api(
+                                    str(exc), repo_root=self._repo_root
+                                )[:180]
+                                failure_summary = (
+                                    f"category=confirm_seed_{extra_seed}_runtime_error;"
+                                    f"detail={safe_msg}"
                                 )
                                 break
                         seed_scores = tuple(collected)
@@ -1332,6 +1377,7 @@ class ApiJobManager:
                 target_reached=any_target_reached,
                 hard_case_feedback=hard_case_feedback,
             )
+            self._check_cancelled(job_id, cancel_ev)
             # Auto-codify & lock once a live external repo pipeline completes successfully.
             if not req.mock and spec.pipeline_status != "codified_locked":
                 reg_path = workspace_root / "external_repos_registry.json"
@@ -1339,22 +1385,32 @@ class ApiJobManager:
                     if reg_path.is_file():
                         raw_reg = json.loads(reg_path.read_text(encoding="utf-8"))
                         if isinstance(raw_reg, dict) and spec.repo_id in raw_reg:
-                            locked = spec.model_copy(
-                                update={
-                                    "pipeline_status": "codified_locked",
-                                    "codified_profile_sha256": spec.compute_profile_sha256(),
-                                }
+                            latest_spec = ExternalRepoMountSpec.model_validate(
+                                raw_reg[spec.repo_id]
                             )
-                            raw_reg[spec.repo_id] = locked.model_dump(mode="json")
-                            atomic_write_json(reg_path, raw_reg)
+                            if latest_spec.pipeline_status != "codified_locked":
+                                locked = latest_spec.model_copy(
+                                    update={
+                                        "pipeline_status": "codified_locked",
+                                        "codified_profile_sha256": (
+                                            latest_spec.compute_profile_sha256()
+                                        ),
+                                    }
+                                )
+                                raw_reg[spec.repo_id] = locked.model_dump(mode="json")
+                                atomic_write_json(reg_path, raw_reg)
+            completed_gens = len(generations)
             self._store.complete_job(
                 job_id,
                 result.model_dump(mode="json"),
-                f"Completed {req.rounds} external generation(s) for {spec.repo_id}",
+                f"Completed {completed_gens} external generation(s) for {spec.repo_id}",
             )
         except _JobCancelledError:
             self._store.mark_cancelled(job_id, "External repo run cancelled")
         except (RsiBaseError, OSError, ValueError) as exc:
+            if cancel_ev.is_set():
+                self._store.mark_cancelled(job_id, "External repo run cancelled")
+                return
             self._store.fail_job(
                 job_id,
                 ApiErrorDetail(
@@ -1363,6 +1419,9 @@ class ApiJobManager:
                 ),
             )
         except Exception as exc:
+            if cancel_ev.is_set():
+                self._store.mark_cancelled(job_id, "External repo run cancelled")
+                return
             self._store.fail_job(
                 job_id,
                 ApiErrorDetail(
@@ -1384,6 +1443,7 @@ class ApiJobManager:
         for proc in procs:
             terminate_process_tree(proc)
         self._executor.shutdown(wait=True, cancel_futures=True)
+        self._store.cancel_queued_on_shutdown()
 
 
 __all__ = ["ApiJobManager"]

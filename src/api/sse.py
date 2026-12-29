@@ -53,13 +53,18 @@ async def stream_job_events(
     after_seq: int = 0,
     heartbeat_interval_sec: float = 15.0,
     poll_interval_sec: float = 0.05,
+    max_poll_interval_sec: float = 0.25,
 ) -> AsyncIterator[str]:
-    """Stream persisted job events from after_seq with heartbeat and clean terminal close."""
+    """Stream persisted job events from after_seq with single-connection polling & heartbeat."""
     cursor = max(0, after_seq)
     last_emit = time.monotonic()
+    current_poll = max(0.01, poll_interval_sec)
+    upper_poll = max(current_poll, max_poll_interval_sec)
 
     while True:
-        events = await asyncio.to_thread(job_store.list_events, job_id, after_seq=cursor)
+        job, events = await asyncio.to_thread(
+            job_store.get_job_and_events, job_id, after_seq=cursor
+        )
         for ev in events:
             yield format_sse_frame(
                 event_id=ev.event_id,
@@ -68,10 +73,10 @@ async def stream_job_events(
             )
             cursor = ev.event_id
             last_emit = time.monotonic()
+            current_poll = max(0.01, poll_interval_sec)
             if ev.event_type in _TERMINAL_STATUSES:
                 return
 
-        job = await asyncio.to_thread(job_store.get_job, job_id)
         if job is None:
             return
         if job.status in _TERMINAL_STATUSES:
@@ -103,7 +108,9 @@ async def stream_job_events(
             )
             last_emit = now
 
-        await asyncio.sleep(poll_interval_sec)
+        await asyncio.sleep(current_poll)
+        if not events:
+            current_poll = min(upper_poll, current_poll * 1.5)
 
 
 __all__ = ["format_sse_frame", "parse_resume_seq", "stream_job_events"]

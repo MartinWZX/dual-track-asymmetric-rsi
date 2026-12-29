@@ -176,6 +176,7 @@ def _read_frontier_axis_file(
         cwd=track_repo,
         capture_output=True,
         text=True,
+        timeout=30.0,
         check=False,
     )
     if ref_proc.returncode != 0:
@@ -189,6 +190,7 @@ def _read_frontier_axis_file(
         capture_output=True,
         text=True,
         encoding="utf-8",
+        timeout=30.0,
         check=False,
     )
     if show_proc.returncode != 0:
@@ -343,6 +345,18 @@ def export_track_model(
     services: Annotated[ApiServices, Depends(get_services)],
 ) -> ApiResponse[TrackExportResponse]:
     """Directly export converged frontier artifacts for a track/benchmark (no optimization)."""
+    if body.export_format != "native":
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "UNSUPPORTED_EXPORT_FORMAT",
+                "message": (
+                    f"Built-in surrogate track {track_id!r} supports only export_format='native'; "
+                    f"got {body.export_format!r}. Use an external repository export_entrypoint "
+                    "for ONNX/SafeTensors/GGUF weight exports."
+                ),
+            },
+        )
     sys_cfg, benches, _, _ = services.load_effective_configs()
     tid = services.resolve_track_id(track_id, sys_cfg)
     _validate_track_benchmark(benches=benches, track_id=tid, benchmark_id=body.benchmark_id)
@@ -358,20 +372,24 @@ def export_track_model(
             cwd=track_repo,
             capture_output=True,
             text=True,
+            timeout=30.0,
             check=False,
         )
         if ref_proc.returncode == 0 and ref_proc.stdout.strip():
             commit_hash = ref_proc.stdout.strip()
 
     exports_root = (ws_root / "exports").resolve()
+    bench_exports_root = (exports_root / tid.value / body.benchmark_id).resolve()
     subdir = (
         body.output_subdir.strip()
         if (body.output_subdir and body.output_subdir.strip())
         else commit_hash[:12]
     )
-    export_dir = (exports_root / tid.value / body.benchmark_id / subdir).resolve()
-    if not export_dir.is_relative_to(exports_root):
-        raise ReadOnlyViolationError(f"Export output_subdir escaped exports root: {subdir!r}")
+    export_dir = (bench_exports_root / subdir).resolve()
+    if not export_dir.is_relative_to(bench_exports_root):
+        raise ReadOnlyViolationError(
+            f"Export output_subdir escaped benchmark export root: {subdir!r}"
+        )
     export_dir.mkdir(parents=True, exist_ok=True)
 
     exported_files: list[str] = []
@@ -384,6 +402,7 @@ def export_track_model(
                     ["git", "show", f"{commit_hash}:{rel_file}"],
                     cwd=track_repo,
                     capture_output=True,
+                    timeout=30.0,
                     check=False,
                 )
                 if show_proc.returncode == 0:
@@ -402,9 +421,12 @@ def export_track_model(
 
     ledger = services.get_ledger(sys_cfg)
     frontier_groups = ledger.get_pareto_frontier(track_id=tid, benchmark_id=body.benchmark_id)
-    best_score: float | None = None
-    if frontier_groups and frontier_groups[0].frontier_experiments:
-        best_score = frontier_groups[0].frontier_experiments[0].primary_score
+    all_frontier = [
+        exp for group in frontier_groups for exp in group.frontier_experiments
+    ]
+    best_score: float | None = (
+        max(exp.primary_score for exp in all_frontier) if all_frontier else None
+    )
 
     manifest_payload = {
         "track_id": tid.value,

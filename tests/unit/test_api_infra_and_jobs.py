@@ -642,3 +642,80 @@ def test_sse_drains_over_1000_events_and_cancel_kills_monitor_subprocess(tmp_pat
         assert tel.exit_code != 0
     finally:
         mgr.shutdown()
+
+
+def test_batch6a_api_config_middleware_job_store_and_sse_hardening(tmp_path: Path) -> None:
+    """DEF-010/015/034/035/038/039/046/047: Hardened config, locks, middleware, and SSE."""
+    from src.api.app import create_app
+    from src.api.config import ApiConfig
+    from src.api.job_store import ApiJobStore, JobConflictError
+    from src.contracts.schemas.common import TrackId
+
+    repo = _build_isolated_repo(tmp_path)
+
+    # 1. Empty env port/body fall back cleanly; CORS origin with path/trailing slash rejected
+    cfg_empty_env = ApiConfig.from_env(
+        repo,
+        environ={
+            "RSI_API_PORT": "",
+            "RSI_API_MAX_BODY_BYTES": "",
+            "RSI_API_HOST": "",
+            "RSI_API_TOKEN": "",
+        },
+    )
+    assert cfg_empty_env.port == 8000
+    assert cfg_empty_env.max_body_bytes == 1_048_576
+    assert cfg_empty_env.host == "localhost"
+
+    with pytest.raises(ValueError, match="CORS origin"):
+        ApiConfig(repo_root=repo, cors_origins=("https://example.com/",))
+    with pytest.raises(ValueError, match="CORS origin"):
+        ApiConfig(repo_root=repo, cors_origins=("https://example.com/subpath",))
+
+    # 2. ApiJobStore PRAGMA user_version=1, same-track cross-benchmark lock, shutdown cancel
+    db_path = tmp_path / "batch6_jobs.sqlite"
+    store = ApiJobStore(db_path)
+    with sqlite3.connect(db_path) as conn:
+        uv = conn.execute("PRAGMA user_version;").fetchone()[0]
+    assert int(uv) == 1
+
+    j1 = store.create_job(
+        kind="track_run",
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        lock_key="track:track_a:ci_mock_a",
+        request_payload={"mock": True},
+    )
+    with pytest.raises(JobConflictError):
+        store.create_job(
+            kind="track_run",
+            track_id=TrackId.TRACK_A,
+            benchmark_id="ood_bench_llm",
+            lock_key="track:track_a:ood_bench_llm",
+            request_payload={"mock": True},
+        )
+    cancelled_n = store.cancel_queued_on_shutdown()
+    assert cancelled_n == 1
+    j1_after = store.get_job(j1.job_id)
+    assert j1_after is not None and j1_after.status == "cancelled"
+
+    # 3. Invalid SSE stream ticket returns clear INVALID_STREAM_TICKET error
+    dist_dir = tmp_path / "dist"
+    (dist_dir / "assets").mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<html>ok</html>\n", encoding="utf-8")
+    (dist_dir / "assets" / "app.js").write_text("console.info('ok');\n", encoding="utf-8")
+    app = create_app(
+        ApiConfig(repo_root=repo, api_token=_TEST_TOKEN, web_dist_dir=dist_dir)
+    )
+    with TestClient(app) as client:
+        bad_ticket = client.get("/api/v1/jobs/job-missing/events?ticket=bogus")
+        assert bad_ticket.status_code == 401
+        assert bad_ticket.json()["error"]["code"] == "INVALID_STREAM_TICKET"
+
+        asset_resp = client.get("/assets/app.js")
+        assert asset_resp.status_code == 200
+        assert "immutable" in asset_resp.headers["Cache-Control"]
+
+        spa_dot = client.get("/jobs/job.v1")
+        assert spa_dot.status_code == 200
+        assert "ok" in spa_dot.text

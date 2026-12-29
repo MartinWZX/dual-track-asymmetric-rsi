@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -56,9 +58,36 @@ _HTTP_STATUS_CODES: dict[int, str] = {
     409: "CONFLICT",
     413: "PAYLOAD_TOO_LARGE",
     422: "VALIDATION_ERROR",
+    429: "RATE_LIMITED",
     500: "INTERNAL_ERROR",
     502: "BAD_GATEWAY",
 }
+
+_STATIC_ASSET_SUFFIXES: frozenset[str] = frozenset(
+    {
+        ".js",
+        ".mjs",
+        ".css",
+        ".map",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".svg",
+        ".ico",
+        ".webp",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".eot",
+        ".json",
+        ".txt",
+        ".xml",
+        ".wasm",
+    }
+)
+
+_logger = logging.getLogger(__name__)
 
 
 def _error_response(
@@ -156,7 +185,7 @@ def create_app(
         try:
             yield
         finally:
-            services.job_manager.shutdown()
+            await asyncio.to_thread(services.job_manager.shutdown)
 
     app = FastAPI(
         title="Dual-Track Asymmetric RSI Control Plane",
@@ -234,21 +263,26 @@ def create_app(
             repo_root=resolved_cfg.repo_root,
         )
 
-    # Layer 4: Catch-all unhandled exception -> redacted 500
+    # Layer 4: Catch-all unhandled exception -> logged + generic redacted 500
     @app.exception_handler(Exception)
     async def _unhandled_exception_handler(
         request: Request,
         exc: Exception,
     ) -> JSONResponse:
-        safe_summary = sanitize_text_for_api(str(exc), repo_root=resolved_cfg.repo_root)
+        req_id = resolve_request_id(request)
+        _logger.exception("Unhandled API exception request_id=%s", req_id)
         return _error_response(
             request,
             status_code=500,
             code="INTERNAL_ERROR",
-            message=f"Internal server error: {safe_summary}" if safe_summary else "Internal error",
+            message="Internal server error",
             details={},
             repo_root=resolved_cfg.repo_root,
         )
+
+    # Register ApiGuardMiddleware BEFORE CORSMiddleware so CORSMiddleware sits outermost
+    # and attaches CORS headers even on 400/413 guard responses.
+    app.add_middleware(ApiGuardMiddleware, max_body_bytes=resolved_cfg.max_body_bytes)
 
     if resolved_cfg.cors_origins:
         app.add_middleware(
@@ -259,9 +293,6 @@ def create_app(
             allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Last-Event-ID"],
             expose_headers=["X-Request-ID"],
         )
-
-    # Outermost pure ASGI middleware (request_id, security headers, 413 body cap)
-    app.add_middleware(ApiGuardMiddleware, max_body_bytes=resolved_cfg.max_body_bytes)
 
     app.include_router(system_router)
     app.include_router(knowledge_router)
@@ -303,6 +334,17 @@ def create_app(
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def _serve_webui_spa(full_path: str) -> FileResponse:
+            if "\x00" in full_path or "\\" in full_path:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "BAD_REQUEST", "message": "Malformed path"},
+                )
+            parts = Path(full_path).parts if full_path else ()
+            if ".." in parts:
+                raise HTTPException(
+                    status_code=404,
+                    detail={"code": "NOT_FOUND", "message": "Route not found"},
+                )
             if (
                 full_path == "api"
                 or full_path.startswith(("api/", "docs/", "redoc/"))
@@ -312,18 +354,16 @@ def create_app(
                     status_code=404,
                     detail={"code": "NOT_FOUND", "message": f"Route /{full_path} not found"},
                 )
-            if full_path and "\x00" not in full_path and "\\" not in full_path:
-                parts = Path(full_path).parts
-                if ".." not in parts:
-                    raw_candidate = dist_root / full_path
-                    if not raw_candidate.is_symlink():
-                        resolved_candidate = raw_candidate.resolve()
-                        if (
-                            resolved_candidate.is_relative_to(dist_root)
-                            and resolved_candidate.is_file()
-                        ):
-                            return FileResponse(resolved_candidate)
-                if "." in Path(full_path).name:
+            if full_path:
+                raw_candidate = dist_root / full_path
+                if not raw_candidate.is_symlink():
+                    resolved_candidate = raw_candidate.resolve()
+                    if (
+                        resolved_candidate.is_relative_to(dist_root)
+                        and resolved_candidate.is_file()
+                    ):
+                        return FileResponse(resolved_candidate)
+                if Path(full_path).suffix.lower() in _STATIC_ASSET_SUFFIXES:
                     raise HTTPException(
                         status_code=404,
                         detail={"code": "NOT_FOUND", "message": f"Asset /{full_path} not found"},

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from src.contracts.schemas.config import load_system_config, resolve_runtime_env
 
 _UNSET_PATH = Path("__unset__")
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 def _parse_bool(raw: str | None, *, default: bool = False) -> bool:
@@ -82,13 +83,26 @@ class ApiConfig(BaseModel):
             if origin == "*":
                 raise ValueError("Wildcard '*' is forbidden in RSI_API_CORS_ORIGINS")
             parsed = urlsplit(origin)
-            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-                raise ValueError(f"Invalid CORS origin {origin!r}; expected http(s)://host")
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.netloc
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or origin.endswith("/")
+            ):
+                raise ValueError(
+                    f"Invalid CORS origin {origin!r}; expected bare http(s)://host[:port]"
+                )
             cleaned.append(origin)
         return tuple(cleaned)
 
     @model_validator(mode="after")
     def _finalize_paths_and_cors(self) -> ApiConfig:
+        if self.host.lower() not in _LOOPBACK_HOSTS and not self.api_token:
+            raise ValueError(
+                f"Binding non-loopback host {self.host!r} requires a non-empty RSI_API_TOKEN"
+            )
         resolved_repo = self.repo_root.resolve()
         object.__setattr__(self, "repo_root", resolved_repo)
 
@@ -144,12 +158,15 @@ class ApiConfig(BaseModel):
                 "RSI_API_PORT": str(port) if port is not None else None,
             },
         )
-        token = env_vars.get("RSI_API_TOKEN", "").strip()
+        raw_token = env_vars.get("RSI_API_TOKEN", "")
+        if raw_token and not raw_token.strip():
+            raise ValueError("RSI_API_TOKEN must not be whitespace-only")
+        token = raw_token.strip()
         if require_token and not token:
             raise ValueError("RSI_API_TOKEN is required when require_token=True (fail-closed)")
 
-        raw_port = env_vars.get("RSI_API_PORT", "8000")
-        raw_max_body = env_vars.get("RSI_API_MAX_BODY_BYTES", "1048576")
+        raw_port = env_vars.get("RSI_API_PORT", "").strip() or "8000"
+        raw_max_body = env_vars.get("RSI_API_MAX_BODY_BYTES", "").strip() or "1048576"
         cors_origins = _parse_cors_origins(env_vars.get("RSI_API_CORS_ORIGINS"))
         raw_web_dist = env_vars.get("RSI_WEB_DIST_DIR", "").strip()
         resolved_web_dist = (
@@ -157,9 +174,10 @@ class ApiConfig(BaseModel):
             if web_dist_dir is not None
             else (Path(raw_web_dist) if raw_web_dist else None)
         )
+        raw_host = env_vars.get("RSI_API_HOST", "").strip() or "localhost"
         return cls(
             repo_root=root,
-            host=env_vars.get("RSI_API_HOST", "localhost"),
+            host=raw_host,
             port=int(raw_port),
             api_token=token,
             enable_docs=_parse_bool(env_vars.get("RSI_API_ENABLE_DOCS"), default=False),

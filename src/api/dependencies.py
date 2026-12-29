@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import datetime
 import threading
+import time
 import uuid
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, TypeVar
 
-from fastapi import Depends, Query, Request
+from fastapi import Depends, HTTPException, Query, Request
 
 from src.api.config import ApiConfig
 from src.api.job_manager import ApiJobManager
@@ -70,6 +72,47 @@ class ApiServices:
     job_manager: ApiJobManager
     stream_tickets: StreamTicketManager
     heartbeat_interval_sec: float = 15.0
+    max_concurrent_sse: int = 64
+    _rate_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _rate_buckets: dict[str, deque[float]] = field(default_factory=dict, repr=False)
+    _sse_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _active_sse: int = field(default=0, repr=False)
+
+    def check_rate_limit(
+        self,
+        bucket_key: str,
+        *,
+        max_requests: int,
+        window_sec: float = 60.0,
+    ) -> None:
+        """Enforce bounded per-bucket sliding-window rate limit with HTTP 429."""
+        now = time.monotonic()
+        cutoff = now - window_sec
+        with self._rate_lock:
+            dq = self._rate_buckets.setdefault(bucket_key, deque())
+            while dq and dq[0] <= cutoff:
+                dq.popleft()
+            if len(dq) >= max_requests:
+                raise HTTPException(
+                    status_code=429,
+                    detail={
+                        "code": "RATE_LIMITED",
+                        "message": f"Rate limit exceeded for {bucket_key}",
+                    },
+                )
+            dq.append(now)
+
+    def acquire_sse_slot(self) -> bool:
+        with self._sse_lock:
+            if self._active_sse >= self.max_concurrent_sse:
+                return False
+            self._active_sse += 1
+            return True
+
+    def release_sse_slot(self) -> None:
+        with self._sse_lock:
+            if self._active_sse > 0:
+                self._active_sse -= 1
 
     def resolve_repo_path(self, configured: str | Path) -> Path:
         """Resolve a configured relative path against config.repo_root."""
@@ -189,7 +232,13 @@ def require_sse_auth(
     if ticket is not None:
         if services.stream_tickets.consume_ticket(ticket, job_id):
             return
-        verify_bearer_token(None, services.config.api_token)
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "INVALID_STREAM_TICKET",
+                "message": "Invalid or expired stream ticket",
+            },
+        )
     verify_bearer_token(request.headers.get("authorization"), services.config.api_token)
 
 
