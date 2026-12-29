@@ -2329,3 +2329,143 @@ def test_live_export_and_holdout_endpoints_pass_gate_without_budget(tmp_path: Pa
         assert holdout_ok.status_code == 200
         assert holdout_ok.json()["data"]["passed"] is True
         assert holdout_ok.json()["data"]["metrics"]["primary_score"] == 0.91
+
+
+def test_batch5_external_repo_adapter_hardening(tmp_path: Path) -> None:
+    """DEF-008/016/022/029/037: Single-pass placeholders, markers, export isolation & cleanup."""
+    from src.runtime.external_repo_adapter import (
+        ExternalTrainingFailure,
+        _detect_license_spdx,
+        _extract_unit_float,
+        _format_entrypoint_argv,
+        _resolve_entrypoint_script,
+    )
+
+    # 1. Single-pass placeholder substitution prevents secondary expansion
+    rendered = _format_entrypoint_argv(
+        ("python", "run.py", "--data", "{dataset_dir}", "--seed", "{seed}"),
+        metrics_path=tmp_path / "m.json",
+        worktree_dir=tmp_path / "wt",
+        run_dir=tmp_path / "run",
+        dataset_dir="/tmp/ds_{seed}",
+        seed=42,
+    )
+    assert rendered[3] == "/tmp/ds_{seed}"
+    assert rendered[5] == "42"
+
+    # 2. _extract_unit_float does not silently clamp percentage >1.0 to 1.0
+    assert _extract_unit_float({"acc": 78.5}, "acc") is None
+    assert _extract_unit_float({"acc": 0.785}, "acc") == pytest.approx(0.785)
+
+    # 3. SSPL and BUSL detection
+    sspl_dir = tmp_path / "sspl_repo"
+    sspl_dir.mkdir()
+    (sspl_dir / "LICENSE").write_text("Server Side Public License v1\n", encoding="utf-8")
+    assert _detect_license_spdx(sspl_dir) == "SSPL-1.0"
+
+    # 4. _resolve_entrypoint_script skips flag values
+    sub_dir = tmp_path / "sub_script_repo"
+    sub_dir.mkdir()
+    (sub_dir / "helper.py").write_text("X = 1\n", encoding="utf-8")
+    (sub_dir / "eval.py").write_text("X = 2\n", encoding="utf-8")
+    assert _resolve_entrypoint_script(
+        ("python", "--helper", "helper.py", "eval.py"), sub_dir
+    ) == (sub_dir / "eval.py").resolve()
+
+    # 5. Malformed/out-of-order EVOLVE-BLOCK markers refuse full-file overwrite
+    wt = tmp_path / "marker_repo"
+    wt.mkdir()
+    (wt / "cfg.py").write_text(
+        "# EVOLVE-BLOCK-END\nSAFE = 1\n# EVOLVE-BLOCK-START\n", encoding="utf-8"
+    )
+    spec = ExternalRepoMountSpec(
+        repo_id="marker_demo",
+        track_id=TrackId.TRACK_B,
+        display_name="Marker Demo",
+        local_path=str(wt),
+        train_entrypoint=(sys.executable, "train.py"),
+        mutable_axes=(AxisSpec(axis_id="123_axis", mutable_files=("cfg.py",)),),
+    )
+    adapter = ExternalRepoAdapter()
+    ws = tmp_path / "ws"
+    sha = adapter.init_or_mirror_repo(spec, ws, tmp_path)
+    gen_wt = adapter.prepare_generation_worktree(spec, ws, 1, sha)
+    with pytest.raises(ReadOnlyViolationError):
+        adapter.apply_file_edit(
+            gen_wt,
+            FileEditProposal(
+                target_file="cfg.py",
+                evolve_block_content="OVERWRITTEN = True\n",
+                rationale="broken markers test",
+            ),
+            ("cfg.py",),
+        )
+
+    # 6. Export ignores failed candidate runs / sealed_holdout and cleans ephemeral worktrees
+    failed_run = ws / "external_repos" / "marker_demo" / "runs" / "gen-failed"
+    failed_run.mkdir(parents=True)
+    (failed_run / "bad_weights.pt").write_bytes(b"failed")
+    exp_res = adapter.export_baseline_model(spec, ws, tmp_path, mock=True)
+    exported = exp_res["exported_files"]
+    assert isinstance(exported, tuple)
+    assert not any("bad_weights.pt" in f for f in exported)
+    gens_dir = ws / "external_repos" / "marker_demo" / "generations"
+    assert not any(p.name.startswith("export-") for p in gens_dir.iterdir())
+
+    # 7. codify_repo_pipeline rejects copyleft BEFORE writing scaffold files & builds valid Py ID
+    bad_codify_dir = tmp_path / "copyleft_codify"
+    bad_codify_dir.mkdir()
+    (bad_codify_dir / "LICENSE").write_text(
+        "GNU Affero General Public License v3", encoding="utf-8"
+    )
+    bad_codify_spec = ExternalRepoMountSpec(
+        repo_id="bad_codify",
+        track_id=TrackId.TRACK_B,
+        display_name="Bad Codify",
+        local_path=str(bad_codify_dir),
+        train_entrypoint=(sys.executable, "train.py"),
+        mutable_axes=(AxisSpec(axis_id="123_axis", mutable_files=("recipes/new.py",)),),
+    )
+    with pytest.raises(ReadOnlyViolationError):
+        adapter.codify_repo_pipeline(bad_codify_spec, tmp_path, scaffold_missing_recipes=True)
+    assert not (bad_codify_dir / "recipes" / "new.py").exists()
+
+    good_codify_dir = tmp_path / "num_axis_codify"
+    good_codify_dir.mkdir()
+    (good_codify_dir / "LICENSE").write_text("MIT License\n", encoding="utf-8")
+    good_codify_spec = ExternalRepoMountSpec(
+        repo_id="num_axis_codify",
+        track_id=TrackId.TRACK_B,
+        display_name="Num Axis",
+        local_path=str(good_codify_dir),
+        train_entrypoint=(sys.executable, "train.py"),
+        mutable_axes=(AxisSpec(axis_id="123_axis", mutable_files=("recipes/new.py",)),),
+    )
+    adapter.codify_repo_pipeline(good_codify_spec, tmp_path, scaffold_missing_recipes=True)
+    generated_py = (good_codify_dir / "recipes" / "new.py").read_text(encoding="utf-8")
+    assert "AXIS_123_AXIS = {" in generated_py
+
+    # 8. Malformed YAML metrics raises ExternalTrainingFailure(metrics_parse_error) cleanly
+    bad_yaml_repo = tmp_path / "bad_yaml_repo"
+    bad_yaml_repo.mkdir()
+    (bad_yaml_repo / "cfg.py").write_text("# EVOLVE-BLOCK-START\nX = 1\n# EVOLVE-BLOCK-END\n")
+    (bad_yaml_repo / "train.py").write_text(
+        "import sys; from pathlib import Path; "
+        "Path(sys.argv[2]).write_text('a: [unclosed', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    bad_yaml_spec = ExternalRepoMountSpec(
+        repo_id="bad_yaml_repo",
+        track_id=TrackId.TRACK_B,
+        display_name="Bad YAML",
+        local_path=str(bad_yaml_repo),
+        train_entrypoint=(sys.executable, "train.py", "--out", "{metrics_path}"),
+        metrics_output_path="metrics.yaml",
+        output_parser=ExternalOutputParserSpec(format="yaml", source="file"),
+        mutable_axes=(AxisSpec(axis_id="data_and_training", mutable_files=("cfg.py",)),),
+    )
+    with pytest.raises(ExternalTrainingFailure) as yaml_exc:
+        adapter.run_training_entrypoint(
+            bad_yaml_spec, bad_yaml_repo, tmp_path / "run_bad_yaml", mock=False
+        )
+    assert yaml_exc.value.category == "metrics_parse_error"

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
+import importlib
 import importlib.util
 import io
 import json
@@ -11,7 +13,9 @@ import math
 import re
 import shutil
 import subprocess
+import time
 import tomllib
+import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
@@ -76,7 +80,7 @@ _EXPORT_ARTIFACT_SUFFIXES: frozenset[str] = frozenset(
 )
 _EGRESS_FORBIDDEN_TAIL_RE = re.compile(
     r"(?i)(?:\b(?:ground_truth|truth_path|expected_answer|raw_sample|sample_text|sample_id)\b"
-    r"|_truth\.jsonl|eval_readonly/datasets/|data:image/[a-z0-9.+-]+;base64,)"
+    r"|_truth\.jsonl|eval_readonly[/\\]datasets[/\\]|data:image/[a-z0-9.+-]+;base64,)"
 )
 _FORBIDDEN_LICENSE_RE = re.compile(
     r"(?i)(?:^|\b)(?:a?gpl|lgpl|sspl|busl)(?:\b|[-_\d])"
@@ -84,18 +88,48 @@ _FORBIDDEN_LICENSE_RE = re.compile(
 _INTERPRETER_BASENAMES: frozenset[str] = frozenset(
     {"python", "python3", "uv", "bash", "sh", "env", "accelerate", "torchrun"}
 )
+_BOOL_INTERPRETER_FLAGS: frozenset[str] = frozenset(
+    {"-B", "-u", "-O", "-OO", "-E", "-s", "-S", "-I", "-q", "-v"}
+)
+_PLACEHOLDER_TOKEN_RE = re.compile(r"\{([A-Za-z0-9_]+)\}")
+_SAFE_GIT_COMMIT_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+_GIT_TIMEOUT_SEC: float = 60.0
 
 
 def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _has_symlink_component(path: Path, root: Path) -> bool:
+    """Return True if path or any component between root and path is a symlink."""
+    if path.is_symlink():
+        return True
+    try:
+        rel_parts = path.relative_to(root).parts
+    except ValueError:
+        return path.parent.is_symlink()
+    cursor = root
+    for part in rel_parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            return True
+    return False
+
+
 def _resolve_entrypoint_script(argv: Sequence[str], base_dir: Path) -> Path | None:
     """Return the first local non-symlink .py/.sh script path referenced by argv."""
     base_resolved = base_dir.resolve()
+    skip_next = False
     for token in argv:
         stripped = token.strip()
-        if not stripped or stripped.startswith("-"):
+        if not stripped:
+            continue
+        if skip_next:
+            skip_next = False
+            continue
+        if stripped.startswith("-"):
+            if "=" not in stripped and stripped not in _BOOL_INTERPRETER_FLAGS:
+                skip_next = True
             continue
         if stripped.startswith("{") and stripped.endswith("}"):
             continue
@@ -106,7 +140,7 @@ def _resolve_entrypoint_script(argv: Sequence[str], base_dir: Path) -> Path | No
             continue
         cand = Path(stripped)
         full = cand if cand.is_absolute() else (base_dir / cand)
-        if full.is_symlink():
+        if _has_symlink_component(full, base_dir):
             return None
         resolved = full.resolve()
         if resolved.is_relative_to(base_resolved) and resolved.is_file():
@@ -169,21 +203,59 @@ def _classify_training_failure(
 
 
 def _nvml_available() -> bool:
-    return importlib.util.find_spec("pynvml") is not None
+    """Return True only when pynvml is importable, initializes cleanly, and sees >=1 GPU."""
+    if importlib.util.find_spec("pynvml") is None:
+        return False
+    try:
+        nvml = importlib.import_module("pynvml")
+    except Exception:
+        return False
+    init_fn = getattr(nvml, "nvmlInit", None)
+    if not callable(init_fn):
+        return False
+    try:
+        init_fn()
+    except Exception:
+        return False
+    try:
+        count_fn = getattr(nvml, "nvmlDeviceGetCount", None)
+        if callable(count_fn):
+            raw_count = count_fn()
+            if isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count <= 0:
+                return False
+        return True
+    except Exception:
+        return False
+    finally:
+        shutdown_fn = getattr(nvml, "nvmlShutdown", None)
+        if callable(shutdown_fn):
+            with contextlib.suppress(Exception):
+                shutdown_fn()
 
 
 def _run_git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *args],
+        ["git", "-c", "commit.gpgsign=false", "-c", "core.quotepath=false", *args],
         cwd=cwd,
         check=check,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=_GIT_TIMEOUT_SEC,
     )
 
 
 def _git_stdout(cwd: Path, *args: str) -> str:
     return _run_git(cwd, *args, check=True).stdout.strip()
+
+
+def _verify_commit_ref(git_dir: Path, commit_ref: str) -> str:
+    if not _SAFE_GIT_COMMIT_RE.fullmatch(commit_ref):
+        raise ReadOnlyViolationError(f"Invalid commit reference: {commit_ref!r}")
+    return _git_stdout(
+        git_dir, "rev-parse", "--verify", "--end-of-options", f"{commit_ref}^{{commit}}"
+    )
 
 
 def _resolve_mount_path(raw_path: str, repo_root: Path) -> Path:
@@ -235,7 +307,9 @@ def _extract_unit_float(
     val = _extract_number(raw, key, allow_aux_fallback=True)
     if val is None or not math.isfinite(val):
         return None
-    return max(0.0, min(1.0, val))
+    if val < 0.0 or val > 1.0:
+        return None
+    return val
 
 
 def _map_metrics_dict(
@@ -297,29 +371,45 @@ def _replace_marker_block(
     end_marker: str,
 ) -> str | None:
     lines = original.splitlines(keepends=True)
-    start_idx: int | None = None
-    end_idx: int | None = None
+    start_indices: list[int] = []
+    end_indices: list[int] = []
     for idx, line in enumerate(lines, start=1):
         stripped = line.rstrip("\r\n")
         if stripped == start_marker:
-            start_idx = idx
+            start_indices.append(idx)
         elif stripped == end_marker:
-            end_idx = idx
-    if start_idx is None or end_idx is None or start_idx >= end_idx:
+            end_indices.append(idx)
+    if not start_indices and not end_indices:
         return None
+    if len(start_indices) != 1 or len(end_indices) != 1 or start_indices[0] >= end_indices[0]:
+        raise ReadOnlyViolationError(
+            "Malformed or duplicate EVOLVE-BLOCK markers; refusing full-file overwrite"
+        )
+    start_idx = start_indices[0]
+    end_idx = end_indices[0]
     normalized = new_body if (not new_body or new_body.endswith("\n")) else f"{new_body}\n"
     return "".join(lines[:start_idx]) + normalized + "".join(lines[end_idx - 1 :])
 
 
 def _detect_license_spdx(mount_path: Path) -> str:
+    mount_resolved = mount_path.resolve()
     for name in ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"):
         lic_file = mount_path / name
-        if not lic_file.is_file():
+        if _has_symlink_component(lic_file, mount_path):
             continue
-        header = lic_file.read_text(encoding="utf-8", errors="replace")[:1200]
+        resolved = lic_file.resolve()
+        if not resolved.is_relative_to(mount_resolved) or not resolved.is_file():
+            continue
+        header = resolved.read_text(encoding="utf-8", errors="replace")[:2000]
         low = header.lower()
         if "affero general public license" in low or "agpl" in low:
             return "AGPL-3.0"
+        if "lesser general public license" in low or "lgpl" in low:
+            return "LGPL-3.0"
+        if "server side public license" in low or "sspl" in low:
+            return "SSPL-1.0"
+        if "business source license" in low or "busl" in low:
+            return "BUSL-1.1"
         if "gnu general public license" in low:
             return "GPL-3.0"
         if "apache license" in low and "2.0" in low:
@@ -334,32 +424,60 @@ def _detect_license_spdx(mount_path: Path) -> str:
 
 
 def _parse_dependency_hints(mount_path: Path) -> tuple[str, ...]:
+    mount_resolved = mount_path.resolve()
     hints: list[str] = []
+    priority_hints: list[str] = []
     seen: set[str] = set()
 
     def _push(token: str) -> None:
         cleaned = token.strip().lower().strip("\"'")
-        if cleaned and len(cleaned) >= 2 and cleaned not in seen and len(hints) < 30:
-            seen.add(cleaned)
+        if not cleaned or len(cleaned) < 2 or cleaned in seen:
+            return
+        seen.add(cleaned)
+        if "ultralytics" in cleaned:
+            priority_hints.append(cleaned)
+        elif len(hints) < 30:
             hints.append(cleaned)
 
     req_file = mount_path / "requirements.txt"
-    if req_file.is_file():
-        for raw in req_file.read_text(encoding="utf-8", errors="replace").splitlines()[:120]:
-            line = raw.strip()
-            if not line or line.startswith(("#", "-")):
-                continue
-            m = _DEP_NAME_RE.match(line)
-            if m:
-                _push(m.group(0))
+    if not _has_symlink_component(req_file, mount_path):
+        resolved_req = req_file.resolve()
+        if resolved_req.is_relative_to(mount_resolved) and resolved_req.is_file():
+            for raw in resolved_req.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines()[:2000]:
+                line = raw.strip()
+                if not line or line.startswith(("#", "-")):
+                    continue
+                m = _DEP_NAME_RE.match(line)
+                if m:
+                    _push(m.group(0))
 
     pyproject = mount_path / "pyproject.toml"
-    if pyproject.is_file():
-        text = pyproject.read_text(encoding="utf-8", errors="replace")
-        for m in re.finditer(r'name\s*=\s*["\']([A-Za-z0-9_.-]+)["\']', text):
-            _push(m.group(1))
-        for m in re.finditer(r'["\']([A-Za-z][A-Za-z0-9_.-]{1,30})(?:[<>=!~\[;])', text):
-            _push(m.group(1))
+    if not _has_symlink_component(pyproject, mount_path):
+        resolved_pyp = pyproject.resolve()
+        if resolved_pyp.is_relative_to(mount_resolved) and resolved_pyp.is_file():
+            text = resolved_pyp.read_text(encoding="utf-8", errors="replace")
+            for m in re.finditer(r'name\s*=\s*["\']([A-Za-z0-9_.-]+)["\']', text):
+                _push(m.group(1))
+            for m in re.finditer(r'["\']([A-Za-z][A-Za-z0-9_.-]{1,40})(?:[<>=!~\[;])', text):
+                _push(m.group(1))
+
+    setup_cfg = mount_path / "setup.cfg"
+    if not _has_symlink_component(setup_cfg, mount_path):
+        resolved_cfg = setup_cfg.resolve()
+        if resolved_cfg.is_relative_to(mount_resolved) and resolved_cfg.is_file():
+            cfg_text = resolved_cfg.read_text(encoding="utf-8", errors="replace")
+            for m in re.finditer(
+                r"(?m)^\s*([A-Za-z][A-Za-z0-9_.-]{1,40})\s*(?:[<>=!~\[;]|$)",
+                cfg_text,
+            ):
+                if "ultralytics" in m.group(1).lower():
+                    _push(m.group(1))
+
+    if priority_hints:
+        merged = [*priority_hints, *hints]
+        return tuple(merged[: max(30, len(priority_hints))])
     return tuple(hints)
 
 
@@ -378,57 +496,78 @@ def _sanitize_excerpt(raw: str, max_chars: int = 1200) -> str:
 
 
 def _sanitize_readme_excerpt(mount_path: Path) -> str:
+    mount_resolved = mount_path.resolve()
     for name in ("README.md", "README.rst", "README.txt"):
         readme = mount_path / name
-        if not readme.is_file():
+        if _has_symlink_component(readme, mount_path):
             continue
-        raw = readme.read_text(encoding="utf-8", errors="replace")[:2400]
+        resolved = readme.resolve()
+        if not resolved.is_relative_to(mount_resolved) or not resolved.is_file():
+            continue
+        raw = resolved.read_text(encoding="utf-8", errors="replace")[:2400]
         return _sanitize_excerpt(raw, max_chars=1200)
     return ""
 
 
-def _sanitize_file_excerpt(file_path: Path, max_chars: int = 800) -> str:
+def _sanitize_file_excerpt(
+    file_path: Path,
+    max_chars: int = 800,
+    *,
+    root: Path | None = None,
+) -> str:
+    if root is not None and _has_symlink_component(file_path, root):
+        return ""
+    if file_path.is_symlink():
+        return ""
     try:
-        raw = file_path.read_text(encoding="utf-8", errors="replace")[: max_chars * 2]
+        resolved = file_path.resolve()
+        if root is not None and not resolved.is_relative_to(root.resolve()):
+            return ""
+        raw = resolved.read_text(encoding="utf-8", errors="replace")[: max_chars * 2]
     except OSError:
         return ""
     return _sanitize_excerpt(raw, max_chars=max_chars)
 
 
 def _parse_cli_entry_points(mount_path: Path) -> tuple[str, ...]:
+    mount_resolved = mount_path.resolve()
     names: set[str] = set()
     pyproject = mount_path / "pyproject.toml"
-    if pyproject.is_file():
-        try:
-            data = tomllib.loads(pyproject.read_text(encoding="utf-8", errors="replace"))
-        except (OSError, tomllib.TOMLDecodeError):
-            data = {}
-        project_tbl = data.get("project")
-        if isinstance(project_tbl, Mapping):
-            scripts_tbl = project_tbl.get("scripts")
-            if isinstance(scripts_tbl, Mapping):
-                for key in scripts_tbl:
-                    if isinstance(key, str) and key.strip():
-                        names.add(key.strip())
+    if not _has_symlink_component(pyproject, mount_path):
+        resolved_pyp = pyproject.resolve()
+        if resolved_pyp.is_relative_to(mount_resolved) and resolved_pyp.is_file():
+            try:
+                data = tomllib.loads(resolved_pyp.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, tomllib.TOMLDecodeError):
+                data = {}
+            project_tbl = data.get("project")
+            if isinstance(project_tbl, Mapping):
+                scripts_tbl = project_tbl.get("scripts")
+                if isinstance(scripts_tbl, Mapping):
+                    for key in scripts_tbl:
+                        if isinstance(key, str) and key.strip():
+                            names.add(key.strip())
     setup_cfg = mount_path / "setup.cfg"
-    if setup_cfg.is_file():
-        try:
-            cfg_text = setup_cfg.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            cfg_text = ""
-        in_console = False
-        for raw_line in cfg_text.splitlines():
-            stripped = raw_line.strip()
-            if stripped.startswith("[") and stripped.endswith("]"):
-                in_console = False
-                continue
-            if stripped.startswith("console_scripts"):
-                in_console = True
-                continue
-            if in_console and "=" in stripped:
-                ep = stripped.split("=", 1)[0].strip()
-                if ep and re.match(r"^[A-Za-z0-9_.-]+$", ep):
-                    names.add(ep)
+    if not _has_symlink_component(setup_cfg, mount_path):
+        resolved_cfg = setup_cfg.resolve()
+        if resolved_cfg.is_relative_to(mount_resolved) and resolved_cfg.is_file():
+            try:
+                cfg_text = resolved_cfg.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                cfg_text = ""
+            in_console = False
+            for raw_line in cfg_text.splitlines():
+                stripped = raw_line.strip()
+                if stripped.startswith("[") and stripped.endswith("]"):
+                    in_console = False
+                    continue
+                if stripped.startswith("console_scripts"):
+                    in_console = True
+                    continue
+                if in_console and "=" in stripped:
+                    ep = stripped.split("=", 1)[0].strip()
+                    if ep and re.match(r"^[A-Za-z0-9_.-]+$", ep):
+                        names.add(ep)
     return tuple(sorted(names)[:15])
 
 
@@ -450,17 +589,30 @@ def _coerce_float(val: object) -> float | None:
     return None
 
 
-def _resolve_metrics_file(pattern: str, run_dir: Path, worktree_dir: Path) -> Path:
+def _resolve_metrics_file(
+    pattern: str,
+    run_dir: Path,
+    worktree_dir: Path,
+    *,
+    min_mtime_ns: int | None = None,
+) -> Path:
     has_glob = any(ch in pattern for ch in ("*", "?", "["))
     if not has_glob:
         for base in (run_dir, worktree_dir):
             base_resolved = base.resolve()
             cand = base / pattern
-            if cand.is_symlink():
+            if _has_symlink_component(cand, base):
                 continue
             resolved = cand.resolve()
-            if resolved.is_relative_to(base_resolved) and resolved.is_file():
-                return resolved
+            if not resolved.is_relative_to(base_resolved) or not resolved.is_file():
+                continue
+            if min_mtime_ns is not None and base == worktree_dir:
+                try:
+                    if resolved.stat().st_mtime_ns < min_mtime_ns:
+                        continue
+                except OSError:
+                    continue
+            return resolved
         raise FileNotFoundError(
             f"Metrics file not found for pattern {pattern!r} under {run_dir} or {worktree_dir}"
         )
@@ -469,7 +621,7 @@ def _resolve_metrics_file(pattern: str, run_dir: Path, worktree_dir: Path) -> Pa
         base_resolved = base.resolve()
         matches: list[tuple[int, str, Path]] = []
         for cand in base.glob(pattern):
-            if cand.is_symlink():
+            if _has_symlink_component(cand, base):
                 continue
             resolved = cand.resolve()
             if not resolved.is_relative_to(base_resolved) or not resolved.is_file():
@@ -477,6 +629,8 @@ def _resolve_metrics_file(pattern: str, run_dir: Path, worktree_dir: Path) -> Pa
             try:
                 mtime_ns = resolved.stat().st_mtime_ns
             except OSError:
+                continue
+            if min_mtime_ns is not None and base == worktree_dir and mtime_ns < min_mtime_ns:
                 continue
             matches.append((mtime_ns, resolved.as_posix(), resolved))
         if matches:
@@ -495,6 +649,7 @@ def _read_output_source_text(
     worktree_dir: Path,
     train_log_path: Path,
     eval_log_path: Path,
+    min_mtime_ns: int | None = None,
 ) -> tuple[str, str]:
     source = spec.output_parser.source
     if source == "train_log":
@@ -521,7 +676,12 @@ def _read_output_source_text(
             )
         return "\n".join(parts), f"{train_log_path}+{eval_log_path}"
 
-    metrics_file = _resolve_metrics_file(spec.metrics_output_path, run_dir, worktree_dir)
+    metrics_file = _resolve_metrics_file(
+        spec.metrics_output_path,
+        run_dir,
+        worktree_dir,
+        min_mtime_ns=min_mtime_ns,
+    )
     return metrics_file.read_text(encoding="utf-8", errors="replace"), str(metrics_file)
 
 
@@ -532,6 +692,7 @@ def _parse_external_metrics(
     worktree_dir: Path,
     train_log_path: Path,
     eval_log_path: Path,
+    min_mtime_ns: int | None = None,
 ) -> ExternalTrainingMetrics:
     parser = spec.output_parser
     text, origin = _read_output_source_text(
@@ -540,6 +701,7 @@ def _parse_external_metrics(
         worktree_dir=worktree_dir,
         train_log_path=train_log_path,
         eval_log_path=eval_log_path,
+        min_mtime_ns=min_mtime_ns,
     )
     fmt = parser.format
     parsed: dict[str, object]
@@ -568,16 +730,19 @@ def _parse_external_metrics(
             raise ValueError(f"No valid JSON object lines found in JSONL output: {origin}")
         parsed = merged
     elif fmt == "csv_last_row":
-        reader = csv.DictReader(io.StringIO(text), delimiter=parser.csv_delimiter)
-        last_row: dict[str, str] | None = None
-        for row in reader:
-            cleaned_row = {
-                str(k).strip(): (v.strip() if isinstance(v, str) else "")
-                for k, v in row.items()
-                if k is not None
-            }
-            if any(val for val in cleaned_row.values()):
-                last_row = cleaned_row
+        try:
+            reader = csv.DictReader(io.StringIO(text), delimiter=parser.csv_delimiter)
+            last_row: dict[str, str] | None = None
+            for row in reader:
+                cleaned_row = {
+                    str(k).strip(): (v.strip() if isinstance(v, str) else "")
+                    for k, v in row.items()
+                    if k is not None
+                }
+                if any(val for val in cleaned_row.values()):
+                    last_row = cleaned_row
+        except csv.Error as exc:
+            raise ValueError(f"Malformed CSV metrics output in {origin}: {exc}") from exc
         if last_row is None:
             raise ValueError(f"No non-empty data rows found in CSV output: {origin}")
         parsed = {}
@@ -585,7 +750,10 @@ def _parse_external_metrics(
             num = _coerce_float(v)
             parsed[k] = num if num is not None else v
     elif fmt == "yaml":
-        raw_yaml = yaml.safe_load(text)
+        try:
+            raw_yaml = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise ValueError(f"Malformed YAML metrics output in {origin}: {exc}") from exc
         if not isinstance(raw_yaml, Mapping):
             raise ValueError(f"External metrics YAML must be a mapping: {origin}")
         parsed = {str(k): v for k, v in raw_yaml.items()}
@@ -621,26 +789,28 @@ def _format_entrypoint_argv(
     seed: int | None = None,
     extra_placeholders: Mapping[str, str] | None = None,
 ) -> list[str]:
-    out: list[str] = []
-    for token in argv:
-        rendered = (
-            token.replace("{metrics_path}", str(metrics_path))
-            .replace("{worktree_dir}", str(worktree_dir))
-            .replace("{run_dir}", str(run_dir))
-        )
-        if log_path is not None:
-            rendered = rendered.replace("{log_path}", str(log_path))
-        if dataset_dir is not None:
-            rendered = rendered.replace("{dataset_dir}", dataset_dir)
-        if config_path is not None:
-            rendered = rendered.replace("{config_path}", str(config_path))
-        if seed is not None:
-            rendered = rendered.replace("{seed}", str(seed))
-        if extra_placeholders:
-            for key, val in extra_placeholders.items():
-                rendered = rendered.replace("{" + key + "}", val)
-        out.append(rendered)
-    return out
+    substitutions: dict[str, str] = {
+        "metrics_path": str(metrics_path),
+        "worktree_dir": str(worktree_dir),
+        "run_dir": str(run_dir),
+    }
+    if log_path is not None:
+        substitutions["log_path"] = str(log_path)
+    if dataset_dir is not None:
+        substitutions["dataset_dir"] = dataset_dir
+    if config_path is not None:
+        substitutions["config_path"] = str(config_path)
+    if seed is not None:
+        substitutions["seed"] = str(seed)
+    if extra_placeholders:
+        for key, val in extra_placeholders.items():
+            substitutions[key] = val
+
+    def _sub(match: re.Match[str]) -> str:
+        name = match.group(1)
+        return substitutions.get(name, match.group(0))
+
+    return [_PLACEHOLDER_TOKEN_RE.sub(_sub, token) for token in argv]
 
 
 _OOM_BATCH_KEYS: tuple[str, ...] = (
@@ -688,27 +858,29 @@ def _apply_local_oom_backoff(
 
     all_keys = (*_OOM_BATCH_KEYS, *_OOM_ACCUM_KEYS, *_OOM_PIXEL_KEYS, *_OOM_RES_KEYS)
     key_alt = "|".join(re.escape(k) for k in all_keys)
-    # Matches: key: 8, "key": 8, 'key': 8, key = 8
+    # Strict word-boundary match: prevents matching eval_batch_size or substrings.
     kv_pattern = re.compile(
-        rf"""((?:["']?(?:{key_alt})["']?\s*[:=]\s*))(\d+)\b"""
+        rf"""(?<![A-Za-z0-9_])((?:["'](?:{key_alt})["']|(?:{key_alt}))\s*[:=]\s*)(\d+)\b"""
     )
 
-    seen_keys: set[str] = set()
     for rel_file in target_files:
         posix = PurePosixPath(rel_file)
         if posix.suffix.lower() not in _OOM_TEXT_SUFFIXES:
             continue
         if posix.is_absolute() or ".." in posix.parts:
             continue
-        candidate = (worktree_dir / posix.as_posix()).resolve()
+        raw_candidate = worktree_dir / posix.as_posix()
+        if _has_symlink_component(raw_candidate, worktree_dir):
+            continue
+        candidate = raw_candidate.resolve()
         if not candidate.is_relative_to(wt_resolved) or not candidate.is_file():
             continue
         original = candidate.read_text(encoding="utf-8")
 
-        def _replacer(match: re.Match[str], _seen: set[str] = seen_keys) -> str:
+        def _replacer(match: re.Match[str]) -> str:
             prefix = match.group(1)
             raw_num = match.group(2)
-            key_match = re.search(rf"({key_alt})", prefix)
+            key_match = re.search(rf"(?<![A-Za-z0-9_])({key_alt})(?![A-Za-z0-9_])", prefix)
             if key_match is None:
                 return match.group(0)
             key_name = key_match.group(1)
@@ -716,11 +888,22 @@ def _apply_local_oom_backoff(
             new_val = _transform_key(key_name, old_val)
             if new_val != old_val:
                 changes.append(f"{key_name}: {old_val}->{new_val}")
-                _seen.add(key_name)
                 return f"{prefix}{new_val}"
             return match.group(0)
 
-        updated = kv_pattern.sub(_replacer, original)
+        new_lines: list[str] = []
+        is_hash_comment_lang = posix.suffix.lower() in {".py", ".yaml", ".yml"}
+        for line in original.splitlines(keepends=True):
+            stripped = line.lstrip()
+            if stripped.startswith("#") or stripped.startswith("//"):
+                new_lines.append(line)
+                continue
+            if is_hash_comment_lang and "#" in line:
+                code_part, hash_sep, comment_part = line.partition("#")
+                new_lines.append(kv_pattern.sub(_replacer, code_part) + hash_sep + comment_part)
+            else:
+                new_lines.append(kv_pattern.sub(_replacer, line))
+        updated = "".join(new_lines)
         if updated != original:
             candidate.write_text(updated, encoding="utf-8", newline="\n")
     return changes
@@ -809,22 +992,32 @@ class ExternalRepoAdapter:
             issues.append(f"Forbidden copyleft license detected on disk: {detected_license}")
 
         dep_hints = _parse_dependency_hints(mount_path)
-        if "ultralytics" in dep_hints:
+        if any("ultralytics" in dep.lower() for dep in dep_hints):
             issues.append(
                 "Forbidden dependency 'ultralytics' detected (AGPL-3.0 policy)"
             )
 
+        eval_base = mount_path
+        if spec.input_contract.working_subdir:
+            cand_base = (mount_path / spec.input_contract.working_subdir).resolve()
+            if cand_base.is_relative_to(resolved_mount) and cand_base.is_dir():
+                eval_base = cand_base
+
         protected_scripts: set[Path] = set()
         for ep in (spec.eval_entrypoint, spec.sealed_holdout_entrypoint):
             if ep:
-                ep_script = _resolve_entrypoint_script(ep, mount_path)
+                ep_script = _resolve_entrypoint_script(ep, eval_base)
+                if ep_script is None and eval_base != mount_path:
+                    ep_script = _resolve_entrypoint_script(ep, mount_path)
                 if ep_script is not None:
                     protected_scripts.add(ep_script)
 
         for axis in spec.mutable_axes:
             for rel_file in axis.mutable_files:
                 target = mount_path / rel_file
-                if not target.is_file():
+                if _has_symlink_component(target, mount_path):
+                    issues.append(f"Mutable file must not be a symlink: {rel_file}")
+                elif not target.is_file():
                     issues.append(f"Missing mutable file for axis {axis.axis_id}: {rel_file}")
                 elif protected_scripts and target.resolve() in protected_scripts:
                     issues.append(
@@ -923,13 +1116,13 @@ class ExternalRepoAdapter:
         )
         entry_excerpts: dict[str, str] = {}
         for rel in preferred_scripts[:2]:
-            excerpt = _sanitize_file_excerpt(mount_path / rel, max_chars=800)
+            excerpt = _sanitize_file_excerpt(mount_path / rel, max_chars=800, root=mount_path)
             if excerpt:
                 entry_excerpts[rel] = excerpt
 
         config_excerpts: dict[str, str] = {}
         for rel in sorted_cfg_cands[:2]:
-            excerpt = _sanitize_file_excerpt(mount_path / rel, max_chars=800)
+            excerpt = _sanitize_file_excerpt(mount_path / rel, max_chars=800, root=mount_path)
             if excerpt:
                 config_excerpts[rel] = excerpt
 
@@ -958,7 +1151,7 @@ class ExternalRepoAdapter:
         *,
         scaffold_missing_recipes: bool = True,
     ) -> tuple[ExternalRepoMountSpec, tuple[str, ...]]:
-        """Scaffold missing EVOLVE-BLOCK files, validate mount, and lock codified SHA-256."""
+        """Validate policy first, scaffold missing EVOLVE-BLOCK files, and lock SHA-256."""
         mount_path = _resolve_mount_path(spec.local_path, repo_root)
         eval_dir = (repo_root / "eval_readonly").resolve()
         resolved_mount = mount_path.resolve()
@@ -969,14 +1162,50 @@ class ExternalRepoAdapter:
         if not mount_path.is_dir():
             raise FileNotFoundError(f"Repository directory does not exist: {spec.local_path}")
 
+        # Pre-flight license/dependency/overlap check BEFORE writing any scaffold file to disk.
+        detected_license = _detect_license_spdx(mount_path)
+        if _FORBIDDEN_LICENSE_RE.search(detected_license):
+            raise ReadOnlyViolationError(
+                f"Forbidden copyleft license detected on disk: {detected_license}"
+            )
+        dep_hints = _parse_dependency_hints(mount_path)
+        if any("ultralytics" in dep.lower() for dep in dep_hints):
+            raise ReadOnlyViolationError(
+                "Forbidden dependency 'ultralytics' detected (AGPL-3.0 policy)"
+            )
+
+        eval_base = mount_path
+        if spec.input_contract.working_subdir:
+            cand_base = (mount_path / spec.input_contract.working_subdir).resolve()
+            if cand_base.is_relative_to(resolved_mount) and cand_base.is_dir():
+                eval_base = cand_base
+
+        protected_scripts: set[Path] = set()
+        for ep in (spec.eval_entrypoint, spec.sealed_holdout_entrypoint):
+            if ep:
+                ep_script = _resolve_entrypoint_script(ep, eval_base)
+                if ep_script is None and eval_base != mount_path:
+                    ep_script = _resolve_entrypoint_script(ep, mount_path)
+                if ep_script is not None:
+                    protected_scripts.add(ep_script)
+
         created_files: list[str] = []
         if scaffold_missing_recipes:
             for axis in spec.mutable_axes:
                 for rel_file in axis.mutable_files:
-                    target = (mount_path / rel_file).resolve()
+                    raw_target = mount_path / rel_file
+                    if _has_symlink_component(raw_target, mount_path):
+                        raise ReadOnlyViolationError(
+                            f"Recipe file must not be or traverse a symlink: {rel_file!r}"
+                        )
+                    target = raw_target.resolve()
                     if not target.is_relative_to(resolved_mount):
                         raise ReadOnlyViolationError(
                             f"Recipe file escapes repository root: {rel_file!r}"
+                        )
+                    if protected_scripts and target in protected_scripts:
+                        raise ReadOnlyViolationError(
+                            f"Recipe file {rel_file!r} overlaps read-only eval/holdout script"
                         )
                     if target.is_file():
                         continue
@@ -1008,6 +1237,8 @@ class ExternalRepoAdapter:
                         )
                     else:
                         var_name = re.sub(r"[^A-Z0-9]+", "_", axis.axis_id.upper()).strip("_")
+                        if not var_name or not var_name[0].isalpha():
+                            var_name = f"AXIS_{var_name or 'RECIPE'}"
                         content = (
                             f'"""Codified EVOLVE-BLOCK recipe for {spec.repo_id} '
                             f'({axis.axis_id})."""\n\n'
@@ -1029,8 +1260,14 @@ class ExternalRepoAdapter:
             )
 
         if spec.eval_entrypoint and spec.eval_script_sha256 is None:
-            eval_script = _resolve_entrypoint_script(spec.eval_entrypoint, mount_path)
-            if eval_script is not None and not eval_script.is_symlink() and eval_script.is_file():
+            eval_script = _resolve_entrypoint_script(spec.eval_entrypoint, eval_base)
+            if eval_script is None and eval_base != mount_path:
+                eval_script = _resolve_entrypoint_script(spec.eval_entrypoint, mount_path)
+            if (
+                eval_script is not None
+                and not _has_symlink_component(eval_script, mount_path)
+                and eval_script.is_file()
+            ):
                 spec = spec.model_copy(
                     update={"eval_script_sha256": _sha256_file(eval_script)}
                 )
@@ -1098,6 +1335,8 @@ class ExternalRepoAdapter:
         spec: ExternalRepoMountSpec,
         workspace_root: Path,
         repo_root: Path,
+        *,
+        allow_mock_seed: bool = True,
     ) -> str:
         """Create or open an isolated Git mirror repo with refs/heads/baseline."""
         mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
@@ -1105,11 +1344,15 @@ class ExternalRepoAdapter:
         gens_dir.mkdir(parents=True, exist_ok=True)
 
         if not (mirror_dir / ".git").exists():
+            mount_path = _resolve_mount_path(spec.local_path, repo_root)
+            if not mount_path.is_dir() and not allow_mock_seed:
+                raise FileNotFoundError(
+                    f"External repository local_path does not exist: {spec.local_path}"
+                )
             mirror_dir.mkdir(parents=True, exist_ok=True)
             _run_git(mirror_dir, "init")
             _run_git(mirror_dir, "checkout", "-B", "baseline")
             self._ensure_bot_identity(mirror_dir)
-            mount_path = _resolve_mount_path(spec.local_path, repo_root)
             if mount_path.is_dir():
                 self._copy_source_tree(mount_path, mirror_dir)
             else:
@@ -1136,6 +1379,36 @@ class ExternalRepoAdapter:
         mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
         return _git_stdout(mirror_dir, "rev-parse", "refs/heads/baseline")
 
+    def _create_ephemeral_worktree(
+        self,
+        spec: ExternalRepoMountSpec,
+        workspace_root: Path,
+        prefix: str,
+        base_commit: str,
+    ) -> Path:
+        mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
+        gens_dir = self._generations_dir(workspace_root, spec.repo_id)
+        gens_dir.mkdir(parents=True, exist_ok=True)
+        wt_dir = gens_dir / f"{prefix}-{uuid.uuid4().hex[:10]}"
+        verified_sha = _verify_commit_ref(mirror_dir, base_commit)
+        _run_git(mirror_dir, "worktree", "prune")
+        _run_git(mirror_dir, "worktree", "add", "--detach", str(wt_dir), verified_sha)
+        return wt_dir
+
+    def _remove_ephemeral_worktree(
+        self,
+        spec: ExternalRepoMountSpec,
+        workspace_root: Path,
+        wt_dir: Path,
+    ) -> None:
+        mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
+        with contextlib.suppress(Exception):
+            _run_git(mirror_dir, "worktree", "remove", "--force", str(wt_dir), check=False)
+        if wt_dir.exists():
+            shutil.rmtree(wt_dir, ignore_errors=True)
+        with contextlib.suppress(Exception):
+            _run_git(mirror_dir, "worktree", "prune", check=False)
+
     def prepare_generation_worktree(
         self,
         spec: ExternalRepoMountSpec,
@@ -1148,7 +1421,7 @@ class ExternalRepoAdapter:
         gens_dir = self._generations_dir(workspace_root, spec.repo_id)
         gens_dir.mkdir(parents=True, exist_ok=True)
         wt_dir = gens_dir / f"gen-{generation}"
-        verified_sha = _git_stdout(mirror_dir, "rev-parse", "--verify", f"{base_commit}^{{commit}}")
+        verified_sha = _verify_commit_ref(mirror_dir, base_commit)
 
         if (wt_dir / ".git").exists():
             _run_git(wt_dir, "reset", "--hard", verified_sha)
@@ -1182,7 +1455,12 @@ class ExternalRepoAdapter:
                 f"Blocked sensitive data in external edit: {sensitive_hits}"
             )
 
-        target_path = (worktree_dir / posix.as_posix()).resolve()
+        raw_target = worktree_dir / posix.as_posix()
+        if _has_symlink_component(raw_target, worktree_dir):
+            raise ReadOnlyViolationError(
+                f"Target file must not be or traverse a symlink: {edit.target_file!r}"
+            )
+        target_path = raw_target.resolve()
         if not target_path.is_relative_to(worktree_dir.resolve()):
             raise ReadOnlyViolationError(f"Target escaped worktree: {edit.target_file!r}")
         if not target_path.is_file():
@@ -1219,6 +1497,7 @@ class ExternalRepoAdapter:
             return _git_stdout(worktree_dir, "rev-parse", "HEAD")
         except Exception:
             target_path.write_bytes(backup_bytes)
+            _run_git(worktree_dir, "reset", "HEAD", "--", posix.as_posix(), check=False)
             _run_git(worktree_dir, "checkout", "--", posix.as_posix(), check=False)
             raise
 
@@ -1374,7 +1653,7 @@ class ExternalRepoAdapter:
             env=env,
             timeout_sec=smoke_timeout,
             poll_interval_sec=self._poll_interval_sec,
-            sample_count=1,
+            sample_count=0,
             use_nvml=_nvml_available(),
             log_path=smoke_log_path,
         )
@@ -1472,13 +1751,14 @@ class ExternalRepoAdapter:
             seed=seed,
             extra_placeholders=spec.input_contract.extra_placeholders or None,
         )
+        run_start_ns = time.time_ns() - 5_000_000
         telemetry = self._monitor.measure_subprocess(
             train_cmd,
             cwd=effective_cwd,
             env=env,
             timeout_sec=timeout_sec,
             poll_interval_sec=self._poll_interval_sec,
-            sample_count=1,
+            sample_count=0,
             use_nvml=_nvml_available(),
             log_path=log_path,
         )
@@ -1501,10 +1781,12 @@ class ExternalRepoAdapter:
 
         if spec.eval_entrypoint:
             if spec.eval_script_sha256 is not None:
-                eval_script = _resolve_entrypoint_script(spec.eval_entrypoint, worktree_dir)
+                eval_script = _resolve_entrypoint_script(spec.eval_entrypoint, effective_cwd)
+                if eval_script is None and effective_cwd != worktree_dir:
+                    eval_script = _resolve_entrypoint_script(spec.eval_entrypoint, worktree_dir)
                 if (
                     eval_script is None
-                    or eval_script.is_symlink()
+                    or _has_symlink_component(eval_script, worktree_dir)
                     or not eval_script.is_file()
                     or _sha256_file(eval_script) != spec.eval_script_sha256
                 ):
@@ -1528,7 +1810,7 @@ class ExternalRepoAdapter:
                 env=env,
                 timeout_sec=timeout_sec,
                 poll_interval_sec=self._poll_interval_sec,
-                sample_count=1,
+                sample_count=0,
                 use_nvml=_nvml_available(),
                 log_path=eval_log_path,
             )
@@ -1547,9 +1829,14 @@ class ExternalRepoAdapter:
                     redacted_log_tail=safe_tail,
                     recovery_hint=hint,
                 )
+            combined_scope = (
+                telemetry.vram_scope
+                if telemetry.peak_vram_mb > eval_tel.peak_vram_mb
+                else eval_tel.vram_scope
+            )
             telemetry = HardwareTelemetry(
                 peak_vram_mb=max(telemetry.peak_vram_mb, eval_tel.peak_vram_mb),
-                vram_scope=eval_tel.vram_scope,
+                vram_scope=combined_scope,
                 elapsed_sec=telemetry.elapsed_sec + eval_tel.elapsed_sec,
                 effective_fps=eval_tel.effective_fps,
                 exit_code=eval_tel.exit_code,
@@ -1565,6 +1852,7 @@ class ExternalRepoAdapter:
                 worktree_dir=worktree_dir,
                 train_log_path=log_path,
                 eval_log_path=eval_log_path,
+                min_mtime_ns=run_start_ns,
             )
         except (OSError, ValueError) as exc:
             safe_tail = _sanitize_egress_failure_tail(_read_redacted_log_tail(log_path))
@@ -1648,32 +1936,60 @@ class ExternalRepoAdapter:
                     run_smoke=False,
                 )
                 if attempts > 0 and (worktree_dir / ".git").exists():
-                    status = _run_git(worktree_dir, "status", "--porcelain", check=False)
-                    if status.stdout.strip():
-                        _run_git(worktree_dir, "add", "-A")
-                        self._ensure_bot_identity(worktree_dir)
-                        _run_git(
-                            worktree_dir,
-                            "commit",
-                            "--allow-empty",
-                            "-m",
-                            f"local-oom-backoff: attempt {attempts}",
+                    stageable = [
+                        PurePosixPath(rel).as_posix()
+                        for rel in dict.fromkeys(target_files)
+                        if (worktree_dir / rel).is_file()
+                        and not _has_symlink_component(worktree_dir / rel, worktree_dir)
+                    ]
+                    if stageable:
+                        _run_git(worktree_dir, "add", "--", *stageable)
+                        diff_cached = _run_git(
+                            worktree_dir, "diff", "--cached", "--quiet", check=False
                         )
+                        if diff_cached.returncode != 0:
+                            self._ensure_bot_identity(worktree_dir)
+                            _run_git(
+                                worktree_dir,
+                                "commit",
+                                "--only",
+                                "-m",
+                                f"local-oom-backoff: attempt {attempts}",
+                                "--",
+                                *stageable,
+                            )
                 return telemetry, metrics, smoke_passed, attempts
             except ExternalTrainingFailure as exc:
                 if exc.category != "oom" or attempts >= max_retries:
+                    if attempts > 0 and (worktree_dir / ".git").exists():
+                        restore_paths = [
+                            PurePosixPath(rel).as_posix()
+                            for rel in dict.fromkeys(target_files)
+                            if (worktree_dir / rel).exists()
+                        ]
+                        if restore_paths:
+                            _run_git(worktree_dir, "checkout", "--", *restore_paths, check=False)
                     raise
                 changes = _apply_local_oom_backoff(worktree_dir, target_files)
                 if not changes:
+                    if attempts > 0 and (worktree_dir / ".git").exists():
+                        restore_paths = [
+                            PurePosixPath(rel).as_posix()
+                            for rel in dict.fromkeys(target_files)
+                            if (worktree_dir / rel).exists()
+                        ]
+                        if restore_paths:
+                            _run_git(worktree_dir, "checkout", "--", *restore_paths, check=False)
                     raise
                 attempts += 1
                 current_run_dir = run_dir / f"oom_retry_{attempts}"
 
-    def _evaluate_resource_vetoes(
+    def evaluate_resource_vetoes(
         self,
         spec: ExternalRepoMountSpec,
         metrics: ExternalTrainingMetrics,
     ) -> tuple[str, ...]:
+        """Evaluate local VRAM/time/FPS and fail-closed quality hard vetoes."""
         rc = spec.resource_constraints
         vetoes: list[str] = []
         if rc.max_vram_mb is not None and metrics.peak_vram_mb > rc.max_vram_mb:
@@ -1691,34 +2007,38 @@ class ExternalRepoAdapter:
             vetoes.append(
                 f"fps_below_min:{metrics.effective_fps:.2f}<{rc.min_effective_fps:.2f}"
             )
-        if (
-            rc.max_hallucination_rate is not None
-            and metrics.hallucination_rate is not None
-            and metrics.hallucination_rate > rc.max_hallucination_rate
-        ):
-            vetoes.append(
-                f"hallucination_exceeded:{metrics.hallucination_rate:.4f}"
-                f">{rc.max_hallucination_rate:.4f}"
-            )
-        if (
-            rc.min_format_compliance_rate is not None
-            and metrics.format_compliance_rate is not None
-            and metrics.format_compliance_rate < rc.min_format_compliance_rate
-        ):
-            vetoes.append(
-                f"format_compliance_below_min:{metrics.format_compliance_rate:.4f}"
-                f"<{rc.min_format_compliance_rate:.4f}"
-            )
-        if (
-            rc.min_general_retention_score is not None
-            and metrics.general_retention_score is not None
-            and metrics.general_retention_score < rc.min_general_retention_score
-        ):
-            vetoes.append(
-                f"general_retention_below_min:{metrics.general_retention_score:.4f}"
-                f"<{rc.min_general_retention_score:.4f}"
-            )
+        if rc.max_hallucination_rate is not None:
+            if metrics.hallucination_rate is None:
+                vetoes.append("hallucination_rate_missing")
+            elif metrics.hallucination_rate > rc.max_hallucination_rate:
+                vetoes.append(
+                    f"hallucination_exceeded:{metrics.hallucination_rate:.4f}"
+                    f">{rc.max_hallucination_rate:.4f}"
+                )
+        if rc.min_format_compliance_rate is not None:
+            if metrics.format_compliance_rate is None:
+                vetoes.append("format_compliance_rate_missing")
+            elif metrics.format_compliance_rate < rc.min_format_compliance_rate:
+                vetoes.append(
+                    f"format_compliance_below_min:{metrics.format_compliance_rate:.4f}"
+                    f"<{rc.min_format_compliance_rate:.4f}"
+                )
+        if rc.min_general_retention_score is not None:
+            if metrics.general_retention_score is None:
+                vetoes.append("general_retention_score_missing")
+            elif metrics.general_retention_score < rc.min_general_retention_score:
+                vetoes.append(
+                    f"general_retention_below_min:{metrics.general_retention_score:.4f}"
+                    f"<{rc.min_general_retention_score:.4f}"
+                )
         return tuple(vetoes)
+
+    def _evaluate_resource_vetoes(
+        self,
+        spec: ExternalRepoMountSpec,
+        metrics: ExternalTrainingMetrics,
+    ) -> tuple[str, ...]:
+        return self.evaluate_resource_vetoes(spec, metrics)
 
     def compare_and_ratchet(
         self,
@@ -1759,9 +2079,7 @@ class ExternalRepoAdapter:
 
         mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
         if promoted:
-            verified_sha = _git_stdout(
-                mirror_dir, "rev-parse", "--verify", f"{candidate_commit}^{{commit}}"
-            )
+            verified_sha = _verify_commit_ref(mirror_dir, candidate_commit)
             _run_git(mirror_dir, "update-ref", "refs/heads/baseline", verified_sha)
             rec_suffix = " [recovered]" if recovered_from_error else ""
             oom_suffix = f" [oom_backoff={oom_backoff_attempts}]" if oom_backoff_attempts else ""
@@ -1890,108 +2208,107 @@ class ExternalRepoAdapter:
         mock: bool = False,
     ) -> dict[str, object]:
         """Directly export the converged baseline model without running optimization."""
-        baseline_commit = self.init_or_mirror_repo(spec, workspace_root, repo_root)
-        export_wt = self.prepare_generation_worktree(
-            spec, workspace_root, 999999, baseline_commit
-        )
         exports_root = (workspace_root / "exports").resolve()
-        sub = output_subdir.strip() if (output_subdir and output_subdir.strip()) else (
-            spec.export_output_subdir
+        repo_exports_root = (exports_root / spec.repo_id).resolve()
+        sub = (
+            output_subdir.strip()
+            if (output_subdir and output_subdir.strip())
+            else spec.export_output_subdir
         )
-        export_dir = (exports_root / spec.repo_id / sub).resolve()
-        if not export_dir.is_relative_to(exports_root):
-            raise ReadOnlyViolationError(f"Export output_subdir escaped exports root: {sub!r}")
-        export_dir.mkdir(parents=True, exist_ok=True)
-        run_tmp = export_dir / ".tmp"
-        run_tmp.mkdir(parents=True, exist_ok=True)
-        log_path = export_dir / "export.log"
+        export_dir = (repo_exports_root / sub).resolve()
+        if not export_dir.is_relative_to(repo_exports_root):
+            raise ReadOnlyViolationError(
+                f"Export output_subdir escaped repo export root: {sub!r}"
+            )
 
-        exported_files: list[str] = []
-        notes = "Exported converged baseline artifacts directly (outside optimization loop)."
-        if not mock and spec.export_entrypoint:
-            extra_env: dict[str, str] = dict(spec.input_contract.env_overrides)
-            if spec.shared_cache_subdirs:
-                cache_base = (workspace_root / "cache").resolve()
-                for env_key, rel_sub in spec.shared_cache_subdirs.items():
-                    target_cache = (cache_base / rel_sub).resolve()
-                    target_cache.mkdir(parents=True, exist_ok=True)
-                    extra_env[env_key] = str(target_cache)
-            env = build_sanitized_env(export_wt, run_tmp, extra_env=extra_env or None)
-            dataset_dir_str: str | None = None
-            if spec.input_contract.dataset_dir:
-                raw_ds = Path(spec.input_contract.dataset_dir)
-                dataset_dir_str = (
-                    str((repo_root / raw_ds).resolve())
-                    if (not raw_ds.is_absolute())
-                    else spec.input_contract.dataset_dir
+        baseline_commit = self.init_or_mirror_repo(
+            spec, workspace_root, repo_root, allow_mock_seed=mock
+        )
+        export_wt = self._create_ephemeral_worktree(
+            spec, workspace_root, "export", baseline_commit
+        )
+        try:
+            export_dir.mkdir(parents=True, exist_ok=True)
+            run_tmp = export_dir / ".tmp"
+            run_tmp.mkdir(parents=True, exist_ok=True)
+            log_path = export_dir / "export.log"
+
+            exported_files: list[str] = []
+            notes = "Exported converged baseline artifacts directly (outside optimization loop)."
+            if not mock and spec.export_entrypoint:
+                (
+                    effective_cwd,
+                    _run_tmp,
+                    env,
+                    dataset_dir_str,
+                    config_path_resolved,
+                    timeout_sec,
+                ) = self._prepare_runtime_context(
+                    spec,
+                    export_wt,
+                    export_dir,
+                    workspace_root=workspace_root,
+                    repo_root=repo_root,
                 )
-            config_path_resolved = (
-                (export_wt / spec.input_contract.config_path).resolve()
-                if spec.input_contract.config_path
-                else None
-            )
-            placeholders = dict(spec.input_contract.extra_placeholders)
-            placeholders["export_dir"] = str(export_dir)
-            placeholders["export_format"] = export_format
-            cmd = _format_entrypoint_argv(
-                spec.export_entrypoint,
-                metrics_path=export_dir / "metrics.json",
-                worktree_dir=export_wt,
-                run_dir=export_dir,
-                log_path=log_path,
-                dataset_dir=dataset_dir_str,
-                config_path=config_path_resolved,
-                extra_placeholders=placeholders,
-            )
-            timeout_sec = (
-                spec.train_timeout_sec
-                if spec.train_timeout_sec is not None
-                else self._train_timeout_sec
-            )
-            tel = self._monitor.measure_subprocess(
-                cmd,
-                cwd=export_wt,
-                env=env,
-                timeout_sec=timeout_sec,
-                poll_interval_sec=self._poll_interval_sec,
-                sample_count=1,
-                use_nvml=_nvml_available(),
-                log_path=log_path,
-            )
-            if tel.exit_code != 0 or tel.timed_out or tel.oom:
-                tail = _sanitize_egress_failure_tail(_read_redacted_log_tail(log_path))
-                raise RuntimeError(
-                    f"External export entrypoint failed for {spec.repo_id!r} "
-                    f"(exit={tel.exit_code}, timed_out={tel.timed_out}, oom={tel.oom})"
-                    + (f"; log_tail={tail}" if tail else "")
+                placeholders = dict(spec.input_contract.extra_placeholders)
+                placeholders["export_dir"] = str(export_dir)
+                placeholders["export_format"] = export_format
+                cmd = _format_entrypoint_argv(
+                    spec.export_entrypoint,
+                    metrics_path=export_dir / "metrics.json",
+                    worktree_dir=export_wt,
+                    run_dir=export_dir,
+                    log_path=log_path,
+                    dataset_dir=dataset_dir_str,
+                    config_path=config_path_resolved,
+                    extra_placeholders=placeholders,
                 )
-            for item in sorted(export_dir.rglob("*")):
-                if (
-                    item.is_file()
-                    and not item.is_symlink()
-                    and ".tmp" not in item.parts
-                    and item.name != "export_manifest.json"
-                ):
-                    exported_files.append(item.relative_to(export_dir).as_posix())
-            notes = f"Executed export_entrypoint for format={export_format}."
-        else:
-            for axis in spec.mutable_axes:
-                for rel_file in axis.mutable_files:
-                    src_file = export_wt / rel_file
-                    if src_file.is_file() and not src_file.is_symlink():
-                        dst_file = export_dir / "recipes" / rel_file
-                        dst_file.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(src_file, dst_file)
-                        exported_files.append(dst_file.relative_to(export_dir).as_posix())
-            runs_dir = workspace_root / "external_repos" / spec.repo_id / "runs"
-            if runs_dir.is_dir():
-                run_subdirs = sorted(
-                    (p for p in runs_dir.iterdir() if p.is_dir()),
-                    key=lambda p: p.stat().st_mtime_ns,
+                tel = self._monitor.measure_subprocess(
+                    cmd,
+                    cwd=effective_cwd,
+                    env=env,
+                    timeout_sec=timeout_sec,
+                    poll_interval_sec=self._poll_interval_sec,
+                    sample_count=0,
+                    use_nvml=_nvml_available(),
+                    log_path=log_path,
                 )
-                if run_subdirs:
-                    latest_run = run_subdirs[-1]
-                    for item in sorted(latest_run.iterdir()):
+                if tel.exit_code != 0 or tel.timed_out or tel.oom:
+                    tail = _sanitize_egress_failure_tail(_read_redacted_log_tail(log_path))
+                    raise RuntimeError(
+                        f"External export entrypoint failed for {spec.repo_id!r} "
+                        f"(exit={tel.exit_code}, timed_out={tel.timed_out}, oom={tel.oom})"
+                        + (f"; log_tail={tail}" if tail else "")
+                    )
+                for item in sorted(export_dir.rglob("*")):
+                    if not item.is_file() or item.is_symlink():
+                        continue
+                    rel_item = item.relative_to(export_dir)
+                    if (
+                        ".tmp" not in rel_item.parts
+                        and "tmp" not in rel_item.parts
+                        and item.name != "export_manifest.json"
+                    ):
+                        exported_files.append(rel_item.as_posix())
+                notes = f"Executed export_entrypoint for format={export_format}."
+            else:
+                for axis in spec.mutable_axes:
+                    for rel_file in axis.mutable_files:
+                        src_file = export_wt / rel_file
+                        if (
+                            src_file.is_file()
+                            and not _has_symlink_component(src_file, export_wt)
+                        ):
+                            dst_file = export_dir / "recipes" / rel_file
+                            dst_file.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(src_file, dst_file)
+                            exported_files.append(dst_file.relative_to(export_dir).as_posix())
+                # Only copy run artifacts explicitly bound to baseline_commit (never failed
+                # candidates or sealed_holdout directories).
+                runs_dir = workspace_root / "external_repos" / spec.repo_id / "runs"
+                baseline_art_dir = runs_dir / f"promoted_{baseline_commit[:12]}"
+                if baseline_art_dir.is_dir() and not baseline_art_dir.is_symlink():
+                    for item in sorted(baseline_art_dir.iterdir()):
                         if (
                             item.is_file()
                             and not item.is_symlink()
@@ -2002,40 +2319,43 @@ class ExternalRepoAdapter:
                             shutil.copy2(item, dst_file)
                             exported_files.append(dst_file.relative_to(export_dir).as_posix())
 
-        if run_tmp.is_dir():
-            shutil.rmtree(run_tmp, ignore_errors=True)
+            for cleanup_tmp in (run_tmp, export_dir / "tmp"):
+                if cleanup_tmp.is_dir():
+                    shutil.rmtree(cleanup_tmp, ignore_errors=True)
 
-        file_hashes: dict[str, str] = {}
-        for rel in exported_files:
-            digest = hashlib.sha256((export_dir / rel).read_bytes()).hexdigest()
-            file_hashes[rel] = digest
+            file_hashes: dict[str, str] = {}
+            for rel in exported_files:
+                digest = hashlib.sha256((export_dir / rel).read_bytes()).hexdigest()
+                file_hashes[rel] = digest
 
-        manifest_payload = {
-            "repo_id": spec.repo_id,
-            "track_id": spec.track_id.value,
-            "commit_hash": baseline_commit,
-            "export_format": export_format,
-            "mock": mock,
-            "files": file_hashes,
-        }
-        manifest_bytes = (
-            json.dumps(manifest_payload, indent=2, sort_keys=True) + "\n"
-        ).encode("utf-8")
-        manifest_path = export_dir / "export_manifest.json"
-        manifest_path.write_bytes(manifest_bytes)
-        manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+            manifest_payload = {
+                "repo_id": spec.repo_id,
+                "track_id": spec.track_id.value,
+                "commit_hash": baseline_commit,
+                "export_format": export_format,
+                "mock": mock,
+                "files": file_hashes,
+            }
+            manifest_bytes = (
+                json.dumps(manifest_payload, indent=2, sort_keys=True) + "\n"
+            ).encode("utf-8")
+            manifest_path = export_dir / "export_manifest.json"
+            manifest_path.write_bytes(manifest_bytes)
+            manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
 
-        return {
-            "repo_id": spec.repo_id,
-            "track_id": spec.track_id,
-            "commit_hash": baseline_commit,
-            "export_format": export_format,
-            "export_dir": export_dir.relative_to(workspace_root.resolve()).as_posix(),
-            "exported_files": tuple(exported_files),
-            "manifest_sha256": manifest_sha,
-            "mock": mock,
-            "notes": notes,
-        }
+            return {
+                "repo_id": spec.repo_id,
+                "track_id": spec.track_id,
+                "commit_hash": baseline_commit,
+                "export_format": export_format,
+                "export_dir": export_dir.relative_to(workspace_root.resolve()).as_posix(),
+                "exported_files": tuple(exported_files),
+                "manifest_sha256": manifest_sha,
+                "mock": mock,
+                "notes": notes,
+            }
+        finally:
+            self._remove_ephemeral_worktree(spec, workspace_root, export_wt)
 
     def run_sealed_holdout_eval(
         self,
@@ -2046,124 +2366,137 @@ class ExternalRepoAdapter:
         mock: bool = False,
     ) -> dict[str, object]:
         """Execute isolated sealed holdout evaluation outside the optimization loop."""
-        baseline_commit = self.init_or_mirror_repo(spec, workspace_root, repo_root)
-        holdout_wt = self.prepare_generation_worktree(
-            spec, workspace_root, 999998, baseline_commit
+        baseline_commit = self.init_or_mirror_repo(
+            spec, workspace_root, repo_root, allow_mock_seed=mock
         )
-        holdout_dir = workspace_root / "external_repos" / spec.repo_id / "runs" / "sealed_holdout"
-        holdout_dir.mkdir(parents=True, exist_ok=True)
-        holdout_log_path = holdout_dir / "holdout.log"
-        has_glob = any(ch in spec.metrics_output_path for ch in ("*", "?", "["))
-        metrics_path = (
-            (holdout_dir / "metrics.json").resolve()
-            if has_glob
-            else (holdout_dir / spec.metrics_output_path).resolve()
+        holdout_wt = self._create_ephemeral_worktree(
+            spec, workspace_root, "holdout", baseline_commit
         )
-        metrics_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            holdout_dir = (
+                workspace_root / "external_repos" / spec.repo_id / "runs" / "sealed_holdout"
+            )
+            holdout_dir.mkdir(parents=True, exist_ok=True)
+            holdout_log_path = holdout_dir / "holdout.log"
+            has_glob = any(ch in spec.metrics_output_path for ch in ("*", "?", "["))
+            metrics_path = (
+                (holdout_dir / "metrics.json").resolve()
+                if has_glob
+                else (holdout_dir / spec.metrics_output_path).resolve()
+            )
+            metrics_path.parent.mkdir(parents=True, exist_ok=True)
 
-        if mock:
-            metrics = self._compute_mock_metrics(spec, holdout_wt, metrics_path)
-            notes = "Mock sealed holdout evaluation on baseline commit (outside evolution loop)."
-        else:
-            if not spec.sealed_holdout_entrypoint:
-                raise ValueError(
-                    f"sealed_holdout_entrypoint is not configured for repo {spec.repo_id!r}"
+            if mock:
+                metrics = self._compute_mock_metrics(spec, holdout_wt, metrics_path)
+                notes = (
+                    "Mock sealed holdout evaluation on baseline commit (outside evolution loop)."
                 )
-            effective_cwd, _run_tmp, env, dataset_dir_str, config_path_resolved, timeout_sec = (
-                self._prepare_runtime_context(
+            else:
+                if not spec.sealed_holdout_entrypoint:
+                    raise ValueError(
+                        f"sealed_holdout_entrypoint is not configured for repo {spec.repo_id!r}"
+                    )
+                effective_cwd, _run_tmp, env, dataset_dir_str, config_path_resolved, timeout_sec = (
+                    self._prepare_runtime_context(
+                        spec,
+                        holdout_wt,
+                        holdout_dir,
+                        workspace_root=workspace_root,
+                        repo_root=repo_root,
+                    )
+                )
+                cmd = _format_entrypoint_argv(
+                    spec.sealed_holdout_entrypoint,
+                    metrics_path=metrics_path,
+                    worktree_dir=holdout_wt,
+                    run_dir=holdout_dir,
+                    log_path=holdout_log_path,
+                    dataset_dir=dataset_dir_str,
+                    config_path=config_path_resolved,
+                    extra_placeholders=spec.input_contract.extra_placeholders or None,
+                )
+                run_start_ns = time.time_ns() - 5_000_000
+                tel = self._monitor.measure_subprocess(
+                    cmd,
+                    cwd=effective_cwd,
+                    env=env,
+                    timeout_sec=timeout_sec,
+                    poll_interval_sec=self._poll_interval_sec,
+                    sample_count=0,
+                    use_nvml=_nvml_available(),
+                    log_path=holdout_log_path,
+                )
+                if tel.exit_code != 0 or tel.timed_out or tel.oom:
+                    raw_tail = _read_redacted_log_tail(holdout_log_path)
+                    safe_tail = _sanitize_egress_failure_tail(raw_tail)
+                    category, hint = _classify_training_failure(tel, raw_tail)
+                    tail_suffix = f"; log_tail={safe_tail}" if safe_tail else ""
+                    raise ExternalTrainingFailure(
+                        f"Sealed holdout evaluation failed for {spec.repo_id!r} "
+                        f"(category={category}, exit={tel.exit_code}){tail_suffix}",
+                        category=category,
+                        exit_code=tel.exit_code,
+                        peak_vram_mb=tel.peak_vram_mb,
+                        elapsed_sec=tel.elapsed_sec,
+                        redacted_log_tail=safe_tail,
+                        recovery_hint=hint,
+                    )
+                parsed = _parse_external_metrics(
                     spec,
-                    holdout_wt,
-                    holdout_dir,
-                    workspace_root=workspace_root,
-                    repo_root=repo_root,
+                    run_dir=holdout_dir,
+                    worktree_dir=holdout_wt,
+                    train_log_path=holdout_log_path,
+                    eval_log_path=holdout_log_path,
+                    min_mtime_ns=run_start_ns,
                 )
-            )
-            cmd = _format_entrypoint_argv(
-                spec.sealed_holdout_entrypoint,
-                metrics_path=metrics_path,
-                worktree_dir=holdout_wt,
-                run_dir=holdout_dir,
-                log_path=holdout_log_path,
-                dataset_dir=dataset_dir_str,
-                config_path=config_path_resolved,
-                extra_placeholders=spec.input_contract.extra_placeholders or None,
-            )
-            tel = self._monitor.measure_subprocess(
-                cmd,
-                cwd=effective_cwd,
-                env=env,
-                timeout_sec=timeout_sec,
-                poll_interval_sec=self._poll_interval_sec,
-                sample_count=1,
-                use_nvml=_nvml_available(),
-                log_path=holdout_log_path,
-            )
-            if tel.exit_code != 0 or tel.timed_out or tel.oom:
-                raw_tail = _read_redacted_log_tail(holdout_log_path)
-                safe_tail = _sanitize_egress_failure_tail(raw_tail)
-                category, hint = _classify_training_failure(tel, raw_tail)
-                tail_suffix = f"; log_tail={safe_tail}" if safe_tail else ""
-                raise ExternalTrainingFailure(
-                    f"Sealed holdout evaluation failed for {spec.repo_id!r} "
-                    f"(category={category}, exit={tel.exit_code}){tail_suffix}",
-                    category=category,
-                    exit_code=tel.exit_code,
-                    peak_vram_mb=tel.peak_vram_mb,
-                    elapsed_sec=tel.elapsed_sec,
-                    redacted_log_tail=safe_tail,
-                    recovery_hint=hint,
+                metrics = parsed.model_copy(
+                    update={
+                        "peak_vram_mb": max(parsed.peak_vram_mb, tel.peak_vram_mb),
+                        "elapsed_sec": (
+                            tel.elapsed_sec if tel.elapsed_sec > 0.0 else parsed.elapsed_sec
+                        ),
+                        "effective_fps": (
+                            parsed.effective_fps
+                            if parsed.effective_fps > 0.0
+                            else tel.effective_fps
+                        ),
+                    }
                 )
-            parsed = _parse_external_metrics(
-                spec,
-                run_dir=holdout_dir,
-                worktree_dir=holdout_wt,
-                train_log_path=holdout_log_path,
-                eval_log_path=holdout_log_path,
-            )
-            metrics = parsed.model_copy(
-                update={
-                    "peak_vram_mb": max(parsed.peak_vram_mb, tel.peak_vram_mb),
-                    "elapsed_sec": (
-                        tel.elapsed_sec if tel.elapsed_sec > 0.0 else parsed.elapsed_sec
-                    ),
-                    "effective_fps": (
-                        parsed.effective_fps if parsed.effective_fps > 0.0 else tel.effective_fps
-                    ),
-                }
-            )
-            notes = "Executed sealed_holdout_entrypoint strictly outside the evolution loop."
+                notes = "Executed sealed_holdout_entrypoint strictly outside the evolution loop."
 
-        veto_reasons = self._evaluate_resource_vetoes(spec, metrics)
-        passed = len(veto_reasons) == 0
-        report_path = holdout_dir / "sealed_holdout_report.json"
-        rel_report = report_path.relative_to(workspace_root).as_posix()
-        report_payload: dict[str, object] = {
-            "repo_id": spec.repo_id,
-            "track_id": spec.track_id.value,
-            "commit_hash": baseline_commit,
-            "metrics": metrics.model_dump(mode="json"),
-            "veto_reasons": list(veto_reasons),
-            "passed": passed,
-            "report_path": rel_report,
-            "mock": mock,
-            "notes": notes,
-        }
-        report_path.write_text(
-            json.dumps(report_payload, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-        return {
-            "repo_id": spec.repo_id,
-            "track_id": spec.track_id,
-            "commit_hash": baseline_commit,
-            "metrics": metrics,
-            "veto_reasons": veto_reasons,
-            "passed": passed,
-            "report_path": rel_report,
-            "mock": mock,
-            "notes": notes,
-        }
+            veto_reasons = self.evaluate_resource_vetoes(spec, metrics)
+            passed = len(veto_reasons) == 0
+            report_path = holdout_dir / "sealed_holdout_report.json"
+            rel_report = report_path.relative_to(workspace_root).as_posix()
+            report_payload: dict[str, object] = {
+                "repo_id": spec.repo_id,
+                "track_id": spec.track_id.value,
+                "commit_hash": baseline_commit,
+                "metrics": metrics.model_dump(mode="json"),
+                "veto_reasons": list(veto_reasons),
+                "passed": passed,
+                "report_path": rel_report,
+                "mock": mock,
+                "notes": notes,
+            }
+            report_path.write_text(
+                json.dumps(report_payload, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            return {
+                "repo_id": spec.repo_id,
+                "track_id": spec.track_id,
+                "commit_hash": baseline_commit,
+                "metrics": metrics,
+                "veto_reasons": veto_reasons,
+                "passed": passed,
+                "report_path": rel_report,
+                "mock": mock,
+                "notes": notes,
+            }
+        finally:
+            self._remove_ephemeral_worktree(spec, workspace_root, holdout_wt)
 
 
 __all__ = ["ExternalRepoAdapter", "ExternalTrainingFailure"]
