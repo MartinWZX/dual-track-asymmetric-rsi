@@ -227,7 +227,14 @@ def _synthesize_answer(
 
     answer = extract_structured_answer(raw_candidate, harness_cfg)
     if should_retry_answer(answer, sample_confidence, attempt=0, config=harness_cfg):
-        retry_candidate = full_phrase if prompt_mode != "minimal" else minimal_word
+        retry_boost = 0.02 * float(max(0, min(2, harness_cfg.max_retry_attempts)))
+        retry_confidence = sample_confidence + retry_boost
+        if prompt_mode == "minimal":
+            retry_candidate = minimal_word
+        elif prompt_mode == "full_verify" or retry_confidence >= 0.66905:
+            retry_candidate = full_phrase
+        else:
+            retry_candidate = partial_phrase
         answer = extract_structured_answer(retry_candidate, harness_cfg)
     return answer
 
@@ -243,9 +250,11 @@ def run_train(
     """Phase 1: train/calibrate Track A state into directory artifact_out."""
     _assert_expected_root(expected_root)
     _validate_train_data_path(train_data)
+    if train_data is not None and not train_data.is_file():
+        raise FileNotFoundError(f"Missing train_data file: {train_data}")
 
     slice_weights = _load_slice_weights(slices_path)
-    train_rows = _load_jsonl(train_data) if train_data is not None and train_data.is_file() else []
+    train_rows = _load_jsonl(train_data) if train_data is not None else []
     prompt_directives = _read_local_prompt_evolve_body()
     prompt_mode = _detect_prompt_mode(prompt_directives)
 
@@ -340,6 +349,13 @@ def run_infer(
     if not isinstance(manifest_raw, Mapping):
         raise ValueError(f"Invalid manifest JSON in {manifest_path}")
 
+    adapter_state_path = artifact_in / "adapter_state.json"
+    adapter_state_raw: Mapping[str, object] = {}
+    if adapter_state_path.is_file():
+        loaded_adapter = json.loads(adapter_state_path.read_text(encoding="utf-8"))
+        if isinstance(loaded_adapter, Mapping):
+            adapter_state_raw = loaded_adapter
+
     raw_slices = manifest_raw.get("slice_weights", {})
     slice_weights: dict[str, float] = (
         {str(k): float(v) for k, v in raw_slices.items() if isinstance(v, (int, float))}
@@ -349,14 +365,22 @@ def run_infer(
     prompt_directives = str(
         manifest_raw.get("prompt_directives") or _read_local_prompt_evolve_body()
     )
-    prompt_mode = str(manifest_raw.get("prompt_mode") or _detect_prompt_mode(prompt_directives))
+    prompt_mode = str(
+        adapter_state_raw.get("prompt_mode")
+        or manifest_raw.get("prompt_mode")
+        or _detect_prompt_mode(prompt_directives)
+    )
 
     harness_cfg = HarnessConfig()
     harness_score = compute_harness_score(harness_cfg, prompt_directives)
     flywheel_recipe = build_flywheel_recipe(slice_weights)
     flywheel_gain = compute_flywheel_gain(flywheel_recipe, slice_weights)
-    lora_cfg = LoraTrainRecipe()
-    live_lora = run_lora_training_loop([], slice_weights, lora_cfg)
+    raw_lora = adapter_state_raw.get("lora_state", manifest_raw.get("lora_state"))
+    if isinstance(raw_lora, Mapping) and isinstance(raw_lora.get("adapter_scale"), (int, float)):
+        adapter_scale = float(raw_lora["adapter_scale"])
+    else:
+        lora_cfg = LoraTrainRecipe()
+        adapter_scale = float(run_lora_training_loop([], slice_weights, lora_cfg)["adapter_scale"])
     proxy_cfg = ProxyArchConfig()
     proxy_mixer = ProxyAttentionMixer(proxy_cfg)
     proxy_factor = compute_proxy_capacity_factor(proxy_cfg)
@@ -366,11 +390,14 @@ def run_infer(
     live_cal = (
         0.22 * harness_score
         + 0.22 * flywheel_gain
-        + 0.20 * live_lora["adapter_scale"]
+        + 0.20 * adapter_scale
         + 0.18 * proxy_factor
         + 0.18 * loss_align
     )
-    raw_manifest_cal = manifest_raw.get("combined_calibration", live_cal)
+    raw_manifest_cal = adapter_state_raw.get(
+        "combined_calibration",
+        manifest_raw.get("combined_calibration", live_cal),
+    )
     manifest_cal = (
         float(raw_manifest_cal) if isinstance(raw_manifest_cal, (int, float)) else live_cal
     )

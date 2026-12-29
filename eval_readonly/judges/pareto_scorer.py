@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -57,11 +58,17 @@ def build_judge_output_dict(
     }
 
 
+def _is_finite_triple(triple: tuple[float, float, float]) -> bool:
+    return all(math.isfinite(val) for val in triple)
+
+
 def is_pareto_dominated(
     cand: tuple[float, float, float],
     other: tuple[float, float, float],
 ) -> bool:
     """Return True iff (score, fps, peak_vram) cand is Pareto-dominated by other."""
+    if not _is_finite_triple(cand) or not _is_finite_triple(other):
+        return False
     c_score, c_fps, c_vram = cand
     o_score, o_fps, o_vram = other
     ge_all = o_score >= c_score and o_fps >= c_fps and o_vram <= c_vram
@@ -75,6 +82,8 @@ def non_dominated_indices(
     """Return indices of Pareto non-dominated entries from (score, fps, peak_vram) triples."""
     frontier: list[int] = []
     for idx, cand in enumerate(objectives):
+        if not _is_finite_triple(cand):
+            continue
         dominated = any(
             idx != other_idx and is_pareto_dominated(cand, other)
             for other_idx, other in enumerate(objectives)

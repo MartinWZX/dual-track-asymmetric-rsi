@@ -52,10 +52,12 @@ def run_vision_training_loop(
 
     for step in range(total_steps):
         progress = float(step + 1) / float(total_steps)
+        decay_denom = max(1e-6, 1.0 - recipe.warmup_fraction)
+        decay_progress = min(1.0, max(0.0, (progress - recipe.warmup_fraction) / decay_denom))
         lr_scale = (
             progress / max(0.05, recipe.warmup_fraction)
             if progress < recipe.warmup_fraction
-            else 0.5 * (1.0 + math.cos(math.pi * (progress - recipe.warmup_fraction)))
+            else 0.5 * (1.0 + math.cos(math.pi * decay_progress))
         )
         step_target = 0.72 + 0.08 * math.sin(float(seed + step) * 0.25) + 0.15 * bucket_bias
         grad = (step_target - ema_state) * min(1.0, recipe.grad_clip_ratio)

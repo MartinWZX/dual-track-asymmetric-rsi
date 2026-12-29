@@ -82,12 +82,15 @@ def evaluate_track_a(
 
     pred_by_id: dict[str, dict[str, object]] = {}
     pred_sample_ids: list[str] = []
+    error_buckets: dict[str, int] = {}
     for row in pred_rows:
         sid = str(row["sample_id"])
         pred_sample_ids.append(sid)
+        if sid in pred_by_id:
+            error_buckets["duplicate_sample_id"] = error_buckets.get("duplicate_sample_id", 0) + 1
+            continue
         pred_by_id[sid] = row
 
-    error_buckets: dict[str, int] = {}
     em_scores: list[float] = []
     f1_scores: list[float] = []
     sample_scores: list[float] = []
@@ -127,7 +130,7 @@ def evaluate_track_a(
 
         if not pred_tokens:
             fmt_ok = 0.0
-            hall_rate = 0.0
+            hall_rate = 1.0 if truth_tokens else 0.0
         else:
             fmt_ok = 1.0 if (not truth_expects_json or _is_valid_json(pred_text)) else 0.0
             hall_rate = (

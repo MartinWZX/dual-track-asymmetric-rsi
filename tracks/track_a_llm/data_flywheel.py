@@ -67,9 +67,12 @@ def compute_sample_weights(
     weights: list[float] = []
     for idx, sample in enumerate(samples):
         bucket = str(sample.get("error_bucket", ""))
-        bucket_priority = float(slice_weights.get(bucket, 0.0))
-        raw = recipe.min_sample_weight + recipe.hard_case_upsample * (
-            bucket_priority + 0.10 * total_slice + 0.02 * float(idx % 5)
+        bucket_priority = max(0.0, float(slice_weights.get(bucket, 0.0)))
+        raw = max(
+            1e-6,
+            recipe.min_sample_weight
+            + recipe.hard_case_upsample
+            * (bucket_priority + 0.10 * total_slice + 0.02 * float(idx % 5)),
         )
         scaled = raw ** (1.0 / temp)
         capped = max(recipe.min_sample_weight, min(1.0 + recipe.bucket_cap_ratio, scaled))

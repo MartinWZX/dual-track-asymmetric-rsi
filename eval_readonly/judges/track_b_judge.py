@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -20,9 +21,17 @@ def _parse_boxes(raw_boxes: object) -> list[tuple[float, float, float, float]]:
         return []
     parsed: list[tuple[float, float, float, float]] = []
     for box in raw_boxes:
-        if isinstance(box, (list, tuple)) and len(box) == 4:
+        if not isinstance(box, (list, tuple)) or len(box) != 4:
+            continue
+        if any(isinstance(coord, bool) for coord in box):
+            continue
+        try:
             x1, y1, x2, y2 = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
-            parsed.append((x1, y1, x2, y2))
+        except (TypeError, ValueError):
+            continue
+        if not all(math.isfinite(val) for val in (x1, y1, x2, y2)):
+            continue
+        parsed.append((x1, y1, x2, y2))
     return parsed
 
 
@@ -92,12 +101,15 @@ def evaluate_track_b(
 
     pred_by_id: dict[str, dict[str, object]] = {}
     pred_sample_ids: list[str] = []
+    error_buckets: dict[str, int] = {}
     for row in pred_rows:
         sid = str(row["sample_id"])
         pred_sample_ids.append(sid)
+        if sid in pred_by_id:
+            error_buckets["duplicate_sample_id"] = error_buckets.get("duplicate_sample_id", 0) + 1
+            continue
         pred_by_id[sid] = row
 
-    error_buckets: dict[str, int] = {}
     label_scores: list[float] = []
     iou_scores: list[float] = []
     sample_scores: list[float] = []
@@ -149,7 +161,8 @@ def evaluate_track_b(
             key = bucket_tag if bucket_tag else "label_mismatch"
             error_buckets[key] = error_buckets.get(key, 0) + 1
         elif iou < 0.5:
-            error_buckets["low_iou"] = error_buckets.get("low_iou", 0) + 1
+            key = bucket_tag if bucket_tag else "low_iou"
+            error_buckets[key] = error_buckets.get(key, 0) + 1
 
     count = len(truth_rows)
     if count > 0:

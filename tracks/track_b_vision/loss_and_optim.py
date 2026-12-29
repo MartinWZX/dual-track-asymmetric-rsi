@@ -69,7 +69,13 @@ def compute_focal_box_loss(
         area_t = max(0.0, tx2 - tx1) * max(0.0, ty2 - ty1)
         union = max(1e-6, area_p + area_t - inter)
         iou = inter / union
-        box_loss = cfg.box_l1_weight * l1 + cfg.giou_weight * (1.0 - iou)
+        cx1 = min(px1, tx1)
+        cy1 = min(py1, ty1)
+        cx2 = max(px2, tx2)
+        cy2 = max(py2, ty2)
+        enclosing = max(1e-6, max(0.0, cx2 - cx1) * max(0.0, cy2 - cy1))
+        giou = iou - max(0.0, enclosing - union) / enclosing
+        box_loss = cfg.box_l1_weight * l1 + cfg.giou_weight * (1.0 - giou)
     else:
         box_loss = 1.0
 

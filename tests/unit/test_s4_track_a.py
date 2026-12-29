@@ -890,3 +890,83 @@ def test_track_a_datasets_layer_a_b_and_manifest(tmp_path: Path) -> None:
             assert report.valid is True
             assert report.veto_reasons == ()
             assert 0.0 <= report.primary_score <= 1.0
+
+
+def test_batch7_track_a_flywheel_retry_train_data_and_judge_guards(tmp_path: Path) -> None:
+    """Batch 7 regressions: negative slice weight, retry bound, missing train_data, judge guards."""
+    from tracks.track_a_llm.data_flywheel import FlywheelRecipe, compute_sample_weights
+    from tracks.track_a_llm.local_harness import HarnessConfig
+    from tracks.track_a_llm.runner import _synthesize_answer, run_infer, run_train
+
+    weights = compute_sample_weights(
+        [{"error_bucket": "neg"}],
+        {"neg": -10.0},
+        FlywheelRecipe(min_sample_weight=0.05, hard_case_upsample=0.8),
+    )
+    assert len(weights) == 1 and weights[0] >= 0.05
+
+    # Low-confidence answer must not jump to full_phrase solely due to retry exploit
+    low_ans = _synthesize_answer(
+        prompt="Identify two red cones near barrier",
+        prompt_mode="standard",
+        sample_confidence=0.20,
+        harness_cfg=HarnessConfig(max_retry_attempts=2, retry_confidence_floor=0.90),
+    )
+    assert low_ans != "two red cone"
+
+    # Explicit nonexistent --train-data must raise FileNotFoundError
+    with pytest.raises(FileNotFoundError):
+        run_train(
+            expected_root=_REPO_ROOT,
+            artifact_out=tmp_path / "art_missing",
+            train_data=tmp_path / "does_not_exist.jsonl",
+            mock=True,
+        )
+
+    # Phase 2 must consume trained adapter_state.json prompt_mode
+    art_dir = tmp_path / "art_trained"
+    run_train(expected_root=_REPO_ROOT, artifact_out=art_dir, mock=True)
+    state_path = art_dir / "adapter_state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["prompt_mode"] = "minimal"
+    state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+
+    inputs = tmp_path / "inputs.jsonl"
+    inputs.write_text(
+        json.dumps({"sample_id": "s1", "payload": {"prompt": "Count two red cones"}}) + "\n",
+        encoding="utf-8",
+    )
+    out_preds = tmp_path / "preds.jsonl"
+    run_infer(
+        expected_root=_REPO_ROOT,
+        artifact_in=art_dir,
+        inputs_path=inputs,
+        output_path=out_preds,
+        mock=True,
+    )
+    pred_obj = json.loads(out_preds.read_text(encoding="utf-8").splitlines()[0])
+    assert pred_obj["prediction"]["answer_text"] == "cone"
+
+    # Judge guards: duplicate sample_id keeps first occurrence and empty pred has hall_rate=1.0
+    truth_file = tmp_path / "truth_j.jsonl"
+    preds_file = tmp_path / "preds_j.jsonl"
+    truth_file.write_text(
+        json.dumps({"sample_id": "a1", "target": {"answer_text": "red cone"}}) + "\n"
+        + json.dumps({"sample_id": "a2", "target": {"answer_text": "blue car"}}) + "\n",
+        encoding="utf-8",
+    )
+    preds_file.write_text(
+        json.dumps({"sample_id": "a1", "prediction": {"answer_text": ""}}) + "\n"
+        + json.dumps({"sample_id": "a1", "prediction": {"answer_text": "red cone"}}) + "\n"
+        + json.dumps({"sample_id": "a2", "prediction": {"answer_text": "blue car"}}) + "\n",
+        encoding="utf-8",
+    )
+    res = evaluate_track_a(
+        predictions_path=preds_file,
+        truth_path=truth_file,
+        constraints_json=json.dumps({"benchmark_id": "ci_mock_a"}),
+    )
+    buckets = res["error_buckets"]
+    details = res["details"]
+    assert isinstance(buckets, dict) and buckets.get("duplicate_sample_id") == 1
+    assert isinstance(details, dict) and details["hallucination_rate"] == pytest.approx(0.5)

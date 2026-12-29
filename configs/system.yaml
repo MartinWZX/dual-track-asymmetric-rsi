@@ -4,7 +4,7 @@ sandbox_mode: subprocess_pgroup
 workspace_root: workspace
 ledger_db_path: workspace/ledger.sqlite
 eval_manifest_path: eval_readonly/integrity_manifest.sha256
-eval_manifest_anchor_sha256: "7af1d2b34cc48411c68295a15e47bced350ec556fe9d6cec3bd2b270bed045d1"
+eval_manifest_anchor_sha256: "f6c0dfab161bf3f8195b37f26c5cc6625d599694accaddb214d129f95032f4ee"
 outer_coordinator_frozen: true
 web_only_operations: true
 

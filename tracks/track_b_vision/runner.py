@@ -9,12 +9,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from .data_augment import (
-    AugmentRecipe,
-    augment_sample_features,
     build_augment_recipe,
     compute_augment_gain,
 )
-from .loss_and_optim import LossAndOptimConfig, compute_focal_box_loss, compute_optim_alignment
+from .loss_and_optim import LossAndOptimConfig, compute_optim_alignment
 from .model_blocks import DepthwiseMixBlock, VisionBlockConfig, compute_block_capacity_factor
 from .train_vision import TrainRecipe, run_vision_training_loop
 
@@ -33,9 +31,9 @@ _LABEL_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("truck", "lorry"), "truck"),
     (("bus", "shuttle"), "bus"),
     (("car", "vehicle", "sedan", "suv", "taxi"), "car"),
-    (("circle", "ring", "disc"), "circle"),
+    (("circle", "circular", "ring", "disc"), "circle"),
     (("square", "rectangle", "box"), "square"),
-    (("triangle", "pyramid"), "triangle"),
+    (("triangle", "triangular", "pyramid"), "triangle"),
     (("sign", "stop sign", "crosswalk"), "sign"),
 )
 
@@ -218,9 +216,11 @@ def run_train(
     """Phase 1: train/calibrate Track B pure-training state into directory artifact_out."""
     _assert_expected_root(expected_root)
     _validate_train_data_path(train_data)
+    if train_data is not None and not train_data.is_file():
+        raise FileNotFoundError(f"Missing train_data file: {train_data}")
 
     slice_weights = _load_slice_weights(slices_path)
-    train_rows = _load_jsonl(train_data) if train_data is not None and train_data.is_file() else []
+    train_rows = _load_jsonl(train_data) if train_data is not None else []
 
     aug_recipe = build_augment_recipe(slice_weights)
     aug_gain = compute_augment_gain(aug_recipe, slice_weights)
@@ -286,33 +286,45 @@ def run_infer(
     if not isinstance(manifest_raw, Mapping):
         raise ValueError(f"Invalid manifest JSON in {manifest_path}")
 
+    weights_path = artifact_in / "weights.json"
+    weights_raw: Mapping[str, object] = {}
+    if weights_path.is_file():
+        loaded_weights = json.loads(weights_path.read_text(encoding="utf-8"))
+        if isinstance(loaded_weights, Mapping):
+            weights_raw = loaded_weights
+
     raw_slices = manifest_raw.get("slice_weights", {})
     slice_weights: dict[str, float] = (
         {str(k): float(v) for k, v in raw_slices.items() if isinstance(v, (int, float))}
         if isinstance(raw_slices, Mapping)
         else {}
     )
-    raw_train_state = manifest_raw.get("train_state", {})
+    raw_train_state = weights_raw.get("train_state", manifest_raw.get("train_state", {}))
     train_state: dict[str, float] = (
         {str(k): float(v) for k, v in raw_train_state.items() if isinstance(v, (int, float))}
         if isinstance(raw_train_state, Mapping)
         else {}
     )
 
-    aug_recipe: AugmentRecipe = build_augment_recipe(slice_weights)
-    aug_gain = compute_augment_gain(aug_recipe, slice_weights)
+    aug_recipe = build_augment_recipe(slice_weights)
+    aug_gain = float(
+        manifest_raw.get("aug_gain", compute_augment_gain(aug_recipe, slice_weights))
+        if isinstance(manifest_raw.get("aug_gain"), (int, float))
+        else compute_augment_gain(aug_recipe, slice_weights)
+    )
     block_cfg = VisionBlockConfig()
     block = DepthwiseMixBlock(block_cfg)
     block_factor = compute_block_capacity_factor(block_cfg)
     loss_cfg = LossAndOptimConfig()
     loss_align = compute_optim_alignment(loss_cfg)
-    train_cfg = TrainRecipe()
-    live_train_state = run_vision_training_loop([], slice_weights, train_cfg)
+    if not train_state:
+        train_state = run_vision_training_loop([], slice_weights, TrainRecipe())
 
-    box_scale = float(train_state.get("box_scale", live_train_state["box_scale"]))
-    shift_x = float(train_state.get("box_shift_x", live_train_state["box_shift_x"]))
-    shift_y = float(train_state.get("box_shift_y", live_train_state["box_shift_y"]))
-    conf_bias = float(train_state.get("confidence_bias", live_train_state["confidence_bias"]))
+    box_scale = float(train_state.get("box_scale", 0.85))
+    shift_x = float(train_state.get("box_shift_x", 0.0))
+    shift_y = float(train_state.get("box_shift_y", 0.0))
+    conf_bias = float(train_state.get("confidence_bias", 0.50))
+    train_loss = float(train_state.get("train_loss", 0.30))
     axis_factor = 0.25 * aug_gain + 0.25 * block_factor + 0.25 * loss_align + 0.25 * box_scale
 
     input_rows = _load_jsonl(inputs_path)
@@ -322,27 +334,21 @@ def run_infer(
         raw_payload = row.get("payload")
         payload = raw_payload if isinstance(raw_payload, Mapping) else {}
         prompt = str(payload.get("prompt", ""))
-        width = int(payload.get("width", 64)) if isinstance(payload.get("width"), int) else 64
-        height = int(payload.get("height", 64)) if isinstance(payload.get("height"), int) else 64
+        raw_w = payload.get("width", 64)
+        raw_h = payload.get("height", 64)
+        width = raw_w if isinstance(raw_w, int) and not isinstance(raw_w, bool) else 64
+        height = raw_h if isinstance(raw_h, int) and not isinstance(raw_h, bool) else 64
         width = max(16, width)
         height = max(16, height)
 
         features = _extract_features(payload)
-        aug_feats = augment_sample_features(features, width, height, aug_recipe, seed=42)
-        projected = block.forward_vector(aug_feats[0])
+        projected = block.forward_vector(features[0])
         while len(projected) < 4:
             projected.append(0.5)
 
         label = _infer_label(prompt, projected)
-        count = _infer_count(prompt, aug_feats)
-        loss_term = compute_focal_box_loss(
-            projected[:4],
-            0,
-            [0.2, 0.2, 0.7, 0.7],
-            [0.15, 0.15, 0.65, 0.65],
-            loss_cfg,
-        )
-        score_base = max(0.30, min(0.99, conf_bias + 0.10 / max(0.25, loss_term)))
+        count = _infer_count(prompt, features)
+        score_base = max(0.30, min(0.99, conf_bias + 0.10 / max(0.25, train_loss)))
         if mock:
             score_base = max(0.36, score_base)
 

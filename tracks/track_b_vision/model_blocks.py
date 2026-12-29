@@ -74,10 +74,7 @@ class DepthwiseMixBlock:
 
     def __init__(self, config: VisionBlockConfig | None = None) -> None:
         self.config = config if config is not None else VisionBlockConfig()
-        self.activation = ACTIVATION_REGISTRY.get(
-            self.config.activation_name.strip().lower(),
-            ACTIVATION_REGISTRY["silu"],
-        )
+        self.activation = get_activation(self.config.activation_name)
 
     def forward_vector(self, vector: list[float]) -> list[float]:
         """Project a 1D feature vector through gated residual mixing."""

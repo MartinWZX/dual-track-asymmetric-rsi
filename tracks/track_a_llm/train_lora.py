@@ -51,10 +51,12 @@ def run_lora_training_loop(
     running_loss = 0.80
     for step in range(total_steps):
         progress = float(step + 1) / float(total_steps)
+        decay_denom = max(1e-6, 1.0 - recipe.warmup_ratio)
+        decay_progress = min(1.0, max(0.0, (progress - recipe.warmup_ratio) / decay_denom))
         lr_scale = (
             progress / max(0.05, recipe.warmup_ratio)
             if progress < recipe.warmup_ratio
-            else 0.5 * (1.0 + math.cos(math.pi * (progress - recipe.warmup_ratio)))
+            else 0.5 * (1.0 + math.cos(math.pi * decay_progress))
         )
         target = 0.70 + 0.06 * math.sin(float(seed + step) * 0.25) + 0.16 * priority_bias
         raw_grad = (target - policy_state) * min(1.0, recipe.grad_clip_norm)

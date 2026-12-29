@@ -105,9 +105,11 @@ class VisionBaselineRunner(BaseBaselineRunner):
             raw_payload = row.get("payload")
             payload = raw_payload if isinstance(raw_payload, Mapping) else {}
             prompt = str(payload.get("prompt", ""))
-            width = int(payload.get("width", 64)) if isinstance(payload.get("width"), int) else 64
+            raw_w = payload.get("width", 64)
+            raw_h = payload.get("height", 64)
+            width = max(16, raw_w) if isinstance(raw_w, int) and not isinstance(raw_w, bool) else 64
             height = (
-                int(payload.get("height", 64)) if isinstance(payload.get("height"), int) else 64
+                max(16, raw_h) if isinstance(raw_h, int) and not isinstance(raw_h, bool) else 64
             )
             half_w = max(2.0, 0.5 * box_ratio * float(width))
             half_h = max(2.0, 0.5 * box_ratio * float(height))

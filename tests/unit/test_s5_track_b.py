@@ -757,3 +757,99 @@ def test_track_b_datasets_layer_a_b_and_manifest(tmp_path: Path) -> None:
             assert report.valid is True
             assert report.veto_reasons == ()
             assert 0.0 <= report.primary_score <= 1.0
+
+
+def test_batch7_track_b_giou_activation_labels_judges_and_baseline(tmp_path: Path) -> None:
+    """Batch 7 regressions: true GIoU, activation validation, label rules, judge & baseline."""
+    from eval_readonly.baselines.vision_baseline_runner import VisionBaselineRunner
+    from eval_readonly.judges.pareto_scorer import is_pareto_dominated, non_dominated_indices
+    from tracks.track_b_vision.loss_and_optim import LossAndOptimConfig, compute_focal_box_loss
+    from tracks.track_b_vision.model_blocks import DepthwiseMixBlock, VisionBlockConfig
+    from tracks.track_b_vision.runner import _infer_label, run_train
+
+    # True GIoU penalizes distant disjoint boxes strictly more than nearby disjoint boxes
+    cfg = LossAndOptimConfig(box_l1_weight=0.0, giou_weight=1.0, focal_alpha=0.0)
+    near_loss = compute_focal_box_loss([0.0], 0, [0.0, 0.0, 1.0, 1.0], [2.0, 0.0, 3.0, 1.0], cfg)
+    far_loss = compute_focal_box_loss([0.0], 0, [0.0, 0.0, 1.0, 1.0], [10.0, 10.0, 11.0, 11.0], cfg)
+    assert far_loss > near_loss > 1.0
+
+    # Invalid activation must fail fast via get_activation
+    with pytest.raises(ValueError, match="Unsupported activation"):
+        DepthwiseMixBlock(VisionBlockConfig(activation_name="nonexistent_act"))
+
+    # Label rules cover circular and triangular prompts
+    assert _infer_label("Locate the circular marker", [0.1]) == "circle"
+    assert _infer_label("Detect triangular hazard sign", [0.1]) == "triangle"
+
+    # Explicit nonexistent --train-data must raise FileNotFoundError
+    with pytest.raises(FileNotFoundError):
+        run_train(
+            expected_root=_REPO_ROOT,
+            artifact_out=tmp_path / "art_missing_b",
+            train_data=tmp_path / "missing_train.jsonl",
+            mock=True,
+        )
+
+    # Track B judge: malformed/bool/NaN boxes ignored, duplicate_sample_id tracked, bucket preserved
+    truth_file = tmp_path / "truth_b.jsonl"
+    preds_file = tmp_path / "preds_b.jsonl"
+    truth_file.write_text(
+        json.dumps(
+            {
+                "sample_id": "v1",
+                "target": {"label": "circle", "boxes": [[0.0, 0.0, 10.0, 10.0]]},
+                "error_bucket": "occlusion_boundary",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    preds_file.write_text(
+        json.dumps(
+            {
+                "sample_id": "v1",
+                "prediction": {
+                    "label": "circle",
+                    "boxes": [["bad", 0, 1, 2], [True, 0, 1, 2], [float("nan"), 0, 1, 2]],
+                },
+            }
+        )
+        + "\n"
+        + json.dumps(
+            {
+                "sample_id": "v1",
+                "prediction": {"label": "circle", "boxes": [[0.0, 0.0, 10.0, 10.0]]},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    res = evaluate_track_b(
+        predictions_path=preds_file,
+        truth_path=truth_file,
+        constraints_json=json.dumps({"benchmark_id": "ci_mock_b"}),
+    )
+    buckets = res["error_buckets"]
+    assert isinstance(buckets, dict)
+    assert buckets.get("duplicate_sample_id") == 1
+    assert buckets.get("occlusion_boundary") == 1
+
+    # Pareto scorer rejects NaN/Inf from dominating or entering frontier
+    assert is_pareto_dominated((0.5, 10.0, 100.0), (float("inf"), 10.0, 100.0)) is False
+    assert non_dominated_indices([(float("nan"), 50.0, 10.0), (0.8, 20.0, 50.0)]) == [1]
+
+    # VisionBaselineRunner clamps width/height <= 0 to avoid inverted boxes
+    base_art = tmp_path / "base_art"
+    runner = VisionBaselineRunner()
+    runner.train(artifact_out=base_art, mock=True)
+    in_file = tmp_path / "base_in.jsonl"
+    out_file = tmp_path / "base_out.jsonl"
+    in_file.write_text(
+        json.dumps({"sample_id": "b1", "payload": {"prompt": "circle", "width": 0, "height": -5}})
+        + "\n",
+        encoding="utf-8",
+    )
+    runner.infer(artifact_in=base_art, inputs_path=in_file, output_path=out_file, mock=True)
+    row = json.loads(out_file.read_text(encoding="utf-8").splitlines()[0])
+    box = row["prediction"]["boxes"][0]
+    assert box[0] < box[2] and box[1] < box[3]
