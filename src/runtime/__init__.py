@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.runtime.external_repo_adapter import ExternalRepoAdapter, ExternalTrainingFailure
 from src.runtime.hardware_monitor import (
     HardwareMonitor,
     build_sanitized_env,
@@ -17,6 +18,8 @@ from src.runtime.sandbox_runner import (
 )
 
 __all__ = [
+    "ExternalRepoAdapter",
+    "ExternalTrainingFailure",
     "HardwareMonitor",
     "JudgeAdapter",
     "SandboxRunner",

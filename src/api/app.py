@@ -7,12 +7,10 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
@@ -191,6 +189,7 @@ def create_app(
         title="Dual-Track Asymmetric RSI Control Plane",
         version="0.1.0",
         description="FastAPI control plane (M19-M22) for Dual-Track Asymmetric L4 RSI.",
+        servers=[{"url": "/"}],
         docs_url="/docs" if resolved_cfg.enable_docs else None,
         redoc_url="/redoc" if resolved_cfg.enable_docs else None,
         openapi_url="/openapi.json" if resolved_cfg.enable_docs else None,
@@ -370,20 +369,6 @@ def create_app(
                     )
             return FileResponse(index_file)
 
-    def _custom_openapi() -> dict[str, Any]:
-        if app.openapi_schema is not None:
-            return app.openapi_schema
-        schema = get_openapi(
-            title=app.title,
-            version=app.version,
-            description=app.description,
-            routes=app.routes,
-        )
-        schema["servers"] = [{"url": "/"}]
-        app.openapi_schema = schema
-        return schema
-
-    app.openapi = _custom_openapi  # type: ignore[method-assign]
     return app
 
 

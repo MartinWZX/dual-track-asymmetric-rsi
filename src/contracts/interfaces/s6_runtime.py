@@ -116,7 +116,7 @@ class LedgerProtocol(CostStoreProtocol, Protocol):
         self,
         track_id: TrackId,
         *,
-        default_harness_commit: str = "",
+        default_harness_commit: str = "bootstrap",
     ) -> FsmStateRecord: ...
 
     def upsert_fsm_state(self, state: FsmStateRecord) -> None: ...

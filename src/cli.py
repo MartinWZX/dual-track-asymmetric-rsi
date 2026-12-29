@@ -86,7 +86,8 @@ def serve(
         if should_auto_token:
             generated_token = secrets.token_urlsafe(24)
             api_cfg = api_cfg.model_copy(update={"api_token": generated_token})
-            typer.echo(f"WebUI URL: {browser_url}")
+            url_label = "WebUI URL" if api_cfg.web_dist_dir is not None else "API Base URL"
+            typer.echo(f"{url_label}: {browser_url}")
             typer.echo(f"API Token (auto-generated for this session): {generated_token}")
         elif api_cfg.web_dist_dir is not None:
             typer.echo(f"WebUI URL: {browser_url}")

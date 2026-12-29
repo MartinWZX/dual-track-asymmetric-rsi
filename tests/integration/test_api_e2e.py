@@ -419,5 +419,7 @@ def test_reconcile_interrupted_jobs_on_startup_releases_locks(tmp_path: Path) ->
             headers=_auth_headers(),
         )
         assert new_b.status_code == 202
-        _wait_for_job_terminal(client, new_a.json()["data"]["job_id"])
-        _wait_for_job_terminal(client, new_b.json()["data"]["job_id"])
+        term_a = _wait_for_job_terminal(client, new_a.json()["data"]["job_id"])
+        term_b = _wait_for_job_terminal(client, new_b.json()["data"]["job_id"])
+        assert term_a["status"] == "succeeded"
+        assert term_b["status"] == "succeeded"

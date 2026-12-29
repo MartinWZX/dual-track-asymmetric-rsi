@@ -415,49 +415,54 @@ describe("Frontend Security Red-Team Suite", () => {
     const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
 
-    const client = buildRedteamApiClient();
-    const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
-      expect(url).not.toContain("token=");
-      expect(url).not.toContain("api_key=");
-      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-      expect(headers.get("Authorization")).toBe("Bearer ephem-tok-val");
-      return new Response(
-        JSON.stringify({
-          request_id: "r-ok",
-          ok: true,
-          data: {
-            db_exists: true,
-            total_triplets: 0,
-            triplets_by_track: {},
-            latest_published_date: null,
-          },
-          error: null,
-          timestamp_utc: "2026-01-01T00:00:00Z",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
-    });
+    try {
+      const client = buildRedteamApiClient();
+      const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+        expect(url).not.toContain("token=");
+        expect(url).not.toContain("api_key=");
+        const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+        expect(headers.get("Authorization")).toBe("Bearer ephem-tok-val");
+        return new Response(
+          JSON.stringify({
+            request_id: "r-ok",
+            ok: true,
+            data: {
+              db_exists: true,
+              total_triplets: 0,
+              triplets_by_track: {},
+              latest_published_date: null,
+            },
+            error: null,
+            timestamp_utc: "2026-01-01T00:00:00Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      });
 
-    const api = createRsiApiClient({
-      getToken: () => "ephem-tok-val",
-      baseUrl: "https://api.example.com",
-      fetchImpl: fetchSpy as typeof fetch,
-    });
-    await api.getKnowledgeStats();
+      const api = createRsiApiClient({
+        getToken: () => "ephem-tok-val",
+        baseUrl: "https://api.example.com",
+        fetchImpl: fetchSpy as typeof fetch,
+      });
+      await api.getKnowledgeStats();
 
-    render(React.createElement(App, { initialClientFactory: () => client }));
-    expect(await screen.findByTestId("page-overview")).toBeInTheDocument();
+      render(React.createElement(App, { initialClientFactory: () => client }));
+      expect(await screen.findByTestId("page-overview")).toBeInTheDocument();
 
-    expect(window.location.search).toBe("");
-    for (const call of consoleSpy.mock.calls) {
-      expect(JSON.stringify(call)).not.toContain("ephem-tok-val");
+      expect(window.location.search).toBe("");
+      for (const call of consoleSpy.mock.calls) {
+        expect(JSON.stringify(call)).not.toContain("ephem-tok-val");
+      }
+      for (const call of setItemSpy.mock.calls) {
+        expect(JSON.stringify(call)).not.toContain("ephem-tok-val");
+      }
+      const ls = Reflect.get(window, "localStorage") as Storage;
+      expect(ls.getItem("rsi_api_token")).toBeNull();
+    } finally {
+      consoleSpy.mockRestore();
+      setItemSpy.mockRestore();
     }
-    const ls = Reflect.get(window, "localStorage") as Storage;
-    expect(ls.getItem("rsi_api_token")).toBeNull();
-
-    consoleSpy.mockRestore();
-    setItemSpy.mockRestore();
   });
 
   it("prevents confirm_live bypass without run_budget_usd > 0 AND exact CONFIRM LIVE", async () => {

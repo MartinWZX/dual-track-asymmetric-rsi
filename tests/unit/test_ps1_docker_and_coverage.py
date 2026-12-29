@@ -931,9 +931,11 @@ def test_harness_registry_planner_patch_engine_and_redactor_edges(tmp_path: Path
     assert "pass123" not in masked_url and secret_q not in masked_url
     masked_map = redact_mapping({"token": "sk-" + "abc-99999999", "nested": [{"password": "xyz"}]})
     assert masked_map["token"] == REDACTED_PLACEHOLDER
-    assert redact_text("Bearer " + "tok-999999999") != ""
+    masked_bearer = redact_text("Bearer " + "tok-999999999")
+    assert "tok-999999999" not in masked_bearer and REDACTED_PLACEHOLDER in masked_bearer
     assert contains_sensitive_data("api_key=" + "sk-" + "proj-" + "abcdef123456")
-    assert redact_exception_message(RuntimeError("key=" + "sk-" + "abc-12345678"))
+    masked_exc = redact_exception_message(RuntimeError("api_key=" + "sk-" + "abc12345678901234567"))
+    assert "abc12345678901234567" not in masked_exc and REDACTED_PLACEHOLDER in masked_exc
 
 
 def test_cli_error_exit_codes_and_report_filtering(tmp_path: Path) -> None:

@@ -72,4 +72,10 @@ if (typeof HTMLCanvasElement !== "undefined") {
 
 afterEach(() => {
   cleanup();
+  if (typeof window !== "undefined") {
+    window.sessionStorage.clear();
+  }
+  if (typeof document !== "undefined") {
+    document.documentElement.removeAttribute("data-theme");
+  }
 });

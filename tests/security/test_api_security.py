@@ -7,6 +7,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -533,30 +534,31 @@ def test_host_path_normalization_and_secret_redaction_in_responses_errors_and_ss
             assert host_unix not in resp.text
             assert _REDTEAM_TOKEN not in resp.text
 
-        # Failed job error stored & emitted over SSE must also be redacted
-        services = app.state.services
-        job = services.job_store.create_job(
-            kind="knowledge_ingest",
-            track_id=None,
-            benchmark_id=None,
-            lock_key=None,
-            request_payload={},
-        )
-        from src.api.security import sanitize_text_for_api as _san
-        from src.contracts.schemas.api import ApiErrorDetail
+        # Failed job error raised by real JobManager worker must be redacted over SSE
+        from unittest.mock import patch
 
-        services.job_store.fail_job(
-            job.job_id,
-            ApiErrorDetail(
-                code="INGEST_FAILED",
-                message=_san(
-                    f"Err {secret_openai} at {repo / 'knowledge'} and {host_unix}",
-                    repo_root=repo,
-                ),
+        with patch(
+            "src.api.job_manager.GenealogyParser.parse_file",
+            side_effect=ValueError(
+                f"Err {secret_openai} at {repo / 'knowledge'} and {host_unix}"
             ),
-        )
+        ):
+            fail_resp = client.post(
+                "/api/v1/knowledge/ingest",
+                json={"drop_post_cutoff": True},
+                headers=_auth_headers(),
+            )
+            assert fail_resp.status_code == 202
+            failed_job_id = fail_resp.json()["data"]["job_id"]
+            for _ in range(100):
+                poll = client.get(f"/api/v1/jobs/{failed_job_id}", headers=_auth_headers())
+                if poll.json()["data"]["status"] in {"failed", "succeeded", "cancelled"}:
+                    break
+                time.sleep(0.02)
+            assert poll.json()["data"]["status"] == "failed"
+
         sse_resp = client.get(
-            f"/api/v1/jobs/{job.job_id}/events",
+            f"/api/v1/jobs/{failed_job_id}/events",
             headers=_auth_headers(),
         )
         assert sse_resp.status_code == 200
@@ -578,13 +580,20 @@ def test_fts5_operator_hyphen_and_sql_injection_safety(tmp_path: Path) -> None:
         kdb_path = tmp_path / "workspace" / "knowledge.sqlite"
         KnowledgeRetriever(kdb_path)
 
-        # Ingest real mock lineages
+        # Ingest real mock lineages and wait for completion before querying FTS5
         ing = client.post(
             "/api/v1/knowledge/ingest",
             json={"drop_post_cutoff": True},
             headers=_auth_headers(),
         )
         assert ing.status_code == 202
+        ing_job_id = ing.json()["data"]["job_id"]
+        for _ in range(100):
+            poll = client.get(f"/api/v1/jobs/{ing_job_id}", headers=_auth_headers())
+            if poll.json()["data"]["status"] in {"succeeded", "failed", "cancelled"}:
+                break
+            time.sleep(0.02)
+        assert poll.json()["data"]["status"] == "succeeded"
 
         tricky_queries = [
             "tool-retry OR NOT (foo-bar)",
