@@ -83,7 +83,8 @@ export function OverviewPage({
     paretoQuery.error ??
     metaQuery.error ??
     jobsQuery.error ??
-    tracksQuery.error;
+    tracksQuery.error ??
+    externalReposQuery.error;
 
   if (firstError && !configQuery.data) {
     return <ErrorBanner error={firstError} title="Failed to Load Observatory Overview" />;

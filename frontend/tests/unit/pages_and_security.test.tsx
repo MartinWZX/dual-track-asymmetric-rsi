@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RsiApiClientError, type RsiApiClient } from "../../src/api/client";
-import { App } from "../../src/App";
+import { App, AppErrorBoundary } from "../../src/App";
+import { splitCommandArgs } from "../../src/pages/TracksStudioPage";
 
 vi.mock("echarts", () => ({
   init: vi.fn(() => ({
@@ -806,5 +807,74 @@ describe("M25/M26 Domain Pages & Security Compliance", () => {
     expect(fb).toHaveTextContent("small_object_mask");
     expect(fb).toHaveTextContent("75.0%");
     expect(fb).toHaveTextContent("Collect higher-resolution crops.");
+  });
+
+  it("Batch 8 regressions: splitCommandArgs preserves quoted args, AppErrorBoundary recovers, and 401 Token Unlock unlocks session", async () => {
+    // 1. Shell-quote-aware command argument splitting (DEF-044)
+    expect(
+      splitCommandArgs(`python "my dir/train.py" --tag 'two words' --out={metrics_path}`)
+    ).toEqual(["python", "my dir/train.py", "--tag", "two words", "--out={metrics_path}"]);
+
+    // 2. AppErrorBoundary catches render crash and recovers (DEF-025)
+    let shouldThrow = true;
+    function FlakyChild(): React.JSX.Element {
+      if (shouldThrow) {
+        throw new Error("boom-render-crash");
+      }
+      return <div data-testid="recovered-child">OK</div>;
+    }
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const user = userEvent.setup();
+      const { unmount } = render(
+        <AppErrorBoundary>
+          <FlakyChild />
+        </AppErrorBoundary>
+      );
+      expect(screen.getByTestId("app-error-boundary")).toHaveTextContent("boom-render-crash");
+      shouldThrow = false;
+      await user.click(screen.getByTestId("btn-error-boundary-reset"));
+      expect(screen.getByTestId("recovered-child")).toBeInTheDocument();
+      unmount();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+
+    // 3. Token Unlock UI end-to-end unlock & lock flow (DEF-028, DEC-004=A)
+    const user = userEvent.setup();
+    const unauthorized = new RsiApiClientError({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Bearer token required",
+      requestId: "req-401-flow",
+    });
+    const baseClient = buildPopulatedClient();
+    const authFactory = (getToken: () => string | null): RsiApiClient => {
+      const guard = <T,>(fn: () => Promise<T>): Promise<T> =>
+        getToken() === "valid-session-tok" ? fn() : Promise.reject(unauthorized);
+      return {
+        ...baseClient,
+        verifyManifest: () => guard(() => baseClient.verifyManifest(true)),
+        getConfig: () => guard(() => baseClient.getConfig()),
+        getEnvStatus: () => guard(() => baseClient.getEnvStatus()),
+        getTracks: () => guard(() => baseClient.getTracks()),
+        listJobs: () => guard(() => baseClient.listJobs()),
+      };
+    };
+
+    render(<App initialClientFactory={authFactory} />);
+    expect(await screen.findByTestId("auth-token-unlock-panel")).toBeInTheDocument();
+
+    await user.type(screen.getByTestId("auth-token-input"), "valid-session-tok");
+    await user.click(screen.getByTestId("btn-auth-unlock-submit"));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("auth-token-unlock-panel")).not.toBeInTheDocument();
+    });
+    expect(await screen.findByTestId("page-overview")).toBeInTheDocument();
+
+    // Locking active token session clears token and re-opens unlock panel
+    await user.click(screen.getByTestId("btn-auth-token"));
+    expect(await screen.findByTestId("auth-token-unlock-panel")).toBeInTheDocument();
   });
 });

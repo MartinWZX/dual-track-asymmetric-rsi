@@ -68,6 +68,53 @@ const DEFAULT_OUTPUT_PARSER: ExternalOutputParserSpec = {
   regex_patterns: {},
 };
 
+export function splitCommandArgs(raw: string): string[] {
+  const args: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  let escaping = false;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i] ?? "";
+    if (escaping) {
+      current += ch;
+      escaping = false;
+      continue;
+    }
+    if (ch === "\\" && quote !== "'") {
+      escaping = true;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (current.length > 0) {
+        args.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (escaping) {
+    current += "\\";
+  }
+  if (current.length > 0) {
+    args.push(current);
+  }
+  return args;
+}
+
 function defaultAxesForTrack(trackId: TrackId): AxisSpec[] {
   if (trackId === "track_a") {
     return [
@@ -474,28 +521,19 @@ export function TracksStudioPage({
 
   function buildExternalSpec(): ExternalRepoMountSpec {
     const base = extEditingBaseSpec;
-    const entrypointParts = extEntrypoint
-      .trim()
-      .split(/\s+/)
-      .filter((part) => part.length > 0);
-    const smokeParts = extSmokeEntrypoint
-      .trim()
-      .split(/\s+/)
-      .filter((part) => part.length > 0);
-    const exportParts = extExportEntrypoint
-      .trim()
-      .split(/\s+/)
-      .filter((part) => part.length > 0);
+    const entrypointParts = splitCommandArgs(extEntrypoint.trim());
+    const smokeParts = splitCommandArgs(extSmokeEntrypoint.trim());
+    const exportParts = splitCommandArgs(extExportEntrypoint.trim());
     const parsedMaxVram = extMaxVramMb.trim() ? Number(extMaxVramMb.trim()) : null;
     const parsedTarget = extTargetScore.trim() ? Number(extTargetScore.trim()) : null;
     const parsedMinDelta = extMinPromotionDelta.trim() ? Number(extMinPromotionDelta.trim()) : 0;
-    const parsedOomRetries = extMaxOomRetries.trim() ? Number(extMaxOomRetries.trim()) : 2;
+    const trimmedOom = extMaxOomRetries.trim();
+    const parsedOomRetries = /^\d+$/.test(trimmedOom) ? Number.parseInt(trimmedOom, 10) : 2;
     const parsedSeeds = extConfirmSeeds
       .split(",")
       .map((s) => s.trim())
-      .filter((s) => s.length > 0)
-      .map((s) => Number(s))
-      .filter((n) => Number.isInteger(n) && n >= 0)
+      .filter((s) => /^\d+$/.test(s))
+      .map((s) => Number.parseInt(s, 10))
       .slice(0, 5);
     const preservedMapping = base?.metrics_mapping
       ? { ...base.metrics_mapping }
@@ -574,7 +612,8 @@ export function TracksStudioPage({
   }
 
   const validateExternalMutation = useMutation({
-    mutationFn: (spec: ExternalRepoMountSpec) => apiClient.validateExternalRepo(spec),
+    mutationFn: (vars: { spec: ExternalRepoMountSpec; unlockCodified: boolean }) =>
+      apiClient.validateExternalRepo(vars.spec, { unlockCodified: vars.unlockCodified }),
     onSuccess: (res) => {
       setExtModalError(null);
       const msg = res.valid
@@ -635,10 +674,10 @@ export function TracksStudioPage({
       apiClient.analyzeExternalRepo({
         local_path: extLocalPath.trim(),
         github_url: extGithubUrl.trim() || null,
-        repo_id: extRepoId.trim() || null,
-        mock: true,
-        confirm_live: false,
-        run_budget_usd: 0,
+        repo_id: (extEditingRepoId ?? extRepoId.trim()) || null,
+        mock: isMock,
+        confirm_live: !isMock && liveConfirmed,
+        run_budget_usd: !isMock ? liveBudgetUsd : 0,
         user_prompt: userPrompt.trim(),
       }),
     onSuccess: (res) => {
@@ -648,10 +687,30 @@ export function TracksStudioPage({
         mutable_files: [...ax.mutable_files],
         description: ax.description ?? "",
       }));
+      const preservedStatus =
+        extEditingRepoId && extEditingBaseSpec?.pipeline_status
+          ? extEditingBaseSpec.pipeline_status
+          : s.pipeline_status;
+      const preservedSha =
+        extEditingRepoId && extEditingBaseSpec?.codified_profile_sha256
+          ? extEditingBaseSpec.codified_profile_sha256
+          : s.codified_profile_sha256;
+      const mergedBaseSpec: ExternalRepoMountSpec = {
+        ...s,
+        repo_id: extEditingRepoId ?? s.repo_id,
+        pipeline_status: preservedStatus,
+        codified_profile_sha256: preservedSha,
+      };
+      const mergedConstraints: ExternalResourceConstraints = s.resource_constraints
+        ? { ...DEFAULT_RESOURCE_CONSTRAINTS, ...s.resource_constraints }
+        : DEFAULT_RESOURCE_CONSTRAINTS;
+
       setExtModalError(null);
-      setExtEditingBaseSpec(s);
+      setExtEditingBaseSpec(mergedBaseSpec);
       setExtTrackId(s.track_id);
-      setExtRepoId(s.repo_id);
+      if (!extEditingRepoId) {
+        setExtRepoId(s.repo_id);
+      }
       setExtDisplayName(s.display_name);
       setExtModelFamily(s.model_family);
       setExtGitRef(s.git_ref);
@@ -659,11 +718,24 @@ export function TracksStudioPage({
       setExtEntrypoint(s.train_entrypoint.join(" "));
       setExtSmokeEntrypoint(s.smoke_entrypoint ? s.smoke_entrypoint.join(" ") : "");
       setExtExportEntrypoint(s.export_entrypoint ? s.export_entrypoint.join(" ") : "");
-      setExtResourceConstraints(
-        s.resource_constraints
-          ? { ...DEFAULT_RESOURCE_CONSTRAINTS, ...s.resource_constraints }
-          : DEFAULT_RESOURCE_CONSTRAINTS
+      setExtMaxVramMb(
+        mergedConstraints.max_vram_mb != null ? String(mergedConstraints.max_vram_mb) : ""
       );
+      setExtTargetScore(
+        mergedConstraints.target_primary_score != null
+          ? String(mergedConstraints.target_primary_score)
+          : ""
+      );
+      setExtMinPromotionDelta(
+        mergedConstraints.min_promotion_delta != null
+          ? String(mergedConstraints.min_promotion_delta)
+          : "0"
+      );
+      setExtMaxOomRetries(
+        mergedConstraints.max_oom_retries != null ? String(mergedConstraints.max_oom_retries) : "2"
+      );
+      setExtConfirmSeeds((mergedConstraints.confirm_seeds ?? []).join(", "));
+      setExtResourceConstraints(mergedConstraints);
       setExtMetricsPath(s.metrics_output_path);
       setExtPrimaryKey(s.metrics_mapping?.primary_score_key ?? "primary_score");
       setExtHigherBetter(s.metrics_mapping?.higher_is_better ?? true);
@@ -698,6 +770,7 @@ export function TracksStudioPage({
 
   const latestComparison = useMemo(() => {
     const items = recentJobsQuery.data?.items ?? [];
+    const repoList = externalReposQuery.data?.repos ?? [];
     for (const job of items) {
       if (
         job.status === "succeeded" &&
@@ -706,12 +779,27 @@ export function TracksStudioPage({
       ) {
         const rows = extractGenerationalRows(job.kind, job.result_payload);
         if (rows.length > 0) {
-          return { job, rows };
+          let higherIsBetter = true;
+          if (typeof job.result_payload?.higher_is_better === "boolean") {
+            higherIsBetter = job.result_payload.higher_is_better;
+          } else if (job.kind === "external_repo_run") {
+            const repoId =
+              typeof job.result_payload?.repo_id === "string"
+                ? job.result_payload.repo_id
+                : typeof job.request_payload?.repo_id === "string"
+                  ? job.request_payload.repo_id
+                  : null;
+            const matched = repoId ? repoList.find((r) => r.spec.repo_id === repoId) : undefined;
+            if (matched && typeof matched.spec.metrics_mapping?.higher_is_better === "boolean") {
+              higherIsBetter = matched.spec.metrics_mapping.higher_is_better;
+            }
+          }
+          return { job, rows, higherIsBetter };
         }
       }
     }
     return null;
-  }, [recentJobsQuery.data?.items, selectedTrack]);
+  }, [recentJobsQuery.data?.items, externalReposQuery.data?.repos, selectedTrack]);
 
   if (detailQuery.isLoading) {
     return <LoadingState label={`Loading ${selectedTrack} metadata and schedules...`} />;
@@ -1393,7 +1481,12 @@ export function TracksStudioPage({
                         <button
                           type="button"
                           data-testid={`btn-validate-ext-${item.spec.repo_id}`}
-                          onClick={() => validateExternalMutation.mutate(item.spec)}
+                          onClick={() =>
+                            validateExternalMutation.mutate({
+                              spec: item.spec,
+                              unlockCodified: false,
+                            })
+                          }
                           className="rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
                         >
                           Validate
@@ -1457,6 +1550,7 @@ export function TracksStudioPage({
           )}
           subtitle={`${latestComparison.job.kind} · job ${latestComparison.job.job_id.slice(0, 12)}`}
           rows={latestComparison.rows}
+          higherIsBetter={latestComparison.higherIsBetter}
           hardCaseFeedback={
             (latestComparison.job.result_payload?.hard_case_feedback as
               | HardCaseFeedbackSummary
@@ -1993,7 +2087,12 @@ export function TracksStudioPage({
                   !extLocalPath.trim() ||
                   validateExternalMutation.isPending
                 }
-                onClick={() => validateExternalMutation.mutate(buildExternalSpec())}
+                onClick={() =>
+                  validateExternalMutation.mutate({
+                    spec: buildExternalSpec(),
+                    unlockCodified: extUnlockCodified,
+                  })
+                }
                 className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-3)] disabled:opacity-40"
               >
                 {validateExternalMutation.isPending ? "Validating..." : "Validate Spec"}

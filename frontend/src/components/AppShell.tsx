@@ -6,7 +6,9 @@ import {
   Cpu,
   GitBranch,
   Globe,
+  KeyRound,
   Layers,
+  LogOut,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -52,6 +54,7 @@ export function AppShell({
   children: React.ReactNode;
 }): React.JSX.Element {
   const {
+    token,
     isUnlocked,
     apiClient,
     theme,
@@ -59,6 +62,8 @@ export function AppShell({
     manifestStatus,
     manifestError,
     reverifyManifest,
+    openAuthPrompt,
+    lockSession,
   } = useAuth();
   const { locale, toggleLocale, t } = useLocale();
   const [collapsed, setCollapsed] = useState(false);
@@ -344,6 +349,35 @@ export function AppShell({
             >
               <Globe className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
               <span>{locale === "en" ? "中文" : "EN"}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="btn-auth-token"
+              aria-label={
+                token
+                  ? t("Lock Token Session", "锁定当前 Token 会话")
+                  : t("Configure API Bearer Token", "配置 API Bearer Token")
+              }
+              title={
+                token
+                  ? t("Clear active Bearer token", "清除当前 Bearer Token")
+                  : t("Set Bearer token", "设置 Bearer Token")
+              }
+              onClick={() => {
+                if (token) {
+                  lockSession();
+                } else {
+                  openAuthPrompt();
+                }
+              }}
+              className="btn-secondary-soft rounded-full p-2 text-[var(--text-secondary)]"
+            >
+              {token ? (
+                <LogOut className="h-4 w-4 text-[var(--accent-valid)]" aria-hidden="true" />
+              ) : (
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
 
             <button

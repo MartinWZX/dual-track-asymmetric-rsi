@@ -13,6 +13,15 @@ import {
   SvgEChart,
 } from "../components/UiPrimitives";
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 export function ParetoLedgerPage(): React.JSX.Element {
   const { apiClient, isUnlocked, theme } = useAuth();
   const axisTextColor = theme === "dark" ? "#94A3B8" : "#475569";
@@ -38,14 +47,14 @@ export function ParetoLedgerPage(): React.JSX.Element {
   });
 
   const experimentsQuery = useQuery({
-    queryKey: ["ledger", "experiments", trackFilter, benchmarkFilter, validOnly, offset],
+    queryKey: ["ledger", "experiments", trackFilter, benchmarkFilter, validOnly, abArmFilter, offset],
     queryFn: () =>
       apiClient.listExperiments({
         ...(trackFilter ? { track_id: trackFilter } : {}),
         ...(benchmarkFilter ? { benchmark_id: benchmarkFilter } : {}),
         valid_only: validOnly,
-        limit,
-        offset,
+        limit: abArmFilter ? 200 : limit,
+        offset: abArmFilter ? 0 : offset,
       }),
     enabled: isUnlocked,
   });
@@ -111,12 +120,21 @@ export function ParetoLedgerPage(): React.JSX.Element {
     () => experimentsQuery.data?.items ?? [],
     [experimentsQuery.data?.items]
   );
-  const experiments = useMemo(() => {
+  const filteredByArm = useMemo(() => {
     if (!abArmFilter) {
       return rawExperiments;
     }
     return rawExperiments.filter((item) => item.ab_arm === abArmFilter);
   }, [rawExperiments, abArmFilter]);
+  const experiments = useMemo(() => {
+    if (!abArmFilter) {
+      return filteredByArm;
+    }
+    return filteredByArm.slice(offset, offset + limit);
+  }, [filteredByArm, abArmFilter, offset]);
+  const displayedTotal = abArmFilter
+    ? filteredByArm.length
+    : (experimentsQuery.data?.total ?? 0);
 
   const selectedBenchSpec = benchmarkFilter
     ? configQuery.data?.benchmarks[benchmarkFilter]
@@ -175,7 +193,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
           const p = params as { data?: { experiment?: ExperimentRecord } };
           const e = p.data?.experiment;
           if (!e) return "";
-          return `#${e.experiment_id} (${e.track_id}/${e.benchmark_id})<br/>Score: ${e.primary_score.toFixed(4)}<br/>FPS: ${e.effective_fps.toFixed(2)}<br/>VRAM: ${e.peak_vram_mb.toFixed(1)} MB`;
+          return `#${e.experiment_id} (${escapeHtml(e.track_id)}/${escapeHtml(e.benchmark_id)})<br/>Score: ${e.primary_score.toFixed(4)}<br/>FPS: ${e.effective_fps.toFixed(2)}<br/>VRAM: ${e.peak_vram_mb.toFixed(1)} MB`;
         },
       },
       legend: {
@@ -239,15 +257,15 @@ export function ParetoLedgerPage(): React.JSX.Element {
       xAxis: {
         type: "category",
         data: dates,
-        axisLabel: { color: "#64748B", fontSize: 10 },
+        axisLabel: { color: axisTextColor, fontSize: 10 },
         axisLine: { lineStyle: { color: "rgba(148, 163, 184, 0.35)" } },
       },
       yAxis: {
         type: "value",
         name: "USD",
         nameGap: 14,
-        nameTextStyle: { color: "#64748B", fontSize: 10 },
-        axisLabel: { color: "#64748B", fontSize: 10 },
+        nameTextStyle: { color: axisTextColor, fontSize: 10 },
+        axisLabel: { color: axisTextColor, fontSize: 10 },
         splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       series: [
@@ -259,10 +277,10 @@ export function ParetoLedgerPage(): React.JSX.Element {
         },
       ],
     };
-  }, [costsQuery.data]);
+  }, [costsQuery.data, axisTextColor]);
 
   const trajectoryChartOption = useMemo<EChartsCoreOption>(() => {
-    const ordered = [...experiments].sort((a, b) => a.experiment_id - b.experiment_id);
+    const ordered = [...filteredByArm].sort((a, b) => a.experiment_id - b.experiment_id);
     const labels = ordered.map((e) => `#${e.experiment_id}`);
     const candScores = ordered.map((e) => Number(e.primary_score.toFixed(6)));
     let runningBest: number | null = null;
@@ -273,9 +291,12 @@ export function ParetoLedgerPage(): React.JSX.Element {
       }
       return runningBest !== null ? Number(runningBest.toFixed(6)) : null;
     });
-    const baselineRow = (baselinesQuery.data?.items ?? []).find((b) =>
-      benchmarkFilter ? b.benchmark_id === benchmarkFilter : true
-    );
+    const uniqueBenchmarks = new Set(ordered.map((e) => e.benchmark_id));
+    const singleBenchmarkId =
+      benchmarkFilter || (uniqueBenchmarks.size === 1 ? Array.from(uniqueBenchmarks)[0] : "");
+    const baselineRow = singleBenchmarkId
+      ? (baselinesQuery.data?.items ?? []).find((b) => b.benchmark_id === singleBenchmarkId)
+      : undefined;
     const markLine = baselineRow
       ? {
           symbol: ["none", "none"],
@@ -326,7 +347,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
         },
       ],
     };
-  }, [experiments, baselinesQuery.data, benchmarkFilter, t, axisTextColor]);
+  }, [filteredByArm, baselinesQuery.data, benchmarkFilter, t, axisTextColor]);
 
   const allBenchmarks = useMemo(() => {
     const benches = configQuery.data?.benchmarks ?? {};
@@ -344,6 +365,9 @@ export function ParetoLedgerPage(): React.JSX.Element {
     <div data-testid="page-pareto" className="space-y-4">
       {experimentsQuery.error ? (
         <ErrorBanner error={experimentsQuery.error} title="Ledger Query Failed" />
+      ) : null}
+      {paretoQuery.error ? (
+        <ErrorBanner error={paretoQuery.error} title="Pareto Dashboard Query Failed" />
       ) : null}
 
       {/* Floating Compact Filter Pill Bar */}
@@ -549,15 +573,14 @@ export function ParetoLedgerPage(): React.JSX.Element {
                 Prev
               </button>
               <span className="text-[var(--text-secondary)]">
-                {experimentsQuery.data.total === 0 ? 0 : offset + 1}–
-                {Math.min(offset + limit, experimentsQuery.data.total)} /{" "}
-                {experimentsQuery.data.total}
+                {displayedTotal === 0 ? 0 : offset + 1}–
+                {Math.min(offset + limit, displayedTotal)} / {displayedTotal}
               </span>
               <button
                 type="button"
                 data-testid="ledger-next-page"
                 aria-label="Next Experiments Page"
-                disabled={offset + limit >= experimentsQuery.data.total}
+                disabled={offset + limit >= displayedTotal}
                 onClick={() => setOffset(offset + limit)}
                 className="btn-secondary-soft rounded-full px-3 py-1 text-xs"
               >

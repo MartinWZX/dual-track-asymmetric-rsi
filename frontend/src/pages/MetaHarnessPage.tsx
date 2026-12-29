@@ -15,7 +15,8 @@ import {
 } from "../components/UiPrimitives";
 
 export function MetaHarnessPage(): React.JSX.Element {
-  const { apiClient, isUnlocked } = useAuth();
+  const { apiClient, isUnlocked, theme } = useAuth();
+  const axisTextColor = theme === "dark" ? "#94A3B8" : "#475569";
   const { t } = useLocale();
   const queryClient = useQueryClient();
 
@@ -100,6 +101,7 @@ export function MetaHarnessPage(): React.JSX.Element {
     }
     function onKeyDown(e: KeyboardEvent): void {
       if (e.key === "Escape") {
+        setProposeError(null);
         setProposeModalOpen(false);
       }
     }
@@ -184,15 +186,15 @@ export function MetaHarnessPage(): React.JSX.Element {
         text: chartTitle,
         subtext: `s0=${anchorS0.toFixed(4)} · k_base=${kBase.toFixed(5)} · k_cand=${kCand.toFixed(5)} · ±eps=${slopeEpsilon}`,
         left: 8,
-        textStyle: { color: "#64748B", fontSize: 12 },
-        subtextStyle: { color: "#94A3B8", fontSize: 10 },
+        textStyle: { color: axisTextColor, fontSize: 12 },
+        subtextStyle: { color: axisTextColor, fontSize: 10 },
       },
       tooltip: { trigger: "axis" },
       legend: {
         top: 46,
         left: 8,
         itemGap: 14,
-        textStyle: { color: "#64748B", fontSize: 11 },
+        textStyle: { color: axisTextColor, fontSize: 11 },
       },
       grid: { left: 66, right: 24, top: 108, bottom: 38 },
       xAxis: {
@@ -201,29 +203,29 @@ export function MetaHarnessPage(): React.JSX.Element {
         nameLocation: "middle",
         nameGap: 24,
         data: xLabels,
-        axisLabel: { color: "#64748B" },
+        axisLabel: { color: axisTextColor },
       },
       yAxis: {
         type: "value",
         name: "Fitted Frontier",
         nameLocation: "middle",
         nameGap: 44,
-        nameTextStyle: { color: "#64748B", fontSize: 10 },
-        axisLabel: { color: "#64748B" },
+        nameTextStyle: { color: axisTextColor, fontSize: 10 },
+        axisLabel: { color: axisTextColor },
         splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.22)" } },
       },
       series: [
         {
           name: "Base +slope_epsilon",
           type: "line",
-          lineStyle: { type: "dashed", width: 1, color: "#64748B" },
+          lineStyle: { type: "dashed", width: 1, color: axisTextColor },
           symbol: "none",
           data: upperEps,
         },
         {
           name: "Base -slope_epsilon",
           type: "line",
-          lineStyle: { type: "dashed", width: 1, color: "#64748B" },
+          lineStyle: { type: "dashed", width: 1, color: axisTextColor },
           symbol: "none",
           data: lowerEps,
         },
@@ -241,7 +243,7 @@ export function MetaHarnessPage(): React.JSX.Element {
         },
       ],
     };
-  }, [olsSource, anchorS0, slopeEpsilon, minTrials]);
+  }, [olsSource, anchorS0, slopeEpsilon, minTrials, axisTextColor]);
 
   if (metaStateQuery.isLoading) {
     return <LoadingState label="Loading outer meta-evolution FSM and harness state..." />;
@@ -313,6 +315,7 @@ export function MetaHarnessPage(): React.JSX.Element {
               setProposeTargetFile(firstFile);
               setProposeContent(harnessFiles[firstFile] ?? "");
               setProposeRationale("");
+              setProposeError(null);
               setProposeModalOpen(true);
             }}
             className="btn-primary-soft inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
@@ -338,6 +341,13 @@ export function MetaHarnessPage(): React.JSX.Element {
           </button>
         </div>
       </div>
+
+      {revisionsQuery.error ? (
+        <ErrorBanner error={revisionsQuery.error} title="Failed to Load Meta Revisions" />
+      ) : null}
+      {harnessQuery.error ? (
+        <ErrorBanner error={harnessQuery.error} title="Failed to Load Harness Files" />
+      ) : null}
 
       {outerFrozen ? (
         <section
@@ -733,7 +743,10 @@ export function MetaHarnessPage(): React.JSX.Element {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setProposeModalOpen(false)}
+                onClick={() => {
+                  setProposeError(null);
+                  setProposeModalOpen(false);
+                }}
                 className="rounded border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
               >
                 Cancel

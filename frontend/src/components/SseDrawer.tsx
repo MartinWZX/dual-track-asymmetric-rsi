@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   ChevronDown,
@@ -11,6 +11,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { useAuth } from "../state/auth";
+import { useLocale } from "../state/i18n";
 import { useSse } from "../state/sseStore";
 import { StatusBadge } from "./UiPrimitives";
 
@@ -20,6 +21,8 @@ export function SseDrawer({
   onOpenJobsPage: (jobId?: string) => void;
 }): React.JSX.Element {
   const { apiClient, isUnlocked } = useAuth();
+  const { t } = useLocale();
+  const queryClient = useQueryClient();
   const {
     activeJobId,
     isDrawerOpen,
@@ -63,6 +66,7 @@ export function SseDrawer({
     mutationFn: (jobId: string) => apiClient.cancelJob(jobId),
     onSuccess: () => {
       void jobQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["jobs"] });
     },
   });
 
@@ -81,7 +85,9 @@ export function SseDrawer({
       <div className="flex h-9 items-center justify-between px-3.5 text-xs">
         <div className="flex items-center gap-2 overflow-hidden">
           <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--accent-track-a)]" aria-hidden="true" />
-          <span className="font-semibold text-[var(--text-primary)]">SSE Stream</span>
+          <span className="font-semibold text-[var(--text-primary)]">
+            {t("SSE Stream", "SSE 实时流")}
+          </span>
           <span
             className="h-2 w-2 shrink-0 rounded-full"
             style={{
@@ -105,7 +111,9 @@ export function SseDrawer({
               </span>
             </>
           ) : (
-            <span className="truncate text-[var(--text-muted)]">No active job selected</span>
+            <span className="truncate text-[var(--text-muted)]">
+              {t("No active job selected", "未选择活动任务")}
+            </span>
           )}
         </div>
 
@@ -120,7 +128,7 @@ export function SseDrawer({
               className="btn-danger-soft inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
             >
               <Square className="h-2.5 w-2.5" aria-hidden="true" />
-              <span>Cancel</span>
+              <span>{t("Cancel", "取消")}</span>
             </button>
           ) : null}
 
@@ -134,7 +142,7 @@ export function SseDrawer({
                 className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
               >
                 <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                <span>Reconnect</span>
+                <span>{t("Reconnect", "重连")}</span>
               </button>
               <button
                 type="button"
@@ -144,7 +152,7 @@ export function SseDrawer({
                 className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
               >
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                <span>Jobs View</span>
+                <span>{t("Jobs View", "任务视图")}</span>
               </button>
             </>
           ) : null}
@@ -215,8 +223,8 @@ export function SseDrawer({
               </div>
               <button
                 type="button"
-                data-testid="btn-copy-request-id"
-                aria-label="Copy Request ID"
+                data-testid="btn-copy-drawer-job-id"
+                aria-label="Copy Job ID"
                 onClick={() => {
                   void navigator.clipboard?.writeText(activeJob.job_id).catch(() => {
                     // Clipboard write may be denied in restricted browser contexts
@@ -231,7 +239,7 @@ export function SseDrawer({
                 ) : (
                   <Copy className="h-2.5 w-2.5" aria-hidden="true" />
                 )}
-                <span>{copiedJobRef ? "Copied" : "Copy"}</span>
+                <span>{copiedJobRef ? t("Copied", "已复制") : t("Copy", "复制")}</span>
               </button>
             </div>
           ) : null}

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertOctagon, X } from "lucide-react";
+import { useLocale } from "../state/i18n";
 
 export function LiveDangerModal({
   isOpen,
@@ -12,6 +13,7 @@ export function LiveDangerModal({
   onCancel: () => void;
   onConfirm: (budgetUsd: number) => void;
 }): React.JSX.Element | null {
+  const { t } = useLocale();
   const [budgetInput, setBudgetInput] = useState(String(defaultBudgetUsd > 0 ? defaultBudgetUsd : 1.0));
   const [confirmPhrase, setConfirmPhrase] = useState("");
   const onCancelRef = useRef(onCancel);
@@ -63,7 +65,7 @@ export function LiveDangerModal({
           <div className="flex items-center gap-2 text-[var(--accent-danger)]">
             <AlertOctagon className="h-5 w-5 shrink-0" aria-hidden="true" />
             <h2 id="live-danger-title" className="text-base font-bold">
-              Confirm Non-Mock LIVE Execution
+              {t("Confirm Non-Mock LIVE Execution", "确认启用非 Mock 真实 LIVE 执行")}
             </h2>
           </div>
           <button
@@ -133,7 +135,7 @@ export function LiveDangerModal({
             onClick={onCancel}
             className="btn-secondary-soft px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)]"
           >
-            Cancel (Stay Mock)
+            {t("Cancel (Stay Mock)", "取消（保持 Mock）")}
           </button>
           <button
             type="button"
@@ -147,7 +149,7 @@ export function LiveDangerModal({
             }}
             className="btn-danger-soft px-4 py-1.5 text-xs font-semibold"
           >
-            Enable LIVE Mode
+            {t("Enable LIVE Mode", "启用 LIVE 模式")}
           </button>
         </div>
       </div>

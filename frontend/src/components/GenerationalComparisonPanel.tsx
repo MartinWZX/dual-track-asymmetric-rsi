@@ -412,7 +412,9 @@ export function GenerationalComparisonPanel({
         </table>
       </div>
 
-      {hardCaseFeedback && hardCaseFeedback.top_buckets.length > 0 ? (
+      {hardCaseFeedback &&
+      Array.isArray(hardCaseFeedback.top_buckets) &&
+      hardCaseFeedback.top_buckets.length > 0 ? (
         <div
           data-testid={`${testId}-hard-case-feedback`}
           className="surface-inset space-y-2 p-3 text-xs"

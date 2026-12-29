@@ -170,6 +170,12 @@ export function KnowledgePage(): React.JSX.Element {
 
   return (
     <div data-testid="page-knowledge" className="space-y-4">
+      {statsQuery.error ? (
+        <ErrorBanner error={statsQuery.error} title="Failed to Load Knowledge Stats" />
+      ) : null}
+      {searchQuery.error ? (
+        <ErrorBanner error={searchQuery.error} title="Knowledge Search Failed" />
+      ) : null}
       {/* Stats Summary + Ingest Seed Lineages */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <section

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { RsiApiClientError } from "../api/client";
 import {
   SSE_RING_BUFFER_CAP,
   appendToRingBuffer,
@@ -129,7 +130,7 @@ export function SseProvider({
   children: React.ReactNode;
   fetchImpl?: typeof fetch;
 }): React.JSX.Element {
-  const { token, isUnlocked, apiClient } = useAuth();
+  const { token, isUnlocked, apiClient, requireAuth } = useAuth();
   const queryClient = useQueryClient();
 
   const [activeJobId, setActiveJobId] = useState<string | null>(() => readActiveJobFromSession());
@@ -147,6 +148,14 @@ export function SseProvider({
   const [connectGeneration, setConnectGeneration] = useState<number>(0);
 
   const abortRef = useRef<AbortController | null>(null);
+  const activeJobIdRef = useRef<string | null>(activeJobId);
+  activeJobIdRef.current = activeJobId;
+  const connectionStatusRef = useRef<StreamConnectionStatus>(connectionStatus);
+  connectionStatusRef.current = connectionStatus;
+  const entriesByJobRef = useRef<Record<string, JobStreamEntry[]>>(entriesByJob);
+  entriesByJobRef.current = entriesByJob;
+  const lastSeqByJobRef = useRef<Record<string, number>>(lastSeqByJob);
+  lastSeqByJobRef.current = lastSeqByJob;
 
   const invalidateDomainCaches = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ["jobs"] });
@@ -204,9 +213,11 @@ export function SseProvider({
     abortRef.current = controller;
     setStreamError(null);
 
-    const currentEntries = entriesByJob[activeJobId] ?? [];
+    const currentEntries = entriesByJobRef.current[activeJobId] ?? [];
     const initialSeq =
-      currentEntries.length > 0 ? (lastSeqByJob[activeJobId] ?? getStoredLastSeq(activeJobId)) : 0;
+      currentEntries.length > 0
+        ? (lastSeqByJobRef.current[activeJobId] ?? getStoredLastSeq(activeJobId))
+        : 0;
 
     void connectJobSseStream({
       jobId: activeJobId,
@@ -248,6 +259,9 @@ export function SseProvider({
       },
       onError: (err) => {
         if (!controller.signal.aborted) {
+          if (err instanceof RsiApiClientError && err.status === 401) {
+            requireAuth(err.message);
+          }
           setStreamError(err.message);
         }
       },
@@ -259,8 +273,18 @@ export function SseProvider({
         abortRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeJobId, isUnlocked, token, transportMode, connectGeneration, apiClient, fetchImpl]);
+  }, [
+    activeJobId,
+    isUnlocked,
+    token,
+    transportMode,
+    connectGeneration,
+    apiClient,
+    fetchImpl,
+    invalidateDomainCaches,
+    queryClient,
+    requireAuth,
+  ]);
 
   useEffect(() => {
     if (!activeJobId) {
@@ -285,17 +309,25 @@ export function SseProvider({
           [jobId]: Math.max(prev[jobId] ?? 0, getStoredLastSeq(jobId)),
         }));
       }
-      const alreadyStreamingSameJob = activeJobId === jobId && connectionStatus === "streaming";
-      setActiveJobId(jobId);
-      writeActiveJobToSession(jobId);
+      const sameJob = activeJobIdRef.current === jobId;
+      const status = connectionStatusRef.current;
+      const skipReconnect =
+        sameJob && (status === "connecting" || status === "streaming" || status === "closed");
+
+      if (!sameJob) {
+        setActiveJobId(jobId);
+        writeActiveJobToSession(jobId);
+      } else {
+        writeActiveJobToSession(jobId);
+      }
       if (options?.expandDrawer !== false) {
         setDrawerOpen(true);
       }
-      if (!alreadyStreamingSameJob) {
+      if (sameJob && !skipReconnect) {
         setConnectGeneration((g) => g + 1);
       }
     },
-    [activeJobId, connectionStatus]
+    []
   );
 
   const reconnectActiveStream = useCallback(() => {

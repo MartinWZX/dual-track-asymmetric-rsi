@@ -1,4 +1,4 @@
-import { resolveApiBaseUrl, type RsiApiClient } from "./client";
+import { RsiApiClientError, resolveApiBaseUrl, type RsiApiClient } from "./client";
 
 export const SSE_RING_BUFFER_CAP = 5000;
 const LAST_SEQ_STORAGE_PREFIX = "rsi_sse_last_seq_";
@@ -277,6 +277,14 @@ export async function connectJobSseStream(options: StreamJobOptions): Promise<vo
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        throw new RsiApiClientError({
+          status: 401,
+          code: "UNAUTHORIZED",
+          message: `SSE HTTP 401 ${response.statusText || "Unauthorized"}`.trim(),
+          requestId: response.headers.get("X-Request-ID") ?? "",
+        });
+      }
       throw new Error(`SSE HTTP ${response.status} ${response.statusText}`.trim());
     }
     if (!response.body) {
@@ -288,11 +296,13 @@ export async function connectJobSseStream(options: StreamJobOptions): Promise<vo
     const decoder = new TextDecoder("utf-8");
     const parser = new IncrementalSseParser();
     let fallbackCounter = 0;
+    let streamEndedNormally = false;
 
     try {
       while (!signal.aborted) {
         const { done, value } = await reader.read();
         if (done) {
+          streamEndedNormally = true;
           const tailText = decoder.decode();
           const frames = [...parser.feed(tailText), ...parser.flush()];
           for (const frame of frames) {
@@ -325,6 +335,7 @@ export async function connectJobSseStream(options: StreamJobOptions): Promise<vo
           if (isTerminalSseEvent(entry.eventType)) {
             onTerminal?.(entry.eventType);
             onStatusChange?.("closed");
+            streamEndedNormally = true;
             await reader.cancel();
             return;
           }
@@ -332,6 +343,13 @@ export async function connectJobSseStream(options: StreamJobOptions): Promise<vo
       }
       onStatusChange?.("closed");
     } finally {
+      if (!streamEndedNormally) {
+        try {
+          await reader.cancel();
+        } catch {
+          // ignore stream cancel errors on abort
+        }
+      }
       reader.releaseLock();
     }
   } catch (err) {

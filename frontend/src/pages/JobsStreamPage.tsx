@@ -82,9 +82,11 @@ export function JobsStreamPage({
   const [keywordFilter, setKeywordFilter] = useState<string>("");
   const [autoScroll, setAutoScroll] = useState<boolean>(true);
   const terminalRef = useRef<HTMLDivElement | null>(null);
+  const lastAppliedInitialJobIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (initialSelectedJobId) {
+    if (initialSelectedJobId && lastAppliedInitialJobIdRef.current !== initialSelectedJobId) {
+      lastAppliedInitialJobIdRef.current = initialSelectedJobId;
       setSelectedJobId(initialSelectedJobId);
       openJobStream(initialSelectedJobId, { expandDrawer: false });
     }
@@ -442,7 +444,9 @@ export function JobsStreamPage({
           </div>
         ) : (
           <div data-testid="job-structured-result" className="space-y-3 text-xs">
-            {detail ? (
+            {selectedDetailQuery.error ? (
+              <ErrorBanner error={selectedDetailQuery.error} title="Failed to Load Job Detail" />
+            ) : detail ? (
               <>
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge value={detail.status} />
@@ -470,6 +474,11 @@ export function JobsStreamPage({
                     title={t("Generational Comparison Outcome", "代际对比与基线晋升结果")}
                     subtitle={`${detail.kind} · ${detail.track_id ?? "—"}`}
                     rows={generationalRows}
+                    higherIsBetter={
+                      typeof detail.result_payload?.higher_is_better === "boolean"
+                        ? detail.result_payload.higher_is_better
+                        : true
+                    }
                     hardCaseFeedback={
                       (detail.result_payload?.hard_case_feedback as
                         | HardCaseFeedbackSummary

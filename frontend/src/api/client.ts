@@ -233,7 +233,10 @@ export interface RsiApiClient {
     repoId: string,
     body?: ExternalRepoCodifyRequest
   ) => Promise<ExternalRepoCodifyResponse>;
-  validateExternalRepo: (spec: ExternalRepoMountSpec) => Promise<ExternalRepoValidateResponse>;
+  validateExternalRepo: (
+    spec: ExternalRepoMountSpec,
+    options?: { unlockCodified?: boolean }
+  ) => Promise<ExternalRepoValidateResponse>;
   registerExternalRepo: (
     spec: ExternalRepoMountSpec,
     options?: { unlockCodified?: boolean }
@@ -540,10 +543,10 @@ export function createRsiApiClient(options: {
         }
       );
     },
-    async validateExternalRepo(spec) {
+    async validateExternalRepo(spec, options) {
       const res = await client.POST("/api/v1/external-repos/validate", {
         headers: authHeaders(),
-        body: { spec, unlock_codified: false },
+        body: { spec, unlock_codified: options?.unlockCodified ?? false },
       });
       return unwrapApiResponse(
         res as { data?: ApiEnvelope<ExternalRepoValidateResponse>; error?: unknown; response: Response }
