@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from src.contracts.schemas.config import load_system_config, resolve_runtime_env
 
@@ -56,6 +56,12 @@ class ApiConfig(BaseModel):
     workspace_root: Path = Field(default_factory=lambda: _UNSET_PATH)
     jobs_db_path: Path = Field(default_factory=lambda: _UNSET_PATH)
     web_dist_dir: Path | None = None
+    _workspace_root_explicit: bool = PrivateAttr(default=False)
+
+    @property
+    def has_explicit_workspace_root(self) -> bool:
+        """Return True when workspace_root was explicitly provided by caller."""
+        return self._workspace_root_explicit
 
     @field_validator("host")
     @classmethod
@@ -106,9 +112,11 @@ class ApiConfig(BaseModel):
         resolved_repo = self.repo_root.resolve()
         object.__setattr__(self, "repo_root", resolved_repo)
 
+        explicit_ws = self.workspace_root != _UNSET_PATH
+        self._workspace_root_explicit = explicit_ws
         ws = (
             _resolve_default_workspace(resolved_repo)
-            if self.workspace_root == _UNSET_PATH
+            if not explicit_ws
             else (
                 self.workspace_root
                 if self.workspace_root.is_absolute()

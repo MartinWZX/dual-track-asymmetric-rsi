@@ -831,6 +831,7 @@ class ExternalRepoRunResult(StrictContractModel):
     final_baseline_score: float
     final_baseline_commit: str = Field(min_length=1)
     target_reached: bool = False
+    higher_is_better: bool = True
     hard_case_feedback: HardCaseFeedbackSummary | None = None
 
 

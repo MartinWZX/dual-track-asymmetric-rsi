@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import csv
 import hashlib
@@ -13,6 +14,7 @@ import math
 import re
 import shutil
 import subprocess
+import threading
 import time
 import tomllib
 import uuid
@@ -23,6 +25,7 @@ import yaml
 
 from src.contracts.exceptions import (
     IntegrityViolationError,
+    PatchValidationError,
     ReadOnlyViolationError,
     SandboxExecutionError,
 )
@@ -94,6 +97,18 @@ _BOOL_INTERPRETER_FLAGS: frozenset[str] = frozenset(
 _PLACEHOLDER_TOKEN_RE = re.compile(r"\{([A-Za-z0-9_]+)\}")
 _SAFE_GIT_COMMIT_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 _GIT_TIMEOUT_SEC: float = 60.0
+_MIRROR_REPO_LOCKS_GUARD = threading.Lock()
+_MIRROR_REPO_LOCKS: dict[Path, threading.RLock] = {}
+
+
+def _get_mirror_repo_lock(mirror_dir: Path) -> threading.RLock:
+    key = mirror_dir.resolve()
+    with _MIRROR_REPO_LOCKS_GUARD:
+        lock = _MIRROR_REPO_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _MIRROR_REPO_LOCKS[key] = lock
+        return lock
 
 
 def _sha256_file(path: Path) -> str:
@@ -956,8 +971,12 @@ class ExternalRepoAdapter:
         return self._adapter_root(workspace_root, repo_id) / "generations"
 
     def _ensure_bot_identity(self, git_dir: Path) -> None:
-        _run_git(git_dir, "config", "user.name", _BOT_GIT_NAME)
-        _run_git(git_dir, "config", "user.email", _BOT_GIT_EMAIL)
+        cur_name = _run_git(git_dir, "config", "--local", "--get", "user.name", check=False)
+        if cur_name.returncode != 0 or cur_name.stdout.strip() != _BOT_GIT_NAME:
+            _run_git(git_dir, "config", "user.name", _BOT_GIT_NAME)
+        cur_email = _run_git(git_dir, "config", "--local", "--get", "user.email", check=False)
+        if cur_email.returncode != 0 or cur_email.stdout.strip() != _BOT_GIT_EMAIL:
+            _run_git(git_dir, "config", "user.email", _BOT_GIT_EMAIL)
 
     def validate_mount(
         self,
@@ -1341,43 +1360,50 @@ class ExternalRepoAdapter:
         """Create or open an isolated Git mirror repo with refs/heads/baseline."""
         mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
         gens_dir = self._generations_dir(workspace_root, spec.repo_id)
-        gens_dir.mkdir(parents=True, exist_ok=True)
+        with _get_mirror_repo_lock(mirror_dir):
+            gens_dir.mkdir(parents=True, exist_ok=True)
 
-        if not (mirror_dir / ".git").exists():
-            mount_path = _resolve_mount_path(spec.local_path, repo_root)
-            if not mount_path.is_dir() and not allow_mock_seed:
-                raise FileNotFoundError(
-                    f"External repository local_path does not exist: {spec.local_path}"
+            if not (mirror_dir / ".git").exists():
+                mount_path = _resolve_mount_path(spec.local_path, repo_root)
+                if not mount_path.is_dir() and not allow_mock_seed:
+                    raise FileNotFoundError(
+                        f"External repository local_path does not exist: {spec.local_path}"
+                    )
+                mirror_dir.mkdir(parents=True, exist_ok=True)
+                _run_git(mirror_dir, "init")
+                _run_git(mirror_dir, "checkout", "-B", "baseline")
+                self._ensure_bot_identity(mirror_dir)
+                if mount_path.is_dir():
+                    self._copy_source_tree(mount_path, mirror_dir)
+                else:
+                    self._seed_mock_repo(spec, mirror_dir)
+                _run_git(mirror_dir, "add", "-A")
+                _run_git(
+                    mirror_dir,
+                    "commit",
+                    "--allow-empty",
+                    "-m",
+                    f"mirror {spec.repo_id} baseline",
                 )
-            mirror_dir.mkdir(parents=True, exist_ok=True)
-            _run_git(mirror_dir, "init")
-            _run_git(mirror_dir, "checkout", "-B", "baseline")
-            self._ensure_bot_identity(mirror_dir)
-            if mount_path.is_dir():
-                self._copy_source_tree(mount_path, mirror_dir)
             else:
-                self._seed_mock_repo(spec, mirror_dir)
-            _run_git(mirror_dir, "add", "-A")
-            _run_git(
-                mirror_dir,
-                "commit",
-                "--allow-empty",
-                "-m",
-                f"mirror {spec.repo_id} baseline",
-            )
-        else:
-            self._ensure_bot_identity(mirror_dir)
-            if _run_git(
-                mirror_dir, "show-ref", "--verify", "--quiet", "refs/heads/baseline", check=False
-            ).returncode != 0:
-                head_sha = _git_stdout(mirror_dir, "rev-parse", "HEAD")
-                _run_git(mirror_dir, "update-ref", "refs/heads/baseline", head_sha)
-        return _git_stdout(mirror_dir, "rev-parse", "refs/heads/baseline")
+                self._ensure_bot_identity(mirror_dir)
+                if _run_git(
+                    mirror_dir,
+                    "show-ref",
+                    "--verify",
+                    "--quiet",
+                    "refs/heads/baseline",
+                    check=False,
+                ).returncode != 0:
+                    head_sha = _git_stdout(mirror_dir, "rev-parse", "HEAD")
+                    _run_git(mirror_dir, "update-ref", "refs/heads/baseline", head_sha)
+            return _git_stdout(mirror_dir, "rev-parse", "refs/heads/baseline")
 
     def get_baseline_commit(self, spec: ExternalRepoMountSpec, workspace_root: Path) -> str:
         """Return the current refs/heads/baseline commit SHA for a mirrored repo."""
         mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
-        return _git_stdout(mirror_dir, "rev-parse", "refs/heads/baseline")
+        with _get_mirror_repo_lock(mirror_dir):
+            return _git_stdout(mirror_dir, "rev-parse", "refs/heads/baseline")
 
     def _create_ephemeral_worktree(
         self,
@@ -1388,12 +1414,13 @@ class ExternalRepoAdapter:
     ) -> Path:
         mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
         gens_dir = self._generations_dir(workspace_root, spec.repo_id)
-        gens_dir.mkdir(parents=True, exist_ok=True)
-        wt_dir = gens_dir / f"{prefix}-{uuid.uuid4().hex[:10]}"
-        verified_sha = _verify_commit_ref(mirror_dir, base_commit)
-        _run_git(mirror_dir, "worktree", "prune")
-        _run_git(mirror_dir, "worktree", "add", "--detach", str(wt_dir), verified_sha)
-        return wt_dir
+        with _get_mirror_repo_lock(mirror_dir):
+            gens_dir.mkdir(parents=True, exist_ok=True)
+            wt_dir = gens_dir / f"{prefix}-{uuid.uuid4().hex[:10]}"
+            verified_sha = _verify_commit_ref(mirror_dir, base_commit)
+            _run_git(mirror_dir, "worktree", "prune")
+            _run_git(mirror_dir, "worktree", "add", "--detach", str(wt_dir), verified_sha)
+            return wt_dir
 
     def _remove_ephemeral_worktree(
         self,
@@ -1402,12 +1429,13 @@ class ExternalRepoAdapter:
         wt_dir: Path,
     ) -> None:
         mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
-        with contextlib.suppress(Exception):
-            _run_git(mirror_dir, "worktree", "remove", "--force", str(wt_dir), check=False)
-        if wt_dir.exists():
-            shutil.rmtree(wt_dir, ignore_errors=True)
-        with contextlib.suppress(Exception):
-            _run_git(mirror_dir, "worktree", "prune", check=False)
+        with _get_mirror_repo_lock(mirror_dir):
+            with contextlib.suppress(Exception):
+                _run_git(mirror_dir, "worktree", "remove", "--force", str(wt_dir), check=False)
+            if wt_dir.exists():
+                shutil.rmtree(wt_dir, ignore_errors=True)
+            with contextlib.suppress(Exception):
+                _run_git(mirror_dir, "worktree", "prune", check=False)
 
     def prepare_generation_worktree(
         self,
@@ -1419,19 +1447,20 @@ class ExternalRepoAdapter:
         """Create or reset a detached worktree for a candidate training generation."""
         mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
         gens_dir = self._generations_dir(workspace_root, spec.repo_id)
-        gens_dir.mkdir(parents=True, exist_ok=True)
-        wt_dir = gens_dir / f"gen-{generation}"
-        verified_sha = _verify_commit_ref(mirror_dir, base_commit)
+        with _get_mirror_repo_lock(mirror_dir):
+            gens_dir.mkdir(parents=True, exist_ok=True)
+            wt_dir = gens_dir / f"gen-{generation}"
+            verified_sha = _verify_commit_ref(mirror_dir, base_commit)
 
-        if (wt_dir / ".git").exists():
-            _run_git(wt_dir, "reset", "--hard", verified_sha)
-            _run_git(wt_dir, "clean", "-fd")
-        else:
-            if wt_dir.exists():
-                shutil.rmtree(wt_dir)
-            _run_git(mirror_dir, "worktree", "prune")
-            _run_git(mirror_dir, "worktree", "add", "--detach", str(wt_dir), verified_sha)
-        return wt_dir
+            if (wt_dir / ".git").exists():
+                _run_git(wt_dir, "reset", "--hard", verified_sha)
+                _run_git(wt_dir, "clean", "-fd")
+            else:
+                if wt_dir.exists():
+                    shutil.rmtree(wt_dir)
+                _run_git(mirror_dir, "worktree", "prune")
+                _run_git(mirror_dir, "worktree", "add", "--detach", str(wt_dir), verified_sha)
+            return wt_dir
 
     def apply_file_edit(
         self,
@@ -1481,6 +1510,30 @@ class ExternalRepoAdapter:
         new_content = replaced if replaced is not None else edit.evolve_block_content
         if new_content and not new_content.endswith("\n"):
             new_content += "\n"
+
+        if suffix == ".py":
+            try:
+                ast.parse(new_content, filename=posix_str)
+            except SyntaxError as exc:
+                raise PatchValidationError(
+                    f"Python syntax error in external edit {posix_str} at line {exc.lineno}: "
+                    f"{exc.msg}"
+                ) from exc
+        elif suffix in {".yaml", ".yml"}:
+            try:
+                yaml.safe_load(new_content)
+            except yaml.YAMLError as exc:
+                raise PatchValidationError(
+                    f"YAML syntax error in external edit {posix_str}: {exc}"
+                ) from exc
+        elif suffix == ".json":
+            try:
+                json.loads(new_content)
+            except json.JSONDecodeError as exc:
+                raise PatchValidationError(
+                    f"JSON syntax error in external edit {posix_str} at line {exc.lineno}: "
+                    f"{exc.msg}"
+                ) from exc
 
         backup_bytes = target_path.read_bytes()
         try:
@@ -2079,8 +2132,9 @@ class ExternalRepoAdapter:
 
         mirror_dir = self._mirror_dir(workspace_root, spec.repo_id)
         if promoted:
-            verified_sha = _verify_commit_ref(mirror_dir, candidate_commit)
-            _run_git(mirror_dir, "update-ref", "refs/heads/baseline", verified_sha)
+            with _get_mirror_repo_lock(mirror_dir):
+                verified_sha = _verify_commit_ref(mirror_dir, candidate_commit)
+                _run_git(mirror_dir, "update-ref", "refs/heads/baseline", verified_sha)
             rec_suffix = " [recovered]" if recovered_from_error else ""
             oom_suffix = f" [oom_backoff={oom_backoff_attempts}]" if oom_backoff_attempts else ""
             reason = (

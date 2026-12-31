@@ -176,6 +176,7 @@ export interface RsiApiClient {
     track_id?: TrackId;
     benchmark_id?: string;
     valid_only?: boolean;
+    ab_arm?: "none" | "base" | "cand";
     limit?: number;
     offset?: number;
   }) => Promise<PaginatedExperimentResponse>;

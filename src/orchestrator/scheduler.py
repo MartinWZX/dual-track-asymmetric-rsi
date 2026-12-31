@@ -18,6 +18,7 @@ from src.contracts.interfaces.s3_orchestrator import (
 from src.contracts.interfaces.s6_runtime import (
     JudgeAdapterProtocol,
     LedgerProtocol,
+    LedgerQueryProtocol,
     SandboxRunnerProtocol,
 )
 from src.contracts.schemas.common import AbArm, ReproQuadruple, TrackId
@@ -143,6 +144,133 @@ class OrchestratorScheduler:
         self._last_comparisons: dict[
             tuple[TrackId, str, AbArm], tuple[str, float, float, bool, bool]
         ] = {}
+        self._hydrated_pairs: set[tuple[TrackId, str]] = set()
+
+    def _hydrate_incumbent_from_ledger(
+        self,
+        track_id: TrackId,
+        benchmark_id: str,
+        frontier_sha: str,
+    ) -> None:
+        key = (track_id, benchmark_id)
+        if key in self._hydrated_pairs:
+            return
+        self._hydrated_pairs.add(key)
+        if not isinstance(self._ledger, LedgerQueryProtocol):
+            return
+
+        valid_exps, _ = self._ledger.query_experiments(
+            track_id=track_id,
+            benchmark_id=benchmark_id,
+            valid_only=True,
+            limit=100,
+            offset=0,
+        )
+        matched_frontier = [e for e in valid_exps if e.code_commit_hash == frontier_sha]
+        inc_pool = (
+            matched_frontier
+            if matched_frontier
+            else [e for e in valid_exps if e.ab_arm == "none"]
+        )
+        if inc_pool and key not in self._incumbents:
+            best_rec = max(
+                inc_pool,
+                key=lambda r: (
+                    r.primary_score,
+                    r.effective_fps,
+                    -r.peak_vram_mb,
+                    -r.experiment_id,
+                ),
+            )
+            best_detail = self._ledger.get_experiment(best_rec.experiment_id)
+            if best_detail is not None:
+                inc_report = EvalReport(
+                    experiment_id=best_detail.experiment_id,
+                    track_id=best_detail.track_id,
+                    benchmark_id=best_detail.benchmark_id,
+                    island_id=best_detail.island_id,
+                    primary_score=best_detail.primary_score,
+                    effective_fps=best_detail.effective_fps,
+                    peak_vram_mb=best_detail.peak_vram_mb,
+                    vram_scope=best_detail.vram_scope,
+                    valid=best_detail.valid,
+                    veto_reasons=best_detail.veto_reasons,
+                    error_buckets=dict(best_detail.error_buckets),
+                    applied_constraints_sha256=best_detail.applied_constraints_sha256,
+                    repro=ReproQuadruple(
+                        code_commit_hash=best_detail.code_commit_hash,
+                        harness_commit_hash=best_detail.harness_commit_hash,
+                        eval_manifest_sha256=best_detail.eval_manifest_sha256,
+                        config_sha256=best_detail.config_sha256,
+                    ),
+                    ab_arm=best_detail.ab_arm,
+                    meta_revision_id=best_detail.meta_revision_id,
+                )
+                self._incumbents[key] = (inc_report, best_detail.experiment_id)
+
+        last_key: tuple[TrackId, str, AbArm] = (track_id, benchmark_id, "none")
+        if last_key not in self._last_reports:
+            recent_exps, _ = self._ledger.query_experiments(
+                track_id=track_id,
+                benchmark_id=benchmark_id,
+                valid_only=False,
+                ab_arm="none",
+                limit=1,
+                offset=0,
+            )
+            if recent_exps:
+                detail = self._ledger.get_experiment(recent_exps[0].experiment_id)
+                if detail is not None:
+                    self._last_reports[last_key] = EvalReport(
+                        experiment_id=detail.experiment_id,
+                        track_id=detail.track_id,
+                        benchmark_id=detail.benchmark_id,
+                        island_id=detail.island_id,
+                        primary_score=detail.primary_score,
+                        effective_fps=detail.effective_fps,
+                        peak_vram_mb=detail.peak_vram_mb,
+                        vram_scope=detail.vram_scope,
+                        valid=detail.valid,
+                        veto_reasons=detail.veto_reasons,
+                        error_buckets=dict(detail.error_buckets),
+                        applied_constraints_sha256=detail.applied_constraints_sha256,
+                        repro=ReproQuadruple(
+                            code_commit_hash=detail.code_commit_hash,
+                            harness_commit_hash=detail.harness_commit_hash,
+                            eval_manifest_sha256=detail.eval_manifest_sha256,
+                            config_sha256=detail.config_sha256,
+                        ),
+                        ab_arm=detail.ab_arm,
+                        meta_revision_id=detail.meta_revision_id,
+                    )
+            else:
+                baselines, _ = self._ledger.query_baselines(
+                    track_id=track_id,
+                    benchmark_id=benchmark_id,
+                    limit=1,
+                    offset=0,
+                )
+                if baselines:
+                    b = baselines[0]
+                    self._last_reports[last_key] = EvalReport(
+                        track_id=b.track_id,
+                        benchmark_id=b.benchmark_id,
+                        island_id="baseline",
+                        primary_score=b.primary_score,
+                        effective_fps=b.effective_fps,
+                        peak_vram_mb=b.peak_vram_mb,
+                        vram_scope=b.vram_scope,
+                        valid=b.valid,
+                        veto_reasons=b.veto_reasons,
+                        error_buckets=dict(b.error_buckets),
+                        applied_constraints_sha256=b.applied_constraints_sha256,
+                        repro=ReproQuadruple(
+                            code_commit_hash=b.code_commit_hash,
+                            harness_commit_hash=b.harness_commit_hash,
+                            eval_manifest_sha256=b.eval_manifest_sha256,
+                            config_sha256=b.config_sha256,
+                        ),
+                    )
 
     def get_last_round_comparison(
         self,
@@ -403,6 +531,8 @@ class OrchestratorScheduler:
             rev_id=effective_rev_id,
             anchor_code_commit=fsm_state.anchor_code_commit,
         )
+        if ab_arm == "none":
+            self._hydrate_incumbent_from_ledger(track_id, benchmark_id, parent_commit)
 
         harness_files = self._harness_registry.load_harness(track_id, harness_commit_hash)
         file_contents = {

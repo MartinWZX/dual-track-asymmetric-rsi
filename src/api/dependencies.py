@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import os
 import threading
 import time
 import uuid
@@ -63,6 +64,27 @@ def make_api_response(request: Request, data: T) -> ApiResponse[T]:
     )
 
 
+_RELEVANT_ENV_KEYS: tuple[str, ...] = (
+    "RSI_PROVIDER",
+    "RSI_LOCAL_CLI_AGENT",
+    "RSI_LOCAL_CLI_BIN",
+    "RSI_LOCAL_CLI_TIMEOUT_SEC",
+    "RSI_SANDBOX_MODE",
+    "RSI_RUNTIME_PROFILE",
+    "RSI_API_BASE_URL",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+)
+
+
+def _file_stat_sig(path: Path) -> tuple[bool, int, int]:
+    try:
+        st = path.stat()
+        return (True, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (False, 0, 0)
+
+
 @dataclass(slots=True)
 class ApiServices:
     """Runtime container holding API config, job store/manager, and ticket pool."""
@@ -77,6 +99,11 @@ class ApiServices:
     _rate_buckets: dict[str, deque[float]] = field(default_factory=dict, repr=False)
     _sse_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _active_sse: int = field(default=0, repr=False)
+    _cfg_cache_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _cfg_cache_key: tuple[object, ...] | None = field(default=None, repr=False)
+    _cfg_cache_val: (
+        tuple[SystemConfig, ExtrapolationBenchConfig, PricingConfig, dict[str, str]] | None
+    ) = field(default=None, repr=False)
 
     def check_rate_limit(
         self,
@@ -89,6 +116,14 @@ class ApiServices:
         now = time.monotonic()
         cutoff = now - window_sec
         with self._rate_lock:
+            if len(self._rate_buckets) > 128:
+                stale_keys = [
+                    k
+                    for k, q in self._rate_buckets.items()
+                    if not q or q[-1] <= cutoff
+                ]
+                for stale_k in stale_keys:
+                    del self._rate_buckets[stale_k]
             dq = self._rate_buckets.setdefault(bucket_key, deque())
             while dq and dq[0] <= cutoff:
                 dq.popleft()
@@ -126,14 +161,32 @@ class ApiServices:
     def load_effective_configs(
         self,
     ) -> tuple[SystemConfig, ExtrapolationBenchConfig, PricingConfig, dict[str, str]]:
-        """Load system, benchmark, and pricing configs with runtime env overrides."""
-        env_vars = self.load_env_vars()
-        raw_sys = load_system_config(self.config.repo_root / "configs" / "system.yaml")
-        sys_cfg = apply_runtime_overrides(raw_sys, env_vars=env_vars)
-        benches = load_extrapolation_bench_config(
-            self.config.repo_root / "configs" / "extrapolation_bench.yaml"
+        """Load system, benchmark, and pricing configs with mtime-keyed cache."""
+        root = self.config.repo_root
+        sys_path = root / "configs" / "system.yaml"
+        bench_path = root / "configs" / "extrapolation_bench.yaml"
+        pricing_path = root / "configs" / "pricing.yaml"
+        env_path = root / ".env"
+        cache_key: tuple[object, ...] = (
+            _file_stat_sig(sys_path),
+            _file_stat_sig(bench_path),
+            _file_stat_sig(pricing_path),
+            _file_stat_sig(env_path),
+            tuple((k, os.environ.get(k, "")) for k in _RELEVANT_ENV_KEYS),
         )
-        pricing = load_pricing_config(self.config.repo_root / "configs" / "pricing.yaml")
+        with self._cfg_cache_lock:
+            if self._cfg_cache_key == cache_key and self._cfg_cache_val is not None:
+                c_sys, c_bench, c_pricing, c_env = self._cfg_cache_val
+                return c_sys, c_bench, c_pricing, dict(c_env)
+
+        env_vars = self.load_env_vars()
+        raw_sys = load_system_config(sys_path)
+        sys_cfg = apply_runtime_overrides(raw_sys, env_vars=env_vars)
+        benches = load_extrapolation_bench_config(bench_path)
+        pricing = load_pricing_config(pricing_path)
+        with self._cfg_cache_lock:
+            self._cfg_cache_key = cache_key
+            self._cfg_cache_val = (sys_cfg, benches, pricing, dict(env_vars))
         return sys_cfg, benches, pricing, env_vars
 
     def load_track_schedule(self, schedule_path: str) -> TrackScheduleConfig:
@@ -142,12 +195,14 @@ class ApiServices:
 
     def get_workspace_root(self, sys_cfg: SystemConfig | None = None) -> Path:
         """Return resolved workspace root directory."""
-        if sys_cfg is None:
+        if self.config.has_explicit_workspace_root or sys_cfg is None:
             return self.config.workspace_root
         return self.resolve_repo_path(sys_cfg.workspace_root).resolve()
 
     def get_ledger(self, sys_cfg: SystemConfig | None = None) -> SqliteLedger:
         """Open SqliteLedger backed by configured ledger_db_path."""
+        if self.config.has_explicit_workspace_root:
+            return SqliteLedger(self.config.workspace_root / "ledger.sqlite")
         if sys_cfg is None:
             raw_sys = load_system_config(self.config.repo_root / "configs" / "system.yaml")
             ledger_path = self.resolve_repo_path(raw_sys.ledger_db_path)

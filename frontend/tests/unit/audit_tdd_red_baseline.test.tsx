@@ -11,7 +11,9 @@ import { AuthProvider } from "../../src/state/auth";
 import { LocaleProvider } from "../../src/state/i18n";
 import { SseProvider } from "../../src/state/sseStore";
 import { JobsStreamPage } from "../../src/pages/JobsStreamPage";
+import { ParetoLedgerPage } from "../../src/pages/ParetoLedgerPage";
 import { TracksStudioPage } from "../../src/pages/TracksStudioPage";
+import { SseDrawer } from "../../src/components/SseDrawer";
 import { GenerationalComparisonPanel } from "../../src/components/GenerationalComparisonPanel";
 import type {
   ExternalRepoMountSpec,
@@ -535,6 +537,290 @@ describe("Phase 2 TDD Red-Light Baseline (Frontend P0/P1)", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("auth-token-unlock-panel")).toBeInTheDocument();
+    });
+  });
+
+  it("No-auth mode clearing an optional token does not trap the user in a locked modal", async () => {
+    const user = userEvent.setup();
+    const client = makeMockClient();
+
+    render(<App initialClientFactory={() => client} />);
+    expect(await screen.findByTestId("page-overview")).toBeInTheDocument();
+
+    // Open optional token prompt, save a token, then click clear/logout
+    await user.click(screen.getByTestId("btn-auth-token"));
+    expect(await screen.findByTestId("auth-token-unlock-panel")).toBeInTheDocument();
+    await user.type(screen.getByTestId("auth-token-input"), "optional-local-tok");
+    await user.click(screen.getByTestId("btn-auth-unlock-submit"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("auth-token-unlock-panel")).not.toBeInTheDocument();
+    });
+
+    // Clearing the token when backend has auth_enabled=false must stay unlocked
+    await user.click(screen.getByTestId("btn-auth-token"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("auth-token-unlock-panel")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("page-overview")).toBeInTheDocument();
+  });
+
+  it("JobsStreamPage resolves higher_is_better=false from external repo spec on Structured Result", async () => {
+    const user = userEvent.setup();
+    const extJob: JobRecord = {
+      job_id: "job-loss-1",
+      kind: "external_repo_run",
+      status: "succeeded",
+      track_id: "track_a",
+      benchmark_id: "llamafactory_llm_vlm",
+      request_payload: { rounds: 1, mock: true },
+      result_payload: {
+        repo_id: "llamafactory_llm_vlm",
+        track_id: "track_a",
+        generations: [
+          {
+            generation: 1,
+            axis_id: "data_and_training",
+            baseline_score: 2.0,
+            candidate_score: 1.5,
+            score_delta: -0.5,
+            promoted: true,
+            rolled_back: false,
+            commit_hash: "a".repeat(40),
+            reason: "Lower eval_loss promoted",
+          },
+        ],
+      },
+      error: null,
+      progress: 1.0,
+      progress_message: "done",
+      cancel_requested: false,
+      created_utc: "2026-01-01T00:00:00Z",
+      started_utc: "2026-01-01T00:00:01Z",
+      finished_utc: "2026-01-01T00:00:02Z",
+    };
+
+    const client = makeMockClient({
+      listJobs: vi.fn().mockResolvedValue({ items: [extJob], total: 1, limit: 100, offset: 0 }),
+      getJob: vi.fn().mockResolvedValue(extJob),
+      listExternalRepos: vi.fn().mockResolvedValue({
+        repos: [
+          {
+            spec: {
+              repo_id: "llamafactory_llm_vlm",
+              track_id: "track_a",
+              display_name: "LLaMA-Factory",
+              model_family: "llamafactory",
+              github_url: null,
+              local_path: "workspace/mounted_repos/llamafactory_llm_vlm",
+              git_ref: "main",
+              license_spdx: "Apache-2.0",
+              train_entrypoint: ["llamafactory-cli", "train", "{config_path}"],
+              metrics_output_path: "trainer_log.jsonl",
+              metrics_mapping: {
+                primary_score_key: "eval_loss",
+                higher_is_better: false,
+              },
+              mutable_axes: [
+                { axis_id: "data_and_training", description: "d", mutable_files: ["train.yaml"] },
+              ],
+              training_modes: ["peft_lora"],
+              learning_paradigms: ["supervised"],
+              enabled: false,
+            },
+            mounted: false,
+            valid: false,
+            issues: [],
+            is_builtin: true,
+          },
+        ],
+      }),
+    });
+
+    const sseFetch = vi.fn().mockResolvedValue(makeTerminalSseResponse("job-loss-1"));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <LocaleProvider>
+          <AuthProvider initialClientFactory={() => client}>
+            <SseProvider fetchImpl={sseFetch as unknown as typeof fetch}>
+              <JobsStreamPage initialSelectedJobId="job-loss-1" />
+            </SseProvider>
+          </AuthProvider>
+        </LocaleProvider>
+      </QueryClientProvider>
+    );
+
+    await user.click(await screen.findByTestId("job-tab-result"));
+    const panel = await screen.findByTestId("job-generational-comparison");
+    // Best baseline must pick lower eval_loss (1.5000, delta -0.5000) rather than higher (2.0000)
+    expect(panel).toHaveTextContent("1.5000");
+    expect(panel).toHaveTextContent("-0.5000");
+  });
+
+  it("TracksStudioPage edits eval/holdout entrypoints and enables Mock Holdout Eval when null", async () => {
+    const user = userEvent.setup();
+    const holdoutSpy = vi.fn().mockResolvedValue({
+      repo_id: "demo_holdout_repo",
+      passed: true,
+      veto_reasons: [],
+      metrics: { primary_score: 0.91, effective_fps: 24, peak_vram_mb: 1024, elapsed_sec: 1.2 },
+      report_path: "workspace/external_repos/demo_holdout_repo/holdout_report.json",
+    });
+    const registerSpy = vi.fn().mockImplementation(async (spec: ExternalRepoMountSpec) => ({
+      spec,
+      mounted: false,
+      valid: false,
+      issues: [],
+      is_builtin: false,
+    }));
+    const client = makeMockClient({
+      listExternalRepos: vi.fn().mockResolvedValue({
+        repos: [
+          {
+            spec: {
+              repo_id: "demo_holdout_repo",
+              track_id: "track_a",
+              display_name: "Demo Holdout Repo",
+              model_family: "qwen",
+              github_url: null,
+              local_path: "workspace/mounted_repos/demo_holdout_repo",
+              git_ref: "main",
+              license_spdx: "Apache-2.0",
+              train_entrypoint: ["python", "train.py"],
+              sealed_holdout_entrypoint: null,
+              metrics_output_path: "metrics.json",
+              metrics_mapping: { primary_score_key: "primary_score", higher_is_better: true },
+              mutable_axes: [
+                { axis_id: "data_and_training", description: "d", mutable_files: ["train.py"] },
+              ],
+              training_modes: ["peft_lora"],
+              learning_paradigms: ["supervised"],
+              enabled: true,
+            },
+            mounted: false,
+            valid: false,
+            issues: [],
+            is_builtin: false,
+          },
+        ],
+      }),
+      runExternalRepoHoldout: holdoutSpy,
+      registerExternalRepo: registerSpy,
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <LocaleProvider>
+          <AuthProvider initialClientFactory={() => client}>
+            <SseProvider>
+              <TracksStudioPage onNavigate={() => undefined} />
+            </SseProvider>
+          </AuthProvider>
+        </LocaleProvider>
+      </QueryClientProvider>
+    );
+
+    const holdoutBtn = await screen.findByTestId("btn-external-holdout-demo_holdout_repo");
+    await user.click(holdoutBtn);
+    await waitFor(() => {
+      expect(holdoutSpy).toHaveBeenCalledWith("demo_holdout_repo", {
+        mock: true,
+        confirm_live: false,
+      });
+    });
+
+    await user.click(screen.getByTestId("btn-edit-ext-demo_holdout_repo"));
+    const evalInput = await screen.findByTestId("ext-eval-entrypoint-input");
+    const holdoutInput = screen.getByTestId("ext-holdout-entrypoint-input");
+    await user.type(evalInput, "python eval.py --out {{metrics_path}");
+    await user.type(holdoutInput, "python eval_holdout.py --out {{metrics_path}");
+    await user.click(screen.getByTestId("btn-submit-ext-repo"));
+
+    await waitFor(() => {
+      expect(registerSpy).toHaveBeenCalledTimes(1);
+    });
+    const savedSpec = registerSpy.mock.calls[0]?.[0] as ExternalRepoMountSpec;
+    expect(savedSpec.eval_entrypoint).toEqual(["python", "eval.py", "--out", "{metrics_path}"]);
+    expect(savedSpec.sealed_holdout_entrypoint).toEqual([
+      "python",
+      "eval_holdout.py",
+      "--out",
+      "{metrics_path}",
+    ]);
+  });
+
+  it("ParetoLedgerPage forwards ab_arm filter to API and resets filters cleanly", async () => {
+    const user = userEvent.setup();
+    const listExperimentsSpy = vi
+      .fn()
+      .mockResolvedValue({ items: [], total: 0, limit: 25, offset: 0 });
+    const client = makeMockClient({ listExperiments: listExperimentsSpy });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <LocaleProvider>
+          <AuthProvider initialClientFactory={() => client}>
+            <SseProvider>
+              <ParetoLedgerPage />
+            </SseProvider>
+          </AuthProvider>
+        </LocaleProvider>
+      </QueryClientProvider>
+    );
+
+    const armSelect = await screen.findByTestId("filter-ab-arm");
+    await user.selectOptions(armSelect, "cand");
+
+    await waitFor(() => {
+      expect(listExperimentsSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ ab_arm: "cand", limit: 25, offset: 0 })
+      );
+    });
+
+    const resetBtn = await screen.findByTestId("btn-reset-pareto-filters");
+    await user.click(resetBtn);
+    await waitFor(() => {
+      expect((screen.getByTestId("filter-ab-arm") as HTMLSelectElement).value).toBe("");
+    });
+  });
+
+  it("JobsStreamPage Reconnect re-opens selected job stream after SseDrawer Clear", async () => {
+    const user = userEvent.setup();
+    const job1 = makeJob("job-reconnect-1", "succeeded");
+    const client = makeMockClient({
+      listJobs: vi.fn().mockResolvedValue({ items: [job1], total: 1, limit: 100, offset: 0 }),
+      getJob: vi.fn().mockResolvedValue(job1),
+    });
+    const sseFetch = vi
+      .fn()
+      .mockImplementation(async () => makeTerminalSseResponse("job-reconnect-1"));
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <LocaleProvider>
+          <AuthProvider initialClientFactory={() => client}>
+            <SseProvider fetchImpl={sseFetch as unknown as typeof fetch}>
+              <JobsStreamPage initialSelectedJobId="job-reconnect-1" />
+              <SseDrawer onOpenJobsPage={() => undefined} />
+            </SseProvider>
+          </AuthProvider>
+        </LocaleProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(sseFetch.mock.calls.length).toBeGreaterThanOrEqual(1);
+    });
+    const callsBeforeClear = sseFetch.mock.calls.length;
+
+    await user.click(await screen.findByTestId("sse-drawer-clear"));
+    await user.click(screen.getByTestId("btn-job-reconnect"));
+
+    await waitFor(() => {
+      expect(sseFetch.mock.calls.length).toBeGreaterThan(callsBeforeClear);
     });
   });
 });

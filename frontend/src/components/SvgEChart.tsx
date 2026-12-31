@@ -42,6 +42,7 @@ export function SvgEChart({
   const chartRef = useRef<echarts.EChartsType | null>(null);
   const clickRef = useRef(onPointClick);
   clickRef.current = onPointClick;
+  const initialHeightRef = useRef(height);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -49,7 +50,11 @@ export function SvgEChart({
       return;
     }
 
-    const instance = echarts.init(el, undefined, { renderer: "svg" });
+    const hasBox = el.clientWidth > 0 && el.clientHeight > 0;
+    const instance = echarts.init(el, undefined, {
+      renderer: "svg",
+      ...(hasBox ? {} : { width: 640, height: initialHeightRef.current }),
+    });
     chartRef.current = instance;
 
     instance.on("click", (params) => {
@@ -63,7 +68,9 @@ export function SvgEChart({
     });
 
     const observer = new ResizeObserver(() => {
-      instance.resize();
+      if (el.clientWidth > 0 && el.clientHeight > 0) {
+        instance.resize({ width: el.clientWidth, height: el.clientHeight });
+      }
     });
     observer.observe(el);
 
@@ -73,6 +80,14 @@ export function SvgEChart({
       chartRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (chartRef.current && el) {
+      const w = el.clientWidth > 0 ? el.clientWidth : 640;
+      chartRef.current.resize({ width: w, height });
+    }
+  }, [height]);
 
   useEffect(() => {
     if (chartRef.current) {

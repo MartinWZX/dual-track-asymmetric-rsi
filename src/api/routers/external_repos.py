@@ -21,7 +21,7 @@ from src.api.security import (
     atomic_write_json,
     validate_live_execution_gate,
 )
-from src.contracts.exceptions import ReadOnlyViolationError
+from src.contracts.exceptions import IntegrityViolationError, ReadOnlyViolationError
 from src.contracts.schemas.api import (
     ApiResponse,
     ExternalRepoAnalyzeRequest,
@@ -434,7 +434,7 @@ def run_external_repo(
     )
     if not body.mock:
         adapter = ExternalRepoAdapter()
-        mounted, _valid, issues = adapter.validate_mount(spec, services.config.repo_root)
+        mounted, valid, issues = adapter.validate_mount(spec, services.config.repo_root)
         if mounted:
             blocking = [
                 msg
@@ -447,6 +447,25 @@ def run_external_repo(
                 raise ReadOnlyViolationError(
                     f"External repo {repo_id!r} blocked from live run: {'; '.join(blocking)}"
                 )
+        if (
+            spec.pipeline_status == "codified_locked"
+            and spec.codified_profile_sha256 is not None
+            and spec.compute_profile_sha256() != spec.codified_profile_sha256
+        ):
+            raise IntegrityViolationError(
+                f"External repo {repo_id!r} codified profile SHA-256 mismatch"
+            )
+        if not mounted or not valid:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "EXTERNAL_REPO_INVALID_MOUNT",
+                    "message": (
+                        f"External repo {repo_id!r} is not ready for live execution: "
+                        f"{'; '.join(issues) or 'repository not mounted'}"
+                    ),
+                },
+            )
     job = services.job_manager.submit_external_repo_run(spec, body)
     return make_api_response(
         request,

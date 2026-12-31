@@ -195,6 +195,8 @@ export function TracksStudioPage({
     "python train.py --metrics-out {metrics_path}"
   );
   const [extSmokeEntrypoint, setExtSmokeEntrypoint] = useState<string>("");
+  const [extEvalEntrypoint, setExtEvalEntrypoint] = useState<string>("");
+  const [extHoldoutEntrypoint, setExtHoldoutEntrypoint] = useState<string>("");
   const [extExportEntrypoint, setExtExportEntrypoint] = useState<string>("");
   const [extMaxVramMb, setExtMaxVramMb] = useState<string>("");
   const [extTargetScore, setExtTargetScore] = useState<string>("");
@@ -438,6 +440,8 @@ export function TracksStudioPage({
     setExtLicense("Apache-2.0");
     setExtEntrypoint("python train.py --metrics-out {metrics_path}");
     setExtSmokeEntrypoint("");
+    setExtEvalEntrypoint("");
+    setExtHoldoutEntrypoint("");
     setExtExportEntrypoint("");
     setExtMaxVramMb("");
     setExtTargetScore("");
@@ -477,6 +481,10 @@ export function TracksStudioPage({
     setExtLicense(spec.license_spdx);
     setExtEntrypoint(spec.train_entrypoint.join(" "));
     setExtSmokeEntrypoint(spec.smoke_entrypoint ? spec.smoke_entrypoint.join(" ") : "");
+    setExtEvalEntrypoint(spec.eval_entrypoint ? spec.eval_entrypoint.join(" ") : "");
+    setExtHoldoutEntrypoint(
+      spec.sealed_holdout_entrypoint ? spec.sealed_holdout_entrypoint.join(" ") : ""
+    );
     setExtExportEntrypoint(spec.export_entrypoint ? spec.export_entrypoint.join(" ") : "");
     setExtMaxVramMb(
       spec.resource_constraints?.max_vram_mb != null
@@ -523,6 +531,8 @@ export function TracksStudioPage({
     const base = extEditingBaseSpec;
     const entrypointParts = splitCommandArgs(extEntrypoint.trim());
     const smokeParts = splitCommandArgs(extSmokeEntrypoint.trim());
+    const evalParts = splitCommandArgs(extEvalEntrypoint.trim());
+    const holdoutParts = splitCommandArgs(extHoldoutEntrypoint.trim());
     const exportParts = splitCommandArgs(extExportEntrypoint.trim());
     const parsedMaxVram = extMaxVramMb.trim() ? Number(extMaxVramMb.trim()) : null;
     const parsedTarget = extTargetScore.trim() ? Number(extTargetScore.trim()) : null;
@@ -563,8 +573,8 @@ export function TracksStudioPage({
           : ["python", "train.py", "--metrics-out", "{metrics_path}"],
       smoke_entrypoint: smokeParts.length > 0 ? smokeParts : null,
       smoke_timeout_sec: base?.smoke_timeout_sec ?? null,
-      eval_entrypoint: base?.eval_entrypoint ?? null,
-      sealed_holdout_entrypoint: base?.sealed_holdout_entrypoint ?? null,
+      eval_entrypoint: evalParts.length > 0 ? evalParts : null,
+      sealed_holdout_entrypoint: holdoutParts.length > 0 ? holdoutParts : null,
       export_entrypoint: exportParts.length > 0 ? exportParts : null,
       export_output_subdir: base?.export_output_subdir ?? "exported_model",
       resource_constraints: {
@@ -717,6 +727,10 @@ export function TracksStudioPage({
       setExtLicense(s.license_spdx);
       setExtEntrypoint(s.train_entrypoint.join(" "));
       setExtSmokeEntrypoint(s.smoke_entrypoint ? s.smoke_entrypoint.join(" ") : "");
+      setExtEvalEntrypoint(s.eval_entrypoint ? s.eval_entrypoint.join(" ") : "");
+      setExtHoldoutEntrypoint(
+        s.sealed_holdout_entrypoint ? s.sealed_holdout_entrypoint.join(" ") : ""
+      );
       setExtExportEntrypoint(s.export_entrypoint ? s.export_entrypoint.join(" ") : "");
       setExtMaxVramMb(
         mergedConstraints.max_vram_mb != null ? String(mergedConstraints.max_vram_mb) : ""
@@ -771,6 +785,11 @@ export function TracksStudioPage({
   const latestComparison = useMemo(() => {
     const items = recentJobsQuery.data?.items ?? [];
     const repoList = externalReposQuery.data?.repos ?? [];
+    const candidates: Array<{
+      job: (typeof items)[number];
+      rows: ReturnType<typeof extractGenerationalRows>;
+      higherIsBetter: boolean;
+    }> = [];
     for (const job of items) {
       if (
         job.status === "succeeded" &&
@@ -794,12 +813,23 @@ export function TracksStudioPage({
               higherIsBetter = matched.spec.metrics_mapping.higher_is_better;
             }
           }
-          return { job, rows, higherIsBetter };
+          candidates.push({ job, rows, higherIsBetter });
         }
       }
     }
-    return null;
-  }, [recentJobsQuery.data?.items, externalReposQuery.data?.repos, selectedTrack]);
+    if (candidates.length === 0) {
+      return null;
+    }
+    if (selectedBenchmark) {
+      const benchMatch = candidates.find(
+        (c) => c.job.kind === "track_run" && c.job.benchmark_id === selectedBenchmark
+      );
+      if (benchMatch) {
+        return benchMatch;
+      }
+    }
+    return candidates[0] ?? null;
+  }, [recentJobsQuery.data?.items, externalReposQuery.data?.repos, selectedTrack, selectedBenchmark]);
 
   if (detailQuery.isLoading) {
     return <LoadingState label={`Loading ${selectedTrack} metadata and schedules...`} />;
@@ -851,7 +881,7 @@ export function TracksStudioPage({
                 selectedTrack === tid
                   ? tid === "track_a"
                     ? "btn-primary-soft text-white"
-                    : "bg-[#f59e0b] text-white shadow-xs"
+                    : "btn-amber-soft text-white"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               )}
             >
@@ -961,7 +991,7 @@ export function TracksStudioPage({
                 aria-label="Target Benchmark"
                 value={selectedBenchmark}
                 onChange={(e) => setSelectedBenchmark(e.target.value)}
-                className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech text-xs text-[var(--text-primary)]"
+                className="ui-input w-full px-3 py-1.5 font-mono-tech text-xs"
               >
                 {detail.benchmarks.map((b) => (
                   <option key={b.benchmark_id} value={b.benchmark_id}>
@@ -988,7 +1018,7 @@ export function TracksStudioPage({
                   max={20}
                   value={rounds}
                   onChange={(e) => setRounds(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
-                  className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech text-xs text-[var(--text-primary)]"
+                  className="ui-input w-full px-3 py-1.5 font-mono-tech text-xs"
                 />
               </div>
 
@@ -1007,7 +1037,7 @@ export function TracksStudioPage({
                   type="text"
                   value={islandId}
                   onChange={(e) => setIslandId(e.target.value)}
-                  className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech text-xs text-[var(--text-primary)]"
+                  className="ui-input w-full px-3 py-1.5 font-mono-tech text-xs"
                 />
                 {!isIslandIdValid ? (
                   <p
@@ -1041,11 +1071,11 @@ export function TracksStudioPage({
                   onChange={(e) =>
                     setMockDelayMs(Math.max(0, Math.min(2000, Number(e.target.value) || 0)))
                   }
-                  className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech text-xs text-[var(--text-primary)]"
+                  className="ui-input w-full px-3 py-1.5 font-mono-tech text-xs"
                 />
               </div>
             ) : (
-              <div className="space-y-3 rounded border border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/5 p-3">
+              <div className="space-y-3 rounded-xl border border-[var(--pastel-rose-border)] bg-[var(--pastel-rose-bg)] p-3">
                 <div className="flex items-center gap-1.5 font-semibold text-[var(--accent-danger)]">
                   <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>LIVE Execution Armed (${liveBudgetUsd.toFixed(2)} cap)</span>
@@ -1064,7 +1094,7 @@ export function TracksStudioPage({
                         setProvider(e.target.value as NonNullable<TrackRunRequest["provider"]>);
                         setSelectedModel("");
                       }}
-                      className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-xs"
+                      className="ui-input w-full px-2.5 py-1.5 font-mono-tech text-xs"
                     >
                       <option value="openai">openai</option>
                       <option value="anthropic">anthropic</option>
@@ -1082,7 +1112,7 @@ export function TracksStudioPage({
                       aria-label="Model Override"
                       value={selectedModel}
                       onChange={(e) => setSelectedModel(e.target.value)}
-                      className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-xs"
+                      className="ui-input w-full px-2.5 py-1.5 font-mono-tech text-xs"
                     >
                       <option value="">Provider default</option>
                       {modelsList.map((m) => (
@@ -1105,7 +1135,7 @@ export function TracksStudioPage({
                       aria-label="Local CLI Agent"
                       value={cliAgent}
                       onChange={(e) => setCliAgent(e.target.value)}
-                      className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-xs"
+                      className="ui-input w-full px-2.5 py-1.5 font-mono-tech text-xs"
                     >
                       {(configQuery.data?.local_cli_agents ?? ["agy"]).map((ag) => {
                         const ready = envQuery.data?.local_cli_agent_available?.[ag];
@@ -1163,7 +1193,7 @@ export function TracksStudioPage({
                   "e.g. Prioritize reducing hallucination and keep VRAM under 12 GB",
                   "例如：优先降低幻觉率与显存占用，保持通用能力不退化"
                 )}
-                className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                className="ui-input w-full px-3 py-1.5 text-xs"
               />
             </div>
 
@@ -1257,7 +1287,7 @@ export function TracksStudioPage({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="table-observatory w-full text-left text-xs">
                 <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                   <tr>
                     <th className="py-1.5 pr-3">Axis</th>
@@ -1320,7 +1350,7 @@ export function TracksStudioPage({
                 const grp = paretoByBench.get(bench.benchmark_id);
                 const best = grp?.frontier_experiments[0];
                 return (
-                  <div key={bench.benchmark_id} className="surface-inset space-y-1.5 p-3 text-xs">
+                  <div key={bench.benchmark_id} className="surface-inset card-3d-hover space-y-1.5 p-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-mono-tech font-semibold text-[var(--text-primary)]">
                         {bench.benchmark_id}
@@ -1360,7 +1390,7 @@ export function TracksStudioPage({
                 data-testid="btn-open-external-modal"
                 aria-label="Mount External GitHub Training Repo"
                 onClick={openCreateExternalModal}
-                className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-3)]"
+                className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium"
               >
                 <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{t("Mount Repo", "挂载外部仓库")}</span>
@@ -1383,7 +1413,7 @@ export function TracksStudioPage({
                   <div
                     key={item.spec.repo_id}
                     data-testid={`external-repo-card-${item.spec.repo_id}`}
-                    className="surface-inset flex flex-col gap-2 p-3 text-xs"
+                    className="surface-inset card-3d-hover flex flex-col gap-2 p-3 text-xs"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0 space-y-1">
@@ -1460,7 +1490,7 @@ export function TracksStudioPage({
                           data-testid={`btn-edit-ext-${item.spec.repo_id}`}
                           aria-label={`Edit ${item.spec.repo_id}`}
                           onClick={() => openEditExternalModal(item.spec)}
-                          className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                          className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px]"
                         >
                           <Edit3 className="h-3 w-3" aria-hidden="true" />
                           <span>Edit</span>
@@ -1472,7 +1502,7 @@ export function TracksStudioPage({
                             aria-label={`Delete ${item.spec.repo_id}`}
                             disabled={deleteExternalMutation.isPending}
                             onClick={() => deleteExternalMutation.mutate(item.spec.repo_id)}
-                            className="inline-flex items-center gap-1 rounded border border-[var(--accent-danger)]/50 px-2 py-1 text-[11px] text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/15 disabled:opacity-40"
+                            className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-[var(--accent-danger)]"
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
                             <span>Delete</span>
@@ -1487,7 +1517,7 @@ export function TracksStudioPage({
                               unlockCodified: false,
                             })
                           }
-                          className="rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                          className="btn-secondary-soft rounded-full px-2.5 py-1 text-[11px]"
                         >
                           Validate
                         </button>
@@ -1497,18 +1527,18 @@ export function TracksStudioPage({
                             data-testid={`btn-codify-ext-${item.spec.repo_id}`}
                             disabled={codifyExternalMutation.isPending}
                             onClick={() => codifyExternalMutation.mutate(item.spec.repo_id)}
-                            className="rounded border border-[var(--accent-valid)]/60 px-2 py-1 text-[11px] font-medium text-[var(--accent-valid)] hover:bg-[var(--accent-valid)]/15 disabled:opacity-40"
+                            className="btn-secondary-soft rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--accent-valid)]"
                           >
                             Codify & Lock
                           </button>
                         ) : null}
-                        {item.spec.sealed_holdout_entrypoint ? (
+                        {isMock || Boolean(item.spec.sealed_holdout_entrypoint) ? (
                           <button
                             type="button"
                             data-testid={`btn-external-holdout-${item.spec.repo_id}`}
                             disabled={holdoutExternalMutation.isPending}
                             onClick={() => holdoutExternalMutation.mutate(item.spec.repo_id)}
-                            className="rounded border border-[var(--accent-track-b)]/60 px-2 py-1 text-[11px] font-medium text-[var(--accent-track-b)] hover:bg-[var(--accent-track-b)]/15 disabled:opacity-40"
+                            className="btn-secondary-soft rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--accent-track-b)]"
                           >
                             {t("Holdout Eval", "封存终检")}
                           </button>
@@ -1518,7 +1548,7 @@ export function TracksStudioPage({
                           data-testid={`btn-export-ext-${item.spec.repo_id}`}
                           disabled={exportExternalMutation.isPending}
                           onClick={() => exportExternalMutation.mutate(item.spec.repo_id)}
-                          className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)] disabled:opacity-40"
+                          className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px]"
                         >
                           <Download className="h-3 w-3" aria-hidden="true" />
                           <span>{t("Export", "导出")}</span>
@@ -1563,12 +1593,17 @@ export function TracksStudioPage({
       {/* White-Box Axis File Inspector Drawer */}
       {inspectedFile ? (
         <div
-          data-testid="axis-file-inspector"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Inspect ${inspectedFile}`}
-          className="fixed inset-y-3 right-3 z-40 flex w-[calc(100%-24px)] max-w-2xl flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] shadow-2xl"
+          className="modal-backdrop-3d fixed inset-0 z-40"
+          onClick={() => setInspectedFile(null)}
         >
+          <div
+            data-testid="axis-file-inspector"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Inspect ${inspectedFile}`}
+            onClick={(e) => e.stopPropagation()}
+            className="drawer-panel-3d surface-card fixed inset-y-3 right-3 z-40 flex w-[calc(100%-24px)] max-w-2xl flex-col bg-[var(--bg-surface-solid)] shadow-2xl"
+          >
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
             <div className="min-w-0">
               <div className="truncate font-mono-tech text-sm font-semibold text-[var(--text-primary)]">
@@ -1636,6 +1671,7 @@ export function TracksStudioPage({
               </div>
             ) : null}
           </div>
+          </div>
         </div>
       ) : null}
 
@@ -1645,16 +1681,16 @@ export function TracksStudioPage({
           role="dialog"
           aria-modal="true"
           aria-label="Mount External GitHub Training Repo"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          className="modal-backdrop-3d fixed inset-0 z-50 flex items-center justify-center p-4"
         >
-          <div className="surface-card max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto p-5 shadow-2xl">
+          <div className="modal-panel-3d surface-card max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto p-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 {extEditingRepoId
                   ? t(`Edit External Repo (${extEditingRepoId})`, `编辑外部训练仓库（${extEditingRepoId}）`)
                   : t(
-                      `Mount External GitHub Training Repository (${selectedTrack})`,
-                      `挂载外部 GitHub 训练仓库（${selectedTrack}）`
+                      `Mount External GitHub Training Repository (${extTrackId})`,
+                      `挂载外部 GitHub 训练仓库（${extTrackId}）`
                     )}
               </h3>
               <button
@@ -1691,7 +1727,7 @@ export function TracksStudioPage({
                     disabled={Boolean(extEditingRepoId)}
                     onChange={(e) => setExtRepoId(e.target.value)}
                     placeholder="my_qwen_or_detr_repo"
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech disabled:opacity-60"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech disabled:opacity-60"
                   />
                 </div>
                 <div>
@@ -1702,7 +1738,7 @@ export function TracksStudioPage({
                     value={extDisplayName}
                     onChange={(e) => setExtDisplayName(e.target.value)}
                     placeholder="Custom Training Repo"
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5"
+                    className="ui-input w-full px-3 py-1.5"
                   />
                 </div>
               </div>
@@ -1715,7 +1751,7 @@ export function TracksStudioPage({
                     data-testid="ext-model-family-input"
                     value={extModelFamily}
                     onChange={(e) => setExtModelFamily(e.target.value)}
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
                 <div>
@@ -1725,7 +1761,7 @@ export function TracksStudioPage({
                     data-testid="ext-git-ref-input"
                     value={extGitRef}
                     onChange={(e) => setExtGitRef(e.target.value)}
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
                 <div>
@@ -1734,8 +1770,12 @@ export function TracksStudioPage({
                     data-testid="ext-license-select"
                     value={extLicense}
                     onChange={(e) => setExtLicense(e.target.value)}
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   >
+                    {extLicense &&
+                    !ALLOWED_LICENSES.includes(extLicense as (typeof ALLOWED_LICENSES)[number]) ? (
+                      <option value={extLicense}>{extLicense}</option>
+                    ) : null}
                     {ALLOWED_LICENSES.map((lic) => (
                       <option key={lic} value={lic}>
                         {lic}
@@ -1756,7 +1796,7 @@ export function TracksStudioPage({
                     value={extGithubUrl}
                     onChange={(e) => setExtGithubUrl(e.target.value)}
                     placeholder="https://github.com/org/repo"
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
                 <div>
@@ -1769,14 +1809,14 @@ export function TracksStudioPage({
                       data-testid="ext-local-path-input"
                       value={extLocalPath}
                       onChange={(e) => setExtLocalPath(e.target.value)}
-                      className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                      className="ui-input w-full px-3 py-1.5 font-mono-tech"
                     />
                     <button
                       type="button"
                       data-testid="btn-analyze-ext"
                       disabled={analyzeExternalMutation.isPending || !extLocalPath.trim()}
                       onClick={() => analyzeExternalMutation.mutate()}
-                      className="shrink-0 rounded border border-[var(--accent-track-a)]/60 px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent-track-a)] hover:bg-[var(--accent-track-a)]/15 disabled:opacity-40"
+                      className="btn-secondary-soft shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-track-a)]"
                     >
                       {analyzeExternalMutation.isPending ? "Analyzing..." : "Analyze"}
                     </button>
@@ -1793,7 +1833,7 @@ export function TracksStudioPage({
                   data-testid="ext-entrypoint-input"
                   value={extEntrypoint}
                   onChange={(e) => setExtEntrypoint(e.target.value)}
-                  className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  className="ui-input w-full px-3 py-1.5 font-mono-tech"
                 />
               </div>
 
@@ -1807,8 +1847,37 @@ export function TracksStudioPage({
                   value={extSmokeEntrypoint}
                   onChange={(e) => setExtSmokeEntrypoint(e.target.value)}
                   placeholder="python train.py --max-steps 2"
-                  className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  className="ui-input w-full px-3 py-1.5 font-mono-tech"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Eval Entrypoint (optional)
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="ext-eval-entrypoint-input"
+                    value={extEvalEntrypoint}
+                    onChange={(e) => setExtEvalEntrypoint(e.target.value)}
+                    placeholder="python eval.py --metrics-out {metrics_path}"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[var(--text-secondary)]">
+                    Sealed Holdout Entrypoint (optional)
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="ext-holdout-entrypoint-input"
+                    value={extHoldoutEntrypoint}
+                    onChange={(e) => setExtHoldoutEntrypoint(e.target.value)}
+                    placeholder="python eval_holdout.py --metrics-out {metrics_path}"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1824,7 +1893,7 @@ export function TracksStudioPage({
                     value={extMinPromotionDelta}
                     onChange={(e) => setExtMinPromotionDelta(e.target.value)}
                     placeholder="0.002"
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
                 <div>
@@ -1838,7 +1907,7 @@ export function TracksStudioPage({
                     data-testid="ext-max-oom-retries-input"
                     value={extMaxOomRetries}
                     onChange={(e) => setExtMaxOomRetries(e.target.value)}
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
                 <div>
@@ -1851,7 +1920,7 @@ export function TracksStudioPage({
                     value={extConfirmSeeds}
                     onChange={(e) => setExtConfirmSeeds(e.target.value)}
                     placeholder="42, 1337"
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
               </div>
@@ -1868,7 +1937,7 @@ export function TracksStudioPage({
                     value={extMaxVramMb}
                     onChange={(e) => setExtMaxVramMb(e.target.value)}
                     placeholder="16000"
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
                 <div>
@@ -1882,7 +1951,7 @@ export function TracksStudioPage({
                     value={extTargetScore}
                     onChange={(e) => setExtTargetScore(e.target.value)}
                     placeholder="0.90"
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
                 <div>
@@ -1895,7 +1964,7 @@ export function TracksStudioPage({
                     value={extExportEntrypoint}
                     onChange={(e) => setExtExportEntrypoint(e.target.value)}
                     placeholder="python export.py --out {export_dir}"
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
               </div>
@@ -1910,7 +1979,7 @@ export function TracksStudioPage({
                     data-testid="ext-metrics-path-input"
                     value={extMetricsPath}
                     onChange={(e) => setExtMetricsPath(e.target.value)}
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
                 <div>
@@ -1922,7 +1991,7 @@ export function TracksStudioPage({
                     data-testid="ext-primary-key-input"
                     value={extPrimaryKey}
                     onChange={(e) => setExtPrimaryKey(e.target.value)}
-                    className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                    className="ui-input w-full px-3 py-1.5 font-mono-tech"
                   />
                 </div>
                 <label className="mt-5 flex cursor-pointer items-center gap-2 text-[var(--text-secondary)]">
@@ -2003,7 +2072,7 @@ export function TracksStudioPage({
                         ]);
                         setExtAxisFilesText((prev) => [...prev, "rsi_recipes/recipe.py"]);
                       }}
-                      className="rounded border border-[var(--border-strong)] px-2 py-0.5 text-[10px] text-[var(--text-primary)] hover:bg-[var(--bg-surface-3)]"
+                      className="btn-secondary-soft rounded-full px-2.5 py-0.5 text-[10px] font-medium"
                     >
                       + Add Axis
                     </button>
@@ -2021,7 +2090,7 @@ export function TracksStudioPage({
                           prev.map((item, i) => (i === idx ? { ...item, axis_id: val } : item))
                         );
                       }}
-                      className="w-2/5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-[11px]"
+                      className="ui-input w-2/5 px-2.5 py-1 font-mono-tech text-[11px]"
                     />
                     <input
                       type="text"
@@ -2035,7 +2104,7 @@ export function TracksStudioPage({
                         );
                       }}
                       placeholder="path/a.py, path/b.yaml"
-                      className="flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-1 font-mono-tech text-[11px]"
+                      className="ui-input flex-1 px-2.5 py-1 font-mono-tech text-[11px]"
                     />
                     {extAxes.length > 1 ? (
                       <button
@@ -2045,7 +2114,7 @@ export function TracksStudioPage({
                           setExtAxes((prev) => prev.filter((_, i) => i !== idx));
                           setExtAxisFilesText((prev) => prev.filter((_, i) => i !== idx));
                         }}
-                        className="rounded border border-[var(--accent-danger)]/50 px-1.5 py-1 text-[10px] text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/15"
+                        className="btn-secondary-soft rounded-lg px-1.5 py-1 text-[10px] text-[var(--accent-danger)]"
                       >
                         <X className="h-3 w-3" aria-hidden="true" />
                       </button>
@@ -2093,7 +2162,7 @@ export function TracksStudioPage({
                     unlockCodified: extUnlockCodified,
                   })
                 }
-                className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-3)] disabled:opacity-40"
+                className="btn-secondary-soft px-3.5 py-1.5 text-xs font-medium"
               >
                 {validateExternalMutation.isPending ? "Validating..." : "Validate Spec"}
               </button>
@@ -2101,7 +2170,7 @@ export function TracksStudioPage({
                 <button
                   type="button"
                   onClick={() => setExtModalOpen(false)}
-                  className="rounded border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+                  className="btn-secondary-soft px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)]"
                 >
                   Cancel
                 </button>

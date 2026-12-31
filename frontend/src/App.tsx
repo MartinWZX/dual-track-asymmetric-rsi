@@ -108,9 +108,9 @@ function TokenUnlockPanel(): React.JSX.Element | null {
       role="dialog"
       aria-modal="true"
       aria-label={t("API Bearer Token Unlock", "API Bearer Token 解锁")}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
+      className="modal-backdrop-3d fixed inset-0 z-50 flex items-center justify-center p-4"
     >
-      <div className="surface-card w-full max-w-md space-y-4 p-6 shadow-2xl">
+      <div className="modal-panel-3d surface-card w-full max-w-md space-y-4 p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2 text-[var(--accent-track-a)]">
             <KeyRound className="h-5 w-5 shrink-0" aria-hidden="true" />

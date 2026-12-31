@@ -1,8 +1,6 @@
-"""Phase 2 TDD Red-Light baseline tests reproducing confirmed P0/P1 audit defects.
+"""Regression tests covering hardened P0/P1 backend, sandbox, API, and judge defects.
 
-Each test targets a concrete defect registered in `.audit/03_DEFECT_LEDGER.md`
-without mocking the system under test itself. All tests are expected to FAIL
-against baseline commit e7c0732 and flip to PASS as Phase 3 batches land.
+Each test exercises the real system under test without mocking core logic.
 """
 
 from __future__ import annotations
@@ -34,11 +32,13 @@ from src.contracts.redactor import (
     contains_sensitive_data,
     redact_mapping,
     redact_text,
+    redact_url,
 )
 from src.contracts.schemas.api import ApiErrorDetail
 from src.contracts.schemas.common import ReproQuadruple, TrackId
 from src.contracts.schemas.config import (
     AxisSpec,
+    apply_runtime_overrides,
     load_extrapolation_bench_config,
     load_pricing_config,
     load_system_config,
@@ -54,6 +54,7 @@ from src.contracts.schemas.external_repo import (
     ExternalTrainingMetrics,
 )
 from src.contracts.schemas.hypothesis import FileEditProposal
+from src.contracts.schemas.meta_review import FsmStateRecord, MetaRevisionDecision
 from src.orchestrator.island_ratchet import IslandRatchet
 from src.orchestrator.patch_engine import PatchEngine
 from src.orchestrator.scheduler import OrchestratorScheduler
@@ -790,3 +791,298 @@ def test_def026_external_repo_veto_fails_closed_when_quality_metric_missing() ->
     adapter = ExternalRepoAdapter()
     vetoes = adapter._evaluate_resource_vetoes(spec, metrics)
     assert any("hallucination" in v for v in vetoes)
+
+
+def test_api_config_explicit_workspace_root_isolates_registry_and_jobs(tmp_path: Path) -> None:
+    """Explicit ApiConfig.workspace_root must isolate registry, ledger, and jobs from repo root."""
+    ws = tmp_path / "isolated_ws"
+    src_repo = tmp_path / "custom_repo"
+    src_repo.mkdir()
+    (src_repo / "train.py").write_text(
+        "# EVOLVE-BLOCK-START\nLR = 1e-4\n# EVOLVE-BLOCK-END\n",
+        encoding="utf-8",
+    )
+    cfg = ApiConfig(
+        repo_root=_REPO_ROOT,
+        workspace_root=ws,
+        api_token="",
+    )
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        spec = ExternalRepoMountSpec(
+            repo_id="isolated_demo",
+            track_id=TrackId.TRACK_B,
+            display_name="Isolated Demo",
+            local_path=str(src_repo),
+            train_entrypoint=("python", "train.py"),
+            mutable_axes=(
+                AxisSpec(
+                    axis_id="data_and_training",
+                    description="d",
+                    mutable_files=("train.py",),
+                ),
+            ),
+        )
+        reg = client.post(
+            "/api/v1/external-repos/register",
+            json={"spec": spec.model_dump(mode="json")},
+        )
+        assert reg.status_code == 200
+        stats = client.get("/api/v1/knowledge/stats")
+        assert stats.status_code == 200
+        assert stats.json()["data"]["db_exists"] is False
+
+    assert (ws / "external_repos_registry.json").is_file()
+    assert (ws / "_api_state" / "api_jobs.sqlite").is_file()
+    repo_registry = _REPO_ROOT / "workspace" / "external_repos_registry.json"
+    if repo_registry.is_file():
+        assert "isolated_demo" not in repo_registry.read_text(encoding="utf-8")
+
+
+def test_harness_registry_concurrent_init_or_open_has_no_git_lock_500(tmp_path: Path) -> None:
+    """Concurrent GET /api/v1/meta/harness requests must never collide on .git/config.lock."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    ws = tmp_path / "concurrent_harness_ws"
+    cfg = ApiConfig(
+        repo_root=_REPO_ROOT,
+        workspace_root=ws,
+        api_token="",
+    )
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        def _fetch_harness(_idx: int) -> int:
+            resp = client.get("/api/v1/meta/harness/track_b?ref=active")
+            return int(resp.status_code)
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            statuses = list(pool.map(_fetch_harness, range(12)))
+    assert all(code == 200 for code in statuses), f"Unexpected statuses: {statuses}"
+
+
+def test_live_gpu_runtime_override_auto_promotes_min_trials_and_serves_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RSI_RUNTIME_PROFILE=live_gpu auto-promotes min_trials to >=5 without 422 crash."""
+    raw_cfg = load_system_config(_REPO_ROOT / "configs" / "system.yaml")
+    eff = apply_runtime_overrides(raw_cfg, env_vars={"RSI_RUNTIME_PROFILE": "live_gpu"})
+    assert eff.runtime_profile == "live_gpu"
+    assert eff.min_trials >= 5
+
+    monkeypatch.setenv("RSI_RUNTIME_PROFILE", "live_gpu")
+    app = create_app(
+        ApiConfig(repo_root=_REPO_ROOT, workspace_root=tmp_path / "ws_gpu", api_token="")
+    )
+    with TestClient(app) as client:
+        health_resp = client.get("/api/v1/health")
+        cfg_resp = client.get("/api/v1/config")
+    assert health_resp.status_code == 200
+    assert cfg_resp.status_code == 200
+    assert cfg_resp.json()["data"]["runtime_profile"] == "live_gpu"
+    assert cfg_resp.json()["data"]["min_trials"] >= 5
+
+
+def test_anchor_frontier_isolates_unmerged_ab_arms_and_ledger_filters_ab_arm(
+    tmp_path: Path,
+) -> None:
+    """get_anchor_frontier_score ignores unmerged A/B arms and /experiments filters ab_arm."""
+    ws = tmp_path / "ws_ab"
+    ledger = SqliteLedger(ws / "ledger.sqlite")
+
+    def _mk_rep(
+        score: float,
+        commit: str,
+        *,
+        ab_arm: str = "none",
+        meta_rev: int | None = None,
+    ) -> EvalReport:
+        return EvalReport(
+            track_id=TrackId.TRACK_A,
+            benchmark_id="ci_mock_a",
+            island_id="island-0",
+            primary_score=score,
+            effective_fps=100.0,
+            peak_vram_mb=100.0,
+            vram_scope="cpu_mock_zero",
+            valid=True,
+            applied_constraints_sha256="a" * 64,
+            repro=ReproQuadruple(
+                code_commit_hash=commit,
+                harness_commit_hash="b" * 40,
+                eval_manifest_sha256="d" * 64,
+                config_sha256="c" * 64,
+            ),
+            ab_arm=ab_arm,  # type: ignore[arg-type]
+            meta_revision_id=meta_rev,
+        )
+
+    ledger.record_experiment(_mk_rep(0.60, "1" * 40, ab_arm="none"), axis_id="local_prompt_harness")
+    ledger.record_experiment(
+        _mk_rep(0.95, "2" * 40, ab_arm="base", meta_rev=1),
+        axis_id="local_prompt_harness",
+    )
+    ledger.record_experiment(
+        _mk_rep(0.92, "3" * 40, ab_arm="cand", meta_rev=1),
+        axis_id="local_prompt_harness",
+    )
+
+    # Pending revision 1 has not merged -> anchor must stay at main-track 0.60
+    assert ledger.get_anchor_frontier_score(TrackId.TRACK_A, "ci_mock_a") == pytest.approx(0.60)
+
+    # After ACCEPT_MERGE on revision 1, cand arm (0.92) counts, while base arm (0.95) still does not
+    decision = MetaRevisionDecision(
+        revision_id=1,
+        track_id=TrackId.TRACK_A,
+        benchmark_id="ci_mock_a",
+        decision="ACCEPT_MERGE",
+        k_base=0.01,
+        k_cand=0.05,
+        delta_k=0.04,
+        r_valid=1.0,
+        common_prefix_n=2,
+        new_status="IDLE",
+        new_active_harness_commit="b" * 40,
+        best_frontier_commit="3" * 40,
+        consecutive_rollbacks=0,
+        cooldown_remaining=0,
+    )
+    ledger.commit_meta_decision(
+        decision,
+        FsmStateRecord(
+            track_id=TrackId.TRACK_A,
+            status="IDLE",
+            active_harness_commit="b" * 40,
+        ),
+    )
+    assert ledger.get_anchor_frontier_score(TrackId.TRACK_A, "ci_mock_a") == pytest.approx(0.92)
+
+    app = create_app(ApiConfig(repo_root=_REPO_ROOT, workspace_root=ws, api_token=""))
+    with TestClient(app) as client:
+        resp = client.get("/api/v1/ledger/experiments?ab_arm=cand")
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["total"] == 1
+    assert data["items"][0]["ab_arm"] == "cand"
+
+
+def test_scheduler_hydrates_incumbent_and_failure_slices_across_instances(tmp_path: Path) -> None:
+    """Fresh OrchestratorScheduler instance must hydrate incumbent & error_buckets from ledger."""
+    ws = tmp_path / "ws_hydrate"
+    sys_cfg = load_system_config(_REPO_ROOT / "configs" / "system.yaml").model_copy(
+        update={"workspace_root": str(ws)}
+    )
+    schedule = load_track_schedule_config(_REPO_ROOT / "configs" / "schedule_track_a.yaml")
+    benches = load_extrapolation_bench_config(
+        _REPO_ROOT / "configs" / "extrapolation_bench.yaml"
+    )
+    pricing = load_pricing_config(_REPO_ROOT / "configs" / "pricing.yaml")
+    ledger = SqliteLedger(ws / "ledger.sqlite")
+    harness = HarnessRegistry(ws, _REPO_ROOT)
+    ratchet = IslandRatchet(ws, _REPO_ROOT)
+
+    def _build_scheduler() -> OrchestratorScheduler:
+        router = ApiRouter(sys_cfg, pricing, ledger)
+        planner = CloudPlanner(router, model="mock-reasoning")
+        return OrchestratorScheduler(
+            config=sys_cfg,
+            schedule=schedule,
+            benchmarks=benches,
+            repo_root=_REPO_ROOT,
+            ledger=ledger,
+            ratchet=ratchet,
+            patch_engine=PatchEngine(),
+            sandbox_runner=SandboxRunner(sys_cfg),
+            judge_adapter=JudgeAdapter(sys_cfg, repo_root=_REPO_ROOT),
+            planner=planner,
+            harness_registry=harness,
+            mock=True,
+        )
+
+    sched1 = _build_scheduler()
+    sched1.reconcile_on_startup(TrackId.TRACK_A, "ci_mock_a")
+    report1 = sched1.run_cycle(TrackId.TRACK_A, "ci_mock_a")
+    assert report1.experiment_id is not None
+
+    sched2 = _build_scheduler()
+    frontier_sha = ratchet.get_frontier_commit(TrackId.TRACK_A, "ci_mock_a")
+    sched2._hydrate_incumbent_from_ledger(TrackId.TRACK_A, "ci_mock_a", frontier_sha)
+    assert (TrackId.TRACK_A, "ci_mock_a") in sched2._incumbents
+    assert (TrackId.TRACK_A, "ci_mock_a", "none") in sched2._last_reports
+
+
+def test_redactor_masks_compound_url_keys_and_sets() -> None:
+    """redact_url masks compound sensitive query params and redact_mapping masks set values."""
+    url = (
+        "https://api.example.com/v1/run?"
+        + "openai_api_"
+        + "key="
+        + "OpaqueKey12345&"
+        + "client_"
+        + "secret="
+        + "OpaqueSec67890&mode=fast"
+    )
+    cleaned_url = redact_url(url)
+    assert "OpaqueKey12345" not in cleaned_url
+    assert "OpaqueSec67890" not in cleaned_url
+    assert "mode=fast" in cleaned_url
+
+    mapped = redact_mapping(
+        {
+            "notes": {"pass" + "word=HiddenSetSecret999", "benign_value"},
+        }
+    )
+    assert isinstance(mapped["notes"], set)
+    assert all("HiddenSetSecret999" not in str(item) for item in mapped["notes"])
+
+
+def test_create_app_supports_repeated_lifespan_reentry(tmp_path: Path) -> None:
+    """Repeated TestClient(app) lifespan entry must re-initialize services & complete jobs."""
+    import time
+
+    app = create_app(
+        ApiConfig(repo_root=_REPO_ROOT, workspace_root=tmp_path / "ws_lifespan", api_token="")
+    )
+    with TestClient(app) as client1:
+        assert client1.get("/api/v1/health").status_code == 200
+
+    with TestClient(app) as client2:
+        created = client2.post(
+            "/api/v1/tracks/track_a/baseline",
+            json={"benchmark_id": "ci_mock_a", "mock": True},
+        )
+        assert created.status_code == 202
+        job_id = created.json()["data"]["job_id"]
+        deadline = time.monotonic() + 15.0
+        status = "queued"
+        while time.monotonic() < deadline:
+            poll = client2.get(f"/api/v1/jobs/{job_id}")
+            assert poll.status_code == 200
+            status = poll.json()["data"]["status"]
+            if status in ("succeeded", "failed", "cancelled"):
+                break
+            time.sleep(0.05)
+        assert status == "succeeded"
+
+
+def test_external_repo_live_run_fails_fast_when_unmounted(tmp_path: Path) -> None:
+    """POST /api/v1/external-repos/{repo_id}/run with mock=False fails fast on unmounted repo."""
+    app = create_app(
+        ApiConfig(repo_root=_REPO_ROOT, workspace_root=tmp_path / "ws_unmounted", api_token="")
+    )
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/v1/external-repos/llamafactory_llm_vlm/run",
+            json={
+                "rounds": 1,
+                "mock": False,
+                "provider": "local_cli",
+                "cli_agent": "agy",
+                "confirm_live": True,
+                "run_budget_usd": 1.0,
+            },
+        )
+    assert resp.status_code == 400
+    body = resp.json()
+    assert body["ok"] is False
+    assert body["error"]["code"] == "EXTERNAL_REPO_INVALID_MOUNT"

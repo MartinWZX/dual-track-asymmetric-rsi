@@ -6,12 +6,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b --noEmit && vite build",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "gen:api": "node scripts/sync_api_types.mjs",
     "check:api": "node scripts/sync_api_types.mjs --check",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint --config src/eslint.config.mjs src tests",
+    "lint": "eslint src tests",
     "test": "vitest"
   },
   "dependencies": {

@@ -13,7 +13,7 @@ from src.contracts.schemas.api import (
     MetaRevisionRecord,
     ParetoFrontierGroup,
 )
-from src.contracts.schemas.common import ApiCostRecord, ReproQuadruple, TrackId
+from src.contracts.schemas.common import AbArm, ApiCostRecord, ReproQuadruple, TrackId
 from src.contracts.schemas.config import BenchmarkSpec
 from src.contracts.schemas.eval_report import EvalReport, ExperimentRecord, HardwareTelemetry
 from src.contracts.schemas.external_repo import (
@@ -167,6 +167,7 @@ class LedgerQueryProtocol(Protocol):
         track_id: TrackId | None = None,
         benchmark_id: str | None = None,
         valid_only: bool = False,
+        ab_arm: AbArm | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[ExperimentRecord], int]: ...

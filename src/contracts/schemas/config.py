@@ -363,6 +363,8 @@ def apply_runtime_overrides(
     eff_profile = runtime_profile or env_vars.get("RSI_RUNTIME_PROFILE")
     if eff_profile:
         updates["runtime_profile"] = cast(RuntimeProfile, eff_profile)
+        if eff_profile == "live_gpu" and system_config.min_trials < 5:
+            updates["min_trials"] = 5
 
     if max_cli_calls_per_run is not None:
         updates["max_cli_calls_per_run"] = max_cli_calls_per_run

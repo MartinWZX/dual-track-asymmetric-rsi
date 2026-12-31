@@ -56,8 +56,8 @@ export function OverviewPage({
     enabled: isUnlocked,
   });
   const jobsQuery = useQuery({
-    queryKey: ["jobs", "recent"],
-    queryFn: () => apiClient.listJobs({ limit: 5, offset: 0 }),
+    queryKey: ["jobs", "summary"],
+    queryFn: () => apiClient.listJobs({ limit: 50, offset: 0 }),
     enabled: isUnlocked,
   });
   const tracksQuery = useQuery({
@@ -96,9 +96,10 @@ export function OverviewPage({
   const expTotal = experimentsQuery.data?.total ?? 0;
   const paretoGroups = paretoQuery.data?.groups ?? [];
   const frontierCount = paretoGroups.reduce((acc, grp) => acc + grp.frontier_experiments.length, 0);
-  const recentJobs = jobsQuery.data?.items ?? [];
+  const allSummaryJobs = jobsQuery.data?.items ?? [];
+  const recentJobs = allSummaryJobs.slice(0, 5);
   const totalJobs = jobsQuery.data?.total ?? 0;
-  const activeJobsCount = recentJobs.filter(
+  const activeJobsCount = allSummaryJobs.filter(
     (j) => j.status === "queued" || j.status === "running"
   ).length;
   const states = metaQuery.data?.states;
@@ -115,7 +116,7 @@ export function OverviewPage({
 
       {/* 4 KPI Cards with Soft Gradient Icon Orbs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="surface-card flex items-center gap-3.5 p-4" data-testid="kpi-knowledge">
+        <div className="surface-card kpi-card-3d flex items-center gap-3.5 p-4" data-testid="kpi-knowledge">
           <div
             className="icon-orb h-12 w-12 shrink-0 text-white"
             style={{ background: "linear-gradient(135deg, #60a5fa 0%, #2563eb 100%)" }}
@@ -137,7 +138,7 @@ export function OverviewPage({
           </div>
         </div>
 
-        <div className="surface-card flex items-center gap-3.5 p-4" data-testid="kpi-experiments">
+        <div className="surface-card kpi-card-3d flex items-center gap-3.5 p-4" data-testid="kpi-experiments">
           <div
             className="icon-orb h-12 w-12 shrink-0 text-white"
             style={{ background: "linear-gradient(135deg, #38bdf8 0%, #0284c7 100%)" }}
@@ -161,7 +162,7 @@ export function OverviewPage({
           </div>
         </div>
 
-        <div className="surface-card flex items-center gap-3.5 p-4" data-testid="kpi-meta-fsm">
+        <div className="surface-card kpi-card-3d flex items-center gap-3.5 p-4" data-testid="kpi-meta-fsm">
           <div
             className="icon-orb h-12 w-12 shrink-0 text-white"
             style={{ background: "linear-gradient(135deg, #a78bfa 0%, #7c3aed 100%)" }}
@@ -187,7 +188,7 @@ export function OverviewPage({
           </div>
         </div>
 
-        <div className="surface-card flex items-center gap-3.5 p-4" data-testid="kpi-jobs">
+        <div className="surface-card kpi-card-3d flex items-center gap-3.5 p-4" data-testid="kpi-jobs">
           <div
             className="icon-orb h-12 w-12 shrink-0 text-white"
             style={{ background: "linear-gradient(135deg, #fbbf24 0%, #d97706 100%)" }}
@@ -260,7 +261,7 @@ export function OverviewPage({
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div
-            className="rounded-2xl border p-4"
+            className="card-3d-hover rounded-2xl border p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_6px_16px_-4px_rgba(124,58,237,0.12)]"
             style={{
               backgroundColor: "var(--pastel-lavender-bg)",
               borderColor: "var(--pastel-lavender-border)",
@@ -284,7 +285,7 @@ export function OverviewPage({
           </div>
 
           <div
-            className="rounded-2xl border p-4"
+            className="card-3d-hover rounded-2xl border p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_6px_16px_-4px_rgba(37,99,235,0.12)]"
             style={{
               backgroundColor: "var(--pastel-sky-bg)",
               borderColor: "var(--pastel-sky-border)",
@@ -308,7 +309,7 @@ export function OverviewPage({
           </div>
 
           <div
-            className="rounded-2xl border p-4"
+            className="card-3d-hover rounded-2xl border p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_6px_16px_-4px_rgba(217,119,6,0.12)]"
             style={{
               backgroundColor: "var(--pastel-amber-bg)",
               borderColor: "var(--pastel-amber-border)",
@@ -332,7 +333,7 @@ export function OverviewPage({
           </div>
 
           <div
-            className="rounded-2xl border p-4"
+            className="card-3d-hover rounded-2xl border p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_6px_16px_-4px_rgba(5,150,105,0.12)]"
             style={{
               backgroundColor: "var(--pastel-mint-bg)",
               borderColor: "var(--pastel-mint-border)",
@@ -438,7 +439,7 @@ export function OverviewPage({
 
           {cfg ? (
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="table-observatory w-full text-left text-xs">
                 <thead className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
                   <tr>
                     <th className="py-2 pr-3 font-medium">Model</th>
@@ -505,7 +506,7 @@ export function OverviewPage({
               {recentJobs.map((job) => (
                 <div
                   key={job.job_id}
-                  className="surface-inset flex items-center justify-between gap-2.5 p-3 text-xs transition hover:border-[var(--border-strong)]"
+                  className="surface-inset card-3d-hover flex items-center justify-between gap-2.5 p-3 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">

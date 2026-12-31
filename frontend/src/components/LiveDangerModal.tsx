@@ -55,10 +55,10 @@ export function LiveDangerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="live-danger-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+      className="modal-backdrop-3d fixed inset-0 z-50 flex items-center justify-center p-4"
     >
       <div
-        className="w-full max-w-md rounded-2xl border-2 bg-[var(--bg-surface-solid)] p-6 shadow-2xl"
+        className="modal-panel-3d surface-card w-full max-w-md border-2 bg-[var(--bg-surface-solid)] p-6 shadow-2xl"
         style={{ borderColor: "var(--pastel-rose-border)" }}
       >
         <div className="mb-3 flex items-start justify-between gap-3">

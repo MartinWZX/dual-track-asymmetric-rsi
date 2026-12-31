@@ -37,6 +37,7 @@ from src.contracts.schemas.api import (
 from src.contracts.schemas.common import ReproQuadruple, TrackId
 from src.contracts.schemas.config import (
     EffectiveRunConfig,
+    SystemConfig,
     apply_runtime_overrides,
     load_extrapolation_bench_config,
     load_pricing_config,
@@ -276,14 +277,30 @@ class ApiJobManager:
         repo_root: Path,
         job_store: ApiJobStore,
         max_workers: int = 2,
+        workspace_root: Path | None = None,
     ) -> None:
         self._repo_root = repo_root.resolve()
+        self._workspace_root = workspace_root.resolve() if workspace_root is not None else None
         self._store = job_store
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="rsi-api")
         self._lock = threading.Lock()
         self._cancel_events: dict[str, threading.Event] = {}
         self._active_procs: dict[str, subprocess.Popen[bytes] | subprocess.Popen[str]] = {}
         self._shutting_down = False
+
+    def _resolve_workspace_and_ledger(
+        self,
+        system_cfg: SystemConfig | None,
+    ) -> tuple[Path, Path]:
+        if self._workspace_root is not None:
+            return self._workspace_root, self._workspace_root / "ledger.sqlite"
+        if system_cfg is not None:
+            return (
+                _resolve_repo_subpath(self._repo_root, system_cfg.workspace_root),
+                _resolve_repo_subpath(self._repo_root, system_cfg.ledger_db_path),
+            )
+        default_ws = self._repo_root / "workspace"
+        return default_ws, default_ws / "ledger.sqlite"
 
     def _get_or_create_cancel_event(self, job_id: str) -> threading.Event:
         with self._lock:
@@ -495,11 +512,7 @@ class ApiJobManager:
                 if req.cutoff_date is not None
                 else (system_cfg.knowledge_cutoff_date if system_cfg is not None else "2026-01-01")
             )
-            ws_root = (
-                _resolve_repo_subpath(self._repo_root, system_cfg.workspace_root)
-                if system_cfg is not None
-                else self._repo_root / "workspace"
-            )
+            ws_root, _ = self._resolve_workspace_and_ledger(system_cfg)
             target_db = ws_root / "knowledge.sqlite"
             knowledge_root = self._repo_root / "knowledge"
 
@@ -617,8 +630,7 @@ class ApiJobManager:
                 system_cfg.eval_manifest_anchor_sha256,
             )
 
-            workspace_root = _resolve_repo_subpath(self._repo_root, system_cfg.workspace_root)
-            ledger_path = _resolve_repo_subpath(self._repo_root, system_cfg.ledger_db_path)
+            workspace_root, ledger_path = self._resolve_workspace_and_ledger(system_cfg)
             workspace_root.mkdir(parents=True, exist_ok=True)
             resolved_cfg = system_cfg.model_copy(
                 update={
@@ -774,8 +786,7 @@ class ApiJobManager:
                 system_cfg.eval_manifest_anchor_sha256,
             )
 
-            workspace_root = _resolve_repo_subpath(self._repo_root, system_cfg.workspace_root)
-            ledger_path = _resolve_repo_subpath(self._repo_root, system_cfg.ledger_db_path)
+            workspace_root, ledger_path = self._resolve_workspace_and_ledger(system_cfg)
             workspace_root.mkdir(parents=True, exist_ok=True)
             resolved_cfg = system_cfg.model_copy(
                 update={
@@ -972,8 +983,7 @@ class ApiJobManager:
                 env_vars=env_vars,
                 run_budget_usd=(req.run_budget_usd if not req.mock else None),
             )
-            workspace_root = _resolve_repo_subpath(self._repo_root, system_cfg.workspace_root)
-            ledger_path = _resolve_repo_subpath(self._repo_root, system_cfg.ledger_db_path)
+            workspace_root, ledger_path = self._resolve_workspace_and_ledger(system_cfg)
             workspace_root.mkdir(parents=True, exist_ok=True)
             resolved_cfg = system_cfg.model_copy(
                 update={
@@ -1227,8 +1237,20 @@ class ApiJobManager:
                         f"category={exc.category};hint={exc.recovery_hint}"
                         + (f";tail={exc.redacted_log_tail[:240]}" if exc.redacted_log_tail else "")
                     )
+                    fallback_score = (
+                        0.0
+                        if spec.metrics_mapping.higher_is_better
+                        else round(
+                            max(
+                                baseline_metrics.primary_score * 2.0,
+                                baseline_metrics.primary_score + 1.0,
+                            ),
+                            6,
+                        )
+                    )
                     cand_metrics = baseline_metrics.model_copy(
                         update={
+                            "primary_score": fallback_score,
                             "peak_vram_mb": exc.peak_vram_mb,
                             "elapsed_sec": exc.elapsed_sec,
                             "error_buckets": {f"train_{exc.category}": 1},
@@ -1239,8 +1261,22 @@ class ApiJobManager:
                     valid = False
                     safe_msg = sanitize_text_for_api(str(exc), repo_root=self._repo_root)[:240]
                     failure_summary = f"category=runtime_error;detail={safe_msg}"
+                    fallback_score = (
+                        0.0
+                        if spec.metrics_mapping.higher_is_better
+                        else round(
+                            max(
+                                baseline_metrics.primary_score * 2.0,
+                                baseline_metrics.primary_score + 1.0,
+                            ),
+                            6,
+                        )
+                    )
                     cand_metrics = baseline_metrics.model_copy(
-                        update={"error_buckets": {"train_runtime_error": 1}}
+                        update={
+                            "primary_score": fallback_score,
+                            "error_buckets": {"train_runtime_error": 1},
+                        }
                     )
 
                 self._check_cancelled(job_id, cancel_ev)
@@ -1254,6 +1290,7 @@ class ApiJobManager:
                         and eff_d > spec.resource_constraints.min_promotion_delta
                     ):
                         collected: list[float] = [cand_metrics.primary_score]
+                        seed_metrics_list = [cand_metrics]
                         for extra_seed in confirm_seeds[1:]:
                             self._check_cancelled(job_id, cancel_ev)
                             try:
@@ -1270,7 +1307,20 @@ class ApiJobManager:
                                         run_smoke=False,
                                     )
                                 )
+                                if _s_oom > 0:
+                                    oom_backoff_attempts += _s_oom
+                                    if (cand_wt / ".git").exists():
+                                        rev_proc = subprocess.run(
+                                            ["git", "rev-parse", "HEAD"],
+                                            cwd=cand_wt,
+                                            capture_output=True,
+                                            text=True,
+                                            check=False,
+                                        )
+                                        if rev_proc.returncode == 0 and rev_proc.stdout.strip():
+                                            cand_commit = rev_proc.stdout.strip()
                                 collected.append(s_metrics.primary_score)
+                                seed_metrics_list.append(s_metrics)
                             except ExternalTrainingFailure as exc:
                                 self._check_cancelled(job_id, cancel_ev)
                                 valid = False
@@ -1297,8 +1347,63 @@ class ApiJobManager:
                         seed_scores = tuple(collected)
                         if valid and len(collected) == len(confirm_seeds):
                             mean_score = sum(collected) / float(len(collected))
+                            agg_buckets: dict[str, int] = {}
+                            for sm in seed_metrics_list:
+                                for bk, bv in sm.error_buckets.items():
+                                    agg_buckets[bk] = max(agg_buckets.get(bk, 0), bv)
+                            hall_vals = [
+                                m.hallucination_rate
+                                for m in seed_metrics_list
+                                if m.hallucination_rate is not None
+                            ]
+                            fmt_vals = [
+                                m.format_compliance_rate
+                                for m in seed_metrics_list
+                                if m.format_compliance_rate is not None
+                            ]
+                            ret_vals = [
+                                m.general_retention_score
+                                for m in seed_metrics_list
+                                if m.general_retention_score is not None
+                            ]
+                            rc_agg = spec.resource_constraints
+                            agg_hall = (
+                                None
+                                if (
+                                    rc_agg.max_hallucination_rate is not None
+                                    and len(hall_vals) < len(seed_metrics_list)
+                                )
+                                else (max(hall_vals) if hall_vals else None)
+                            )
+                            agg_fmt = (
+                                None
+                                if (
+                                    rc_agg.min_format_compliance_rate is not None
+                                    and len(fmt_vals) < len(seed_metrics_list)
+                                )
+                                else (min(fmt_vals) if fmt_vals else None)
+                            )
+                            agg_ret = (
+                                None
+                                if (
+                                    rc_agg.min_general_retention_score is not None
+                                    and len(ret_vals) < len(seed_metrics_list)
+                                )
+                                else (min(ret_vals) if ret_vals else None)
+                            )
                             cand_metrics = cand_metrics.model_copy(
-                                update={"primary_score": round(mean_score, 6)}
+                                update={
+                                    "primary_score": round(mean_score, 6),
+                                    "peak_vram_mb": max(m.peak_vram_mb for m in seed_metrics_list),
+                                    "elapsed_sec": max(m.elapsed_sec for m in seed_metrics_list),
+                                    "effective_fps": min(
+                                        m.effective_fps for m in seed_metrics_list
+                                    ),
+                                    "hallucination_rate": agg_hall,
+                                    "format_compliance_rate": agg_fmt,
+                                    "general_retention_score": agg_ret,
+                                    "error_buckets": agg_buckets,
+                                }
                             )
 
                 cmp_res = adapter.compare_and_ratchet(
@@ -1375,6 +1480,7 @@ class ApiJobManager:
                 final_baseline_score=baseline_metrics.primary_score,
                 final_baseline_commit=baseline_commit,
                 target_reached=any_target_reached,
+                higher_is_better=spec.metrics_mapping.higher_is_better,
                 hard_case_feedback=hard_case_feedback,
             )
             self._check_cancelled(job_id, cancel_ev)

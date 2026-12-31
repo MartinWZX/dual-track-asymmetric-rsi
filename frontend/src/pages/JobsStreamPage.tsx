@@ -114,6 +114,13 @@ export function JobsStreamPage({
     },
   });
 
+  const externalReposQuery = useQuery({
+    queryKey: ["external-repos", "list"],
+    queryFn: () => apiClient.listExternalRepos(),
+    enabled: isUnlocked,
+    staleTime: 30_000,
+  });
+
   const cancelMutation = useMutation({
     mutationFn: (jobId: string) => apiClient.cancelJob(jobId),
     onSuccess: () => {
@@ -163,6 +170,27 @@ export function JobsStreamPage({
     () => (detail ? extractGenerationalRows(detail.kind, detail.result_payload) : []),
     [detail]
   );
+  const higherIsBetter = useMemo(() => {
+    if (!detail) {
+      return true;
+    }
+    if (typeof detail.result_payload?.higher_is_better === "boolean") {
+      return detail.result_payload.higher_is_better;
+    }
+    if (detail.kind === "external_repo_run") {
+      const repoId =
+        typeof detail.result_payload?.repo_id === "string"
+          ? detail.result_payload.repo_id
+          : detail.benchmark_id;
+      const matched = (externalReposQuery.data?.repos ?? []).find(
+        (item) => item.spec.repo_id === repoId
+      );
+      if (matched && typeof matched.spec.metrics_mapping?.higher_is_better === "boolean") {
+        return matched.spec.metrics_mapping.higher_is_better;
+      }
+    }
+    return true;
+  }, [detail, externalReposQuery.data?.repos]);
 
   if (jobsQuery.isLoading) {
     return <LoadingState label="Loading job queue and persisted event logs..." />;
@@ -220,9 +248,9 @@ export function JobsStreamPage({
                     openJobStream(job.job_id, { expandDrawer: false });
                   }}
                   className={clsx(
-                    "w-full rounded-xl border p-3 text-left text-xs transition",
+                    "card-3d-hover w-full rounded-xl border p-3 text-left text-xs transition",
                     selectedJobId === job.job_id
-                      ? "border-[var(--accent-track-a)] bg-[var(--pastel-sky-bg)] shadow-xs"
+                      ? "border-[var(--accent-track-a)] bg-[var(--pastel-sky-bg)] shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_6px_16px_-4px_rgba(37,99,235,0.22)]"
                       : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-2)]"
                   )}
                 >
@@ -235,6 +263,19 @@ export function JobsStreamPage({
                   <div className="mt-1.5 flex items-center justify-between font-mono-tech text-[11px] text-[var(--text-muted)]">
                     <span>{job.job_id.slice(0, 12)}</span>
                     <span>{Math.round(job.progress * 100)}%</span>
+                  </div>
+                  <div className="progress-bar-3d mt-1.5 h-1.5 w-full">
+                    <div
+                      className={clsx(
+                        "progress-bar-fill h-full",
+                        job.status === "failed"
+                          ? "progress-bar-danger"
+                          : job.status === "succeeded"
+                            ? "progress-bar-valid"
+                            : "progress-bar-active"
+                      )}
+                      style={{ width: `${Math.max(0, Math.min(100, Math.round(job.progress * 100)))}%` }}
+                    />
                   </div>
                   {job.track_id ? (
                     <div className="mt-1 font-mono-tech text-[11px] text-[var(--text-secondary)]">
@@ -255,7 +296,7 @@ export function JobsStreamPage({
       {/* Right Live Terminal & Structured Result */}
       <section className="surface-card flex flex-col p-4 lg:col-span-7">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-          <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1">
+          <div className="pill-segmented inline-flex p-1">
             <button
               type="button"
               data-testid="job-tab-terminal"
@@ -303,7 +344,13 @@ export function JobsStreamPage({
               data-testid="btn-job-reconnect"
               aria-label="Reconnect Job Stream"
               disabled={!selectedJobId}
-              onClick={reconnectActiveStream}
+              onClick={() => {
+                if (selectedJobId && activeJobId !== selectedJobId) {
+                  openJobStream(selectedJobId, { expandDrawer: false });
+                } else {
+                  reconnectActiveStream();
+                }
+              }}
               className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium"
             >
               <RefreshCw className="h-3 w-3" aria-hidden="true" />
@@ -385,7 +432,7 @@ export function JobsStreamPage({
               </button>
             </div>
 
-            <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70">
+            <div className="surface-inset overflow-hidden rounded-2xl">
               {/* macOS-style minimal window chrome */}
               <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-3.5 py-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-[#fb7185]" aria-hidden="true" />
@@ -448,11 +495,28 @@ export function JobsStreamPage({
               <ErrorBanner error={selectedDetailQuery.error} title="Failed to Load Job Detail" />
             ) : detail ? (
               <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge value={detail.status} />
-                  <span className="font-mono-tech text-[var(--text-secondary)]">
-                    progress={Math.round(detail.progress * 100)}% · {detail.progress_message}
-                  </span>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge value={detail.status} />
+                    <span className="font-mono-tech text-[var(--text-secondary)]">
+                      progress={Math.round(detail.progress * 100)}% · {detail.progress_message}
+                    </span>
+                  </div>
+                  <div className="progress-bar-3d h-2 w-full">
+                    <div
+                      className={clsx(
+                        "progress-bar-fill h-full",
+                        detail.status === "failed"
+                          ? "progress-bar-danger"
+                          : detail.status === "succeeded"
+                            ? "progress-bar-valid"
+                            : "progress-bar-active"
+                      )}
+                      style={{
+                        width: `${Math.max(0, Math.min(100, Math.round(detail.progress * 100)))}%`,
+                      }}
+                    />
+                  </div>
                 </div>
                 {detail.error ? (
                   <div
@@ -474,11 +538,7 @@ export function JobsStreamPage({
                     title={t("Generational Comparison Outcome", "代际对比与基线晋升结果")}
                     subtitle={`${detail.kind} · ${detail.track_id ?? "—"}`}
                     rows={generationalRows}
-                    higherIsBetter={
-                      typeof detail.result_payload?.higher_is_better === "boolean"
-                        ? detail.result_payload.higher_is_better
-                        : true
-                    }
+                    higherIsBetter={higherIsBetter}
                     hardCaseFeedback={
                       (detail.result_payload?.hard_case_feedback as
                         | HardCaseFeedbackSummary

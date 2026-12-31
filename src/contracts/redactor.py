@@ -151,7 +151,7 @@ def redact_url(url: str) -> str:
     if parsed.query:
         query_pairs = parse_qsl(parsed.query, keep_blank_values=True)
         clean_pairs = [
-            (k, REDACTED_PLACEHOLDER if k.lower() in _SENSITIVE_KEY_NAMES or k.lower() == "key"
+            (k, REDACTED_PLACEHOLDER if _is_sensitive_key_name(k) or k.lower() == "key"
              else redact_text(v))
             for k, v in query_pairs
         ]
@@ -206,6 +206,18 @@ def _redact_value(value: object) -> object:
         return [_redact_value(item) for item in value]
     if isinstance(value, tuple):
         return [_redact_value(item) for item in value]
+    if isinstance(value, set):
+        items = [_redact_value(item) for item in value]
+        try:
+            return set(items)
+        except TypeError:
+            return items
+    if isinstance(value, frozenset):
+        items = [_redact_value(item) for item in value]
+        try:
+            return frozenset(items)
+        except TypeError:
+            return items
     return value
 
 

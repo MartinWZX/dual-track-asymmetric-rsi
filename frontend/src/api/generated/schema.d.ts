@@ -3644,6 +3644,7 @@ export interface operations {
                 track_id?: components["schemas"]["TrackId"] | null;
                 benchmark_id?: string | null;
                 valid_only?: boolean;
+                ab_arm?: ("none" | "base" | "cand") | null;
                 limit?: number;
                 offset?: number;
             };

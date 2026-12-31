@@ -53,8 +53,9 @@ export function ParetoLedgerPage(): React.JSX.Element {
         ...(trackFilter ? { track_id: trackFilter } : {}),
         ...(benchmarkFilter ? { benchmark_id: benchmarkFilter } : {}),
         valid_only: validOnly,
-        limit: abArmFilter ? 200 : limit,
-        offset: abArmFilter ? 0 : offset,
+        ...(abArmFilter ? { ab_arm: abArmFilter } : {}),
+        limit,
+        offset,
       }),
     enabled: isUnlocked,
   });
@@ -120,21 +121,26 @@ export function ParetoLedgerPage(): React.JSX.Element {
     () => experimentsQuery.data?.items ?? [],
     [experimentsQuery.data?.items]
   );
+  const needsClientArmFallback = useMemo(
+    () => Boolean(abArmFilter) && rawExperiments.some((item) => item.ab_arm !== abArmFilter),
+    [rawExperiments, abArmFilter]
+  );
   const filteredByArm = useMemo(() => {
-    if (!abArmFilter) {
+    if (!abArmFilter || !needsClientArmFallback) {
       return rawExperiments;
     }
     return rawExperiments.filter((item) => item.ab_arm === abArmFilter);
-  }, [rawExperiments, abArmFilter]);
+  }, [rawExperiments, abArmFilter, needsClientArmFallback]);
   const experiments = useMemo(() => {
-    if (!abArmFilter) {
+    if (!needsClientArmFallback) {
       return filteredByArm;
     }
     return filteredByArm.slice(offset, offset + limit);
-  }, [filteredByArm, abArmFilter, offset]);
-  const displayedTotal = abArmFilter
+  }, [filteredByArm, needsClientArmFallback, offset]);
+  const displayedTotal = needsClientArmFallback
     ? filteredByArm.length
     : (experimentsQuery.data?.total ?? 0);
+  const hasActiveFilters = Boolean(trackFilter || benchmarkFilter || abArmFilter || validOnly);
 
   const selectedBenchSpec = benchmarkFilter
     ? configQuery.data?.benchmarks[benchmarkFilter]
@@ -219,7 +225,13 @@ export function ParetoLedgerPage(): React.JSX.Element {
         {
           name: "Frontier",
           type: "scatter",
-          itemStyle: { color: "#10B981" },
+          itemStyle: {
+            color: "#10B981",
+            borderColor: "#ffffff",
+            borderWidth: 1.5,
+            shadowBlur: 10,
+            shadowColor: "rgba(16, 185, 129, 0.45)",
+          },
           symbolSize: (val: number[]) => Math.max(10, Math.min(24, 8 + Math.sqrt((val[2] ?? 0) / 128))),
           data: frontierPts,
           ...(markLine ? { markLine } : {}),
@@ -227,7 +239,11 @@ export function ParetoLedgerPage(): React.JSX.Element {
         {
           name: "Valid",
           type: "scatter",
-          itemStyle: { color: "#38BDF8" },
+          itemStyle: {
+            color: "#38BDF8",
+            shadowBlur: 6,
+            shadowColor: "rgba(56, 189, 248, 0.3)",
+          },
           symbolSize: (val: number[]) => Math.max(8, Math.min(20, 6 + Math.sqrt((val[2] ?? 0) / 128))),
           data: validPts,
         },
@@ -272,7 +288,13 @@ export function ParetoLedgerPage(): React.JSX.Element {
         {
           name: "Daily Spend (USD)",
           type: "bar",
-          itemStyle: { color: "#F59E0B" },
+          barMaxWidth: 28,
+          itemStyle: {
+            color: "#F59E0B",
+            borderRadius: [6, 6, 0, 0],
+            shadowBlur: 8,
+            shadowColor: "rgba(245, 158, 11, 0.28)",
+          },
           data: vals,
         },
       ],
@@ -340,7 +362,13 @@ export function ParetoLedgerPage(): React.JSX.Element {
           name: t("Monotonic Ratchet", "基线棘轮包络"),
           type: "line",
           step: "end",
-          lineStyle: { color: "#10B981", width: 2.2 },
+          lineStyle: {
+            color: "#10B981",
+            width: 2.5,
+            shadowBlur: 8,
+            shadowColor: "rgba(16, 185, 129, 0.35)",
+          },
+          areaStyle: { color: "rgba(16, 185, 129, 0.08)" },
           itemStyle: { color: "#10B981" },
           symbol: "none",
           data: ratchetScores,
@@ -442,6 +470,25 @@ export function ParetoLedgerPage(): React.JSX.Element {
           />
           <span>Valid only</span>
         </label>
+
+        {hasActiveFilters ? (
+          <button
+            type="button"
+            data-testid="btn-reset-pareto-filters"
+            aria-label="Reset Ledger Filters"
+            onClick={() => {
+              setTrackFilter("");
+              setBenchmarkFilter("");
+              setAbArmFilter("");
+              setValidOnly(false);
+              setOffset(0);
+            }}
+            className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-[var(--accent-danger)]"
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+            <span>{t("Reset Filters", "重置筛选")}</span>
+          </button>
+        ) : null}
       </div>
 
       {/* Charts Grid */}
@@ -534,7 +581,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
       {/* Tabs: Experiments / Baselines / Costs / Pareto Markdown */}
       <section className="surface-card p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-          <div className="inline-flex flex-wrap rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-1">
+          <div className="pill-segmented inline-flex flex-wrap p-1">
             {(
               [
                 ["experiments", "Experiments"],
@@ -598,7 +645,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs" data-testid="experiments-table">
+              <table className="table-observatory w-full text-left text-xs" data-testid="experiments-table">
                 <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                   <tr>
                     <th className="py-2 pr-3">ID</th>
@@ -659,7 +706,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="table-observatory w-full text-left text-xs">
                 <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                   <tr>
                     <th className="py-2 pr-3">ID</th>
@@ -703,7 +750,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="table-observatory w-full text-left text-xs">
                 <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                   <tr>
                     <th className="py-2 pr-3">UTC Date</th>
@@ -754,7 +801,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
                   anchor.remove();
                   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                 }}
-                className="inline-flex items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-3)] disabled:opacity-40"
+                className="btn-secondary-soft inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{t("Download Markdown (.md)", "下载 Markdown 报告 (.md)")}</span>
@@ -773,12 +820,17 @@ export function ParetoLedgerPage(): React.JSX.Element {
       {/* Experiment Detail Drawer */}
       {selectedExpId !== null ? (
         <div
-          data-testid="experiment-detail-drawer"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Experiment ${selectedExpId} Detail Drawer`}
-          className="fixed inset-y-3 right-3 z-40 flex w-[calc(100%-24px)] max-w-lg flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] shadow-2xl"
+          className="modal-backdrop-3d fixed inset-0 z-40"
+          onClick={() => setSelectedExpId(null)}
         >
+          <div
+            data-testid="experiment-detail-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Experiment ${selectedExpId} Detail Drawer`}
+            onClick={(e) => e.stopPropagation()}
+            className="drawer-panel-3d surface-card fixed inset-y-3 right-3 z-40 flex w-[calc(100%-24px)] max-w-lg flex-col bg-[var(--bg-surface-solid)] shadow-2xl"
+          >
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
             <h3 className="font-mono-tech text-sm font-semibold text-[var(--text-primary)]">
               Experiment #{selectedExpId} Detail
@@ -889,7 +941,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
                         setCopiedRepro(true);
                         window.setTimeout(() => setCopiedRepro(false), 1800);
                       }}
-                      className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] hover:bg-[var(--bg-surface-3)]"
+                      className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px]"
                     >
                       {copiedRepro ? (
                         <Check className="h-3 w-3 text-[var(--accent-valid)]" aria-hidden="true" />
@@ -908,6 +960,7 @@ export function ParetoLedgerPage(): React.JSX.Element {
                 </div>
               </>
             ) : null}
+          </div>
           </div>
         </div>
       ) : null}

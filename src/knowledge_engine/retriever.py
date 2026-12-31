@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import re
 import sqlite3
+import threading
 from pathlib import Path
 
 from src.contracts.schemas.common import TrackId
@@ -15,6 +16,8 @@ from src.contracts.schemas.evolution_diff import (
 
 _TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 _MAX_FTS_TOKENS = 64
+_INIT_LOCK = threading.Lock()
+_INITIALIZED_DBS: set[tuple[Path, int]] = set()
 
 _SCHEMA_SQL = """
 PRAGMA journal_mode=WAL;
@@ -77,8 +80,26 @@ class KnowledgeRetriever:
     def __init__(self, db_path: Path) -> None:
         self._db_path = Path(db_path)
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        with contextlib.closing(self._connect()) as conn, conn:
-            conn.executescript(_SCHEMA_SQL)
+        resolved = self._db_path.resolve()
+        if resolved.is_file():
+            try:
+                st = resolved.stat()
+                if st.st_size > 0 and (resolved, st.st_ino) in _INITIALIZED_DBS:
+                    return
+            except OSError:
+                st = None
+        with _INIT_LOCK:
+            if resolved.is_file():
+                with contextlib.suppress(OSError):
+                    st_locked = resolved.stat()
+                    if st_locked.st_size > 0 and (resolved, st_locked.st_ino) in _INITIALIZED_DBS:
+                        return
+            with contextlib.closing(self._connect()) as conn, conn:
+                conn.executescript(_SCHEMA_SQL)
+            with contextlib.suppress(OSError):
+                st_after = resolved.stat()
+                if st_after.st_size > 0:
+                    _INITIALIZED_DBS.add((resolved, st_after.st_ino))
 
     def index_batch(self, batch: SanitizedKnowledgeBatch) -> int:
         """Idempotently upsert sanitized triplets into SQLite and FTS5."""

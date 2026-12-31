@@ -86,6 +86,7 @@ export function AuthProvider({
   const [authPromptOpen, setAuthPromptOpen] = useState<boolean>(false);
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
   const [isVerifyingSession, setIsVerifyingSession] = useState<boolean>(false);
+  const [serverAuthEnabled, setServerAuthEnabled] = useState<boolean | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = readSessionValue(THEME_SESSION_KEY);
     return saved === "dark" ? "dark" : "light";
@@ -176,10 +177,24 @@ export function AuthProvider({
     }
   }, [apiClient, requireAuth]);
 
-  // Direct local access: enter workspace immediately and verify read-only manifest on mount
+  // Direct local access: enter workspace immediately, probe auth posture, and verify read-only manifest
   useEffect(() => {
+    let active = true;
+    void apiClient
+      .getHealth()
+      .then((health) => {
+        if (active) {
+          setServerAuthEnabled(health.auth_enabled);
+        }
+      })
+      .catch(() => {
+        // Ignore transient health probe errors; protected routes handle 401 authoritatively
+      });
     void reverifyManifest();
-  }, [reverifyManifest]);
+    return () => {
+      active = false;
+    };
+  }, [apiClient, reverifyManifest]);
 
   const unlockWithToken = useCallback(
     async (candidateToken: string, rememberInSession = true): Promise<SystemConfigSummaryResponse> => {
@@ -222,14 +237,21 @@ export function AuthProvider({
     tokenRef.current = null;
     setToken(null);
     setIsVerifyingSession(false);
-    setIsUnlocked(false);
-    setAuthRequired(true);
-    setAuthPromptOpen(true);
     setAuthErrorMessage(null);
     removeSessionValue(TOKEN_SESSION_KEY);
     removeSessionValue(ACTIVE_JOB_SESSION_KEY);
     queryClient.clear();
-  }, [queryClient]);
+    if (serverAuthEnabled === false) {
+      setIsUnlocked(true);
+      setAuthRequired(false);
+      setAuthPromptOpen(false);
+      void reverifyManifest();
+      return;
+    }
+    setIsUnlocked(false);
+    setAuthRequired(true);
+    setAuthPromptOpen(true);
+  }, [queryClient, reverifyManifest, serverAuthEnabled]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));

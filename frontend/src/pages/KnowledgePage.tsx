@@ -451,7 +451,7 @@ export function KnowledgePage(): React.JSX.Element {
                       : undefined
                 }
                 className={clsx(
-                  "rounded-full border px-2.5 py-0.5 font-mono-tech font-medium transition hover:opacity-90",
+                  "status-badge-3d rounded-full border px-2.5 py-0.5 font-mono-tech font-medium transition hover:-translate-y-0.5 hover:opacity-95",
                   active && "btn-primary-soft border-transparent px-3 py-0.5 text-white"
                 )}
               >
@@ -480,7 +480,7 @@ export function KnowledgePage(): React.JSX.Element {
       ) : (
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2" data-testid="knowledge-triplet-list">
           {triplets.map((tr) => (
-            <article key={tr.triplet_id} className="surface-card space-y-2.5 p-4 text-xs">
+            <article key={tr.triplet_id} className="surface-card card-3d-hover space-y-2.5 p-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <StatusBadge value={tr.track_id} />

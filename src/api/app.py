@@ -162,6 +162,11 @@ def create_app(
         job_manager = ApiJobManager(
             repo_root=resolved_cfg.repo_root,
             job_store=job_store,
+            workspace_root=(
+                resolved_cfg.workspace_root
+                if resolved_cfg.has_explicit_workspace_root
+                else None
+            ),
         )
         return ApiServices(
             config=resolved_cfg,
@@ -183,6 +188,7 @@ def create_app(
         try:
             yield
         finally:
+            app_instance.state.services = None
             await asyncio.to_thread(services.job_manager.shutdown)
 
     app = FastAPI(

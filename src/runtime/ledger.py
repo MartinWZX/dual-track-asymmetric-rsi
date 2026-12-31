@@ -232,14 +232,18 @@ def _is_pareto_dominated(cand: ExperimentRecord, other: ExperimentRecord) -> boo
 
 def _pareto_non_dominated(records: Sequence[ExperimentRecord]) -> list[ExperimentRecord]:
     valid_records = [r for r in records if r.valid]
+    if len(valid_records) <= 1:
+        return list(valid_records)
+    ordered = sorted(
+        valid_records,
+        key=lambda r: (-r.primary_score, -r.effective_fps, r.peak_vram_mb, r.experiment_id),
+    )
     frontier: list[ExperimentRecord] = []
-    for cand in valid_records:
-        if not any(
-            other.experiment_id != cand.experiment_id and _is_pareto_dominated(cand, other)
-            for other in valid_records
-        ):
+    for cand in ordered:
+        if not any(_is_pareto_dominated(cand, existing) for existing in frontier):
             frontier.append(cand)
-    return frontier
+    frontier_ids = {rec.experiment_id for rec in frontier}
+    return [rec for rec in valid_records if rec.experiment_id in frontier_ids]
 
 
 class SqliteLedger:
@@ -544,8 +548,19 @@ class SqliteLedger:
         with self._session() as conn:
             exp_row = conn.execute(
                 """
-                SELECT MAX(primary_score) AS max_score FROM experiments
-                WHERE track_id = ? AND benchmark_id = ? AND valid = 1;
+                SELECT MAX(e.primary_score) AS max_score
+                FROM experiments e
+                LEFT JOIN meta_revisions mr
+                  ON e.meta_revision_id = mr.revision_id
+                 AND e.track_id = mr.track_id
+                 AND e.benchmark_id = mr.benchmark_id
+                WHERE e.track_id = ?
+                  AND e.benchmark_id = ?
+                  AND e.valid = 1
+                  AND (
+                      e.ab_arm = 'none'
+                      OR (e.ab_arm = 'cand' AND mr.decision = 'ACCEPT_MERGE')
+                  );
                 """,
                 (track_id.value, benchmark_id),
             ).fetchone()
@@ -759,6 +774,7 @@ class SqliteLedger:
         track_id: TrackId | None = None,
         benchmark_id: str | None = None,
         valid_only: bool = False,
+        ab_arm: AbArm | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[ExperimentRecord], int]:
@@ -774,6 +790,9 @@ class SqliteLedger:
             params.append(benchmark_id)
         if valid_only:
             clauses.append("valid = 1")
+        if ab_arm is not None:
+            clauses.append("ab_arm = ?")
+            params.append(ab_arm)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
         with self._read_snapshot() as conn:
@@ -1059,11 +1078,36 @@ class SqliteLedger:
         return states
 
 
-def format_pareto_dashboard(ledger: SqliteLedger) -> str:
+def format_pareto_dashboard(
+    ledger: SqliteLedger,
+    *,
+    track_id: TrackId | None = None,
+    benchmark_id: str | None = None,
+) -> str:
     """Format a Markdown/text summary of experiments and Pareto frontiers (M18 SSOT)."""
-    experiments = ledger.list_experiments()
-    if not experiments:
-        return "# Pareto Frontier Dashboard\n\nNo experiments recorded.\n"
+    is_filtered = track_id is not None or benchmark_id is not None
+    if is_filtered:
+        clauses: list[str] = []
+        params: list[str] = []
+        if track_id is not None:
+            clauses.append("track_id = ?")
+            params.append(track_id.value)
+        if benchmark_id is not None:
+            clauses.append("benchmark_id = ?")
+            params.append(benchmark_id)
+        where_sql = f"WHERE {' AND '.join(clauses)}"
+        with ledger._session() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM experiments {where_sql} ORDER BY experiment_id ASC;",
+                tuple(params),
+            ).fetchall()
+        experiments = [_row_to_experiment(r) for r in rows]
+        if not experiments:
+            return "# Pareto Frontier Dashboard\n\nNo matching experiments recorded.\n"
+    else:
+        experiments = ledger.list_experiments()
+        if not experiments:
+            return "# Pareto Frontier Dashboard\n\nNo experiments recorded.\n"
 
     by_group: dict[tuple[TrackId, str], list[ExperimentRecord]] = {}
     for exp in experiments:

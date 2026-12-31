@@ -173,9 +173,29 @@ def _compact_file_for_prompt(
     return "".join(parts)
 
 
+def _validate_marker_span(
+    lines: list[str],
+    start_marker: str,
+    end_marker: str,
+) -> tuple[int, int] | None:
+    start_indices: list[int] = []
+    end_indices: list[int] = []
+    for idx, line in enumerate(lines):
+        stripped = line.rstrip("\r\n")
+        if stripped == start_marker:
+            start_indices.append(idx)
+        elif stripped == end_marker:
+            end_indices.append(idx)
+    if not start_indices and not end_indices:
+        return None
+    if len(start_indices) != 1 or len(end_indices) != 1 or start_indices[0] >= end_indices[0]:
+        raise PatchValidationError("Malformed or duplicate EVOLVE-BLOCK markers in target file")
+    return start_indices[0], end_indices[0]
+
+
 def _splice_hash_evolve_block(original: str, replacement_body: str) -> str:
     lines = original.splitlines(keepends=True)
-    span = _find_marker_span(lines, _PY_START_MARKER, _PY_END_MARKER)
+    span = _validate_marker_span(lines, _PY_START_MARKER, _PY_END_MARKER)
     if span is None:
         return replacement_body
     start_idx, end_idx = span
@@ -242,7 +262,13 @@ def _validate_hypothesis_strict(
             )
 
     target = hypothesis.edit.target_file
-    if target.endswith(".py") and target in file_contents:
+    if target.endswith(".md") and target in file_contents:
+        _validate_marker_span(
+            file_contents[target].splitlines(keepends=True),
+            _MD_START_MARKER,
+            _MD_END_MARKER,
+        )
+    elif target.endswith(".py") and target in file_contents:
         candidate_src = _splice_hash_evolve_block(file_contents[target], body)
         try:
             ast.parse(candidate_src, filename=target)

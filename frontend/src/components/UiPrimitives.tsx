@@ -25,7 +25,7 @@ export function ErrorBanner({
     <div
       data-testid={testId}
       role="alert"
-      className="rounded-2xl border p-3.5 text-sm shadow-xs"
+      className="status-badge-3d rounded-2xl border p-3.5 text-sm shadow-sm"
       style={{
         backgroundColor: "var(--pastel-rose-bg)",
         borderColor: "var(--pastel-rose-border)",
@@ -108,7 +108,7 @@ export function EmptyState({
   return (
     <div
       data-testid="empty-state"
-      className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/65 px-6 py-10 text-center"
+      className="surface-inset flex flex-col items-center justify-center gap-2.5 border-dashed px-6 py-10 text-center"
     >
       <div
         className="icon-orb h-14 w-14 text-[var(--accent-track-a)]"
@@ -176,7 +176,7 @@ export function StatusBadge({
       data-testid={testId}
       style={styleMap[resolved]}
       className={clsx(
-        "inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono-tech text-[11px] font-medium whitespace-nowrap",
+        "status-badge-3d inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono-tech text-[11px] font-medium whitespace-nowrap",
         className
       )}
     >

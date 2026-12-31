@@ -182,11 +182,11 @@ export function AppShell({
                 aria-current={isActive ? "page" : undefined}
                 onClick={() => onNavigate(item.id)}
                 className={clsx(
-                  "flex w-full items-center rounded-xl px-2.5 py-2.5 text-[13px] font-medium transition",
+                  "flex w-full items-center rounded-xl px-2.5 py-2.5 text-[13px] font-medium transition-all duration-150",
                   collapsed ? "justify-center" : "justify-between",
                   isActive
-                    ? "bg-gradient-to-r from-[#eff6ff] to-[#e0efff] text-[#1d4ed8] shadow-xs ring-1 ring-[#93c5fd]/50 dark:from-[#2563eb]/25 dark:to-[#3b82f6]/15 dark:text-[#93c5fd]"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+                    ? "bg-gradient-to-r from-[#eff6ff] to-[#dbeafe] text-[#1d4ed8] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_4px_12px_-2px_rgba(37,99,235,0.2)] ring-1 ring-[#93c5fd]/65 dark:from-[#2563eb]/30 dark:to-[#3b82f6]/18 dark:text-[#93c5fd] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_6px_16px_-4px_rgba(59,130,246,0.35)]"
+                    : "text-[var(--text-secondary)] hover:translate-x-0.5 hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
                 )}
               >
                 <span className="flex items-center gap-2.5 overflow-hidden">
@@ -201,7 +201,7 @@ export function AppShell({
                 {item.id === "jobs" && activeJobs.length > 0 && !collapsed ? (
                   <span
                     data-testid="nav-jobs-badge"
-                    className="rounded-full bg-[var(--accent-cooldown)] px-2 py-0.5 font-mono-tech text-[10px] font-bold text-white"
+                    className="status-badge-3d rounded-full bg-gradient-to-b from-[#8b5cf6] to-[#6d28d9] px-2 py-0.5 font-mono-tech text-[10px] font-bold text-white"
                   >
                     {activeJobs.length}
                   </span>
@@ -213,8 +213,8 @@ export function AppShell({
 
         {!collapsed ? (
           <div className="border-t border-[var(--border-subtle)] p-2.5">
-            <div className="flex items-center justify-center gap-2 rounded-xl bg-[var(--bg-surface-2)] px-3 py-1.5 font-mono-tech text-[11px] text-[var(--text-secondary)]">
-              <span className="h-2 w-2 rounded-full bg-[#10b981]" aria-hidden="true" />
+            <div className="surface-inset flex items-center justify-center gap-2 px-3 py-1.5 font-mono-tech text-[11px] text-[var(--text-secondary)]">
+              <span className="status-dot-live h-2 w-2 rounded-full bg-[#10b981]" aria-hidden="true" />
               <span>v0.1.0 · Active</span>
             </div>
           </div>
@@ -329,11 +329,11 @@ export function AppShell({
                 </span>
                 <span className="text-[var(--text-muted)]"> / ${dailyCap.toFixed(2)}</span>
               </div>
-              <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[var(--border-subtle)]">
+              <div className="progress-bar-3d h-1.5 w-14">
                 <div
                   className={clsx(
-                    "h-full rounded-full transition-all",
-                    costRatio > 0.85 ? "bg-[var(--accent-danger)]" : "bg-[#10b981]"
+                    "progress-bar-fill h-full",
+                    costRatio > 0.85 ? "progress-bar-danger" : "progress-bar-valid"
                   )}
                   style={{ width: `${Math.round(costRatio * 100)}%` }}
                 />
@@ -397,7 +397,11 @@ export function AppShell({
         </header>
 
         {/* Main Scrollable Content */}
-        <main className="min-h-0 flex-1 overflow-y-auto px-0.5 pb-1">{children}</main>
+        <main className="min-h-0 flex-1 overflow-y-auto px-0.5 pb-1">
+          <div key={activeRoute} className="view-enter">
+            {children}
+          </div>
+        </main>
 
         {/* Bottom Floating Frosted SSE Drawer (exact 36px / 280px) */}
         <SseDrawer

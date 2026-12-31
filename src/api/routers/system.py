@@ -7,6 +7,8 @@ import importlib
 import importlib.util
 import shutil
 import subprocess
+import threading
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Request
@@ -32,10 +34,28 @@ from src.runtime.sandbox_runner import verify_eval_manifest
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
 
+_GPU_PROBE_LOCK = threading.Lock()
+_GPU_PROBE_CACHE: tuple[tuple[str | None, bool], float, bool] | None = None
+_GPU_PROBE_TTL_SEC: float = 10.0
+
 
 def _probe_gpu_available() -> bool:
-    """Return True only when an actual GPU driver/device responds cleanly."""
-    if importlib.util.find_spec("pynvml") is not None:
+    """Return True only when an actual GPU driver/device responds cleanly (TTL-cached)."""
+    global _GPU_PROBE_CACHE
+    has_pynvml = importlib.util.find_spec("pynvml") is not None
+    nvidia_smi = shutil.which("nvidia-smi")
+    probe_key = (nvidia_smi, has_pynvml)
+    now = time.monotonic()
+    with _GPU_PROBE_LOCK:
+        if (
+            _GPU_PROBE_CACHE is not None
+            and _GPU_PROBE_CACHE[0] == probe_key
+            and (now - _GPU_PROBE_CACHE[1]) < _GPU_PROBE_TTL_SEC
+        ):
+            return _GPU_PROBE_CACHE[2]
+
+    detected = False
+    if has_pynvml:
         with contextlib.suppress(Exception):
             nvml = importlib.import_module("pynvml")
             init_fn = getattr(nvml, "nvmlInit", None)
@@ -46,14 +66,13 @@ def _probe_gpu_available() -> bool:
                     if callable(count_fn):
                         raw = count_fn()
                         if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
-                            return True
+                            detected = True
                 finally:
                     shutdown_fn = getattr(nvml, "nvmlShutdown", None)
                     if callable(shutdown_fn):
                         with contextlib.suppress(Exception):
                             shutdown_fn()
-    nvidia_smi = shutil.which("nvidia-smi")
-    if nvidia_smi is not None:
+    if not detected and nvidia_smi is not None:
         try:
             proc = subprocess.run(
                 [nvidia_smi, "-L"],
@@ -62,10 +81,13 @@ def _probe_gpu_available() -> bool:
                 timeout=3.0,
                 check=False,
             )
-            return proc.returncode == 0 and bool(proc.stdout.strip())
+            detected = proc.returncode == 0 and bool(proc.stdout.strip())
         except (OSError, subprocess.TimeoutExpired):
-            return False
-    return False
+            detected = False
+
+    with _GPU_PROBE_LOCK:
+        _GPU_PROBE_CACHE = (probe_key, time.monotonic(), detected)
+    return detected
 
 
 @router.get("/health", response_model=ApiResponse[HealthResponse])

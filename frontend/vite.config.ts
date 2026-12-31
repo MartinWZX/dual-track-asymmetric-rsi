@@ -1,4 +1,3 @@
-/// <reference types="vitest/config" />
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -25,8 +24,11 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id: string): string | undefined {
-          if (id.includes("node_modules/echarts") || id.includes("node_modules/zrender")) {
-            return "vendor-charts";
+          if (id.includes("node_modules/zrender")) {
+            return "vendor-zrender";
+          }
+          if (id.includes("node_modules/echarts")) {
+            return "vendor-echarts";
           }
           if (
             id.includes("node_modules/react") ||

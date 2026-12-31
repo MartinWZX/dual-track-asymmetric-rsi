@@ -22,7 +22,7 @@ from src.contracts.schemas.api import (
     PaginatedResponse,
     ParetoDashboardResponse,
 )
-from src.contracts.schemas.common import TrackId
+from src.contracts.schemas.common import AbArm, TrackId
 from src.contracts.schemas.eval_report import ExperimentRecord
 from src.runtime.ledger import format_pareto_dashboard
 
@@ -66,6 +66,7 @@ def list_experiments(
     track_id: Annotated[TrackId | None, Query()] = None,
     benchmark_id: Annotated[str | None, Query()] = None,
     valid_only: Annotated[bool, Query()] = False,
+    ab_arm: Annotated[AbArm | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ApiResponse[PaginatedResponse[ExperimentRecord]]:
@@ -76,6 +77,7 @@ def list_experiments(
         track_id=track_id,
         benchmark_id=benchmark_id,
         valid_only=valid_only,
+        ab_arm=ab_arm,
         limit=limit,
         offset=offset,
     )
@@ -177,9 +179,8 @@ def get_pareto_dashboard(
     sys_cfg, _, _, _ = services.load_effective_configs()
     ledger = services.get_ledger(sys_cfg)
     groups = ledger.get_pareto_frontier(track_id=track_id, benchmark_id=benchmark_id)
-    raw_md = format_pareto_dashboard(ledger)
-    filtered_md = _filter_dashboard_sections(
-        raw_md,
+    filtered_md = format_pareto_dashboard(
+        ledger,
         track_id=track_id,
         benchmark_id=benchmark_id,
     )

@@ -72,13 +72,14 @@ export function MetaHarnessPage(): React.JSX.Element {
     enabled: isUnlocked,
   });
 
-  useEffect(() => {
+  const handleSelectTrack = (tid: TrackId): void => {
+    setSelectedTrack(tid);
     setSelectedRef("active");
     setCustomRefInput("");
     setSelectedRevisionId(null);
     setLastEvaluation(null);
     setActionError(null);
-  }, [selectedTrack]);
+  };
 
   useEffect(() => {
     const fileNames = Object.keys(harnessQuery.data?.files ?? {}).sort();
@@ -289,13 +290,13 @@ export function MetaHarnessPage(): React.JSX.Element {
               type="button"
               data-testid={`meta-track-${tid}`}
               aria-label={`Select Meta Track ${tid}`}
-              onClick={() => setSelectedTrack(tid)}
+              onClick={() => handleSelectTrack(tid)}
               className={clsx(
                 "rounded-xl px-3.5 py-1.5 font-mono-tech text-xs font-semibold transition",
                 selectedTrack === tid
                   ? tid === "track_a"
                     ? "btn-primary-soft text-white"
-                    : "bg-[#f59e0b] text-white shadow-xs"
+                    : "btn-amber-soft text-white"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               )}
             >
@@ -344,9 +345,6 @@ export function MetaHarnessPage(): React.JSX.Element {
 
       {revisionsQuery.error ? (
         <ErrorBanner error={revisionsQuery.error} title="Failed to Load Meta Revisions" />
-      ) : null}
-      {harnessQuery.error ? (
-        <ErrorBanner error={harnessQuery.error} title="Failed to Load Harness Files" />
       ) : null}
 
       {outerFrozen ? (
@@ -404,7 +402,7 @@ export function MetaHarnessPage(): React.JSX.Element {
                 <StatusBadge
                   key={agent}
                   value={label}
-                  variant={ready ? "valid" : "danger"}
+                  variant={ready ? "valid" : "neutral"}
                 />
               );
             })}
@@ -474,10 +472,10 @@ export function MetaHarnessPage(): React.JSX.Element {
             <span className="font-mono-tech text-[var(--text-secondary)]">
               Cooldown Remaining: {fsm.cooldown_remaining} / {maxCooldown}
             </span>
-            <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--bg-surface-3)]">
+            <div className="progress-bar-3d h-2 flex-1">
               <div
                 data-testid="meta-cooldown-bar"
-                className="h-full bg-[var(--accent-cooldown)] transition-all"
+                className="progress-bar-fill h-full bg-gradient-to-r from-[#8b5cf6] to-[#a78bfa]"
                 style={{ width: `${Math.round(cooldownProgress * 100)}%` }}
               />
             </div>
@@ -507,7 +505,7 @@ export function MetaHarnessPage(): React.JSX.Element {
             />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs" data-testid="meta-revisions-table">
+              <table className="table-observatory w-full text-left text-xs" data-testid="meta-revisions-table">
                 <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                   <tr>
                     <th className="py-1.5 pr-2">Rev</th>
@@ -652,9 +650,9 @@ export function MetaHarnessPage(): React.JSX.Element {
           role="dialog"
           aria-modal="true"
           aria-label="Propose Harness Revision Modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          className="modal-backdrop-3d fixed inset-0 z-50 flex items-center justify-center p-4"
         >
-          <div className="surface-card w-full max-w-2xl space-y-4 p-5 shadow-2xl">
+          <div className="modal-panel-3d surface-card w-full max-w-2xl space-y-4 p-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 Propose Outer Harness Revision ({selectedTrack})
@@ -666,7 +664,7 @@ export function MetaHarnessPage(): React.JSX.Element {
                   setProposeError(null);
                   setProposeModalOpen(false);
                 }}
-                className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
+                className="rounded-xl p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-3)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -684,7 +682,7 @@ export function MetaHarnessPage(): React.JSX.Element {
                   aria-label="Propose Benchmark"
                   value={proposeBenchmark}
                   onChange={(e) => setProposeBenchmark(e.target.value)}
-                  className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  className="ui-input w-full px-3 py-1.5 font-mono-tech"
                 >
                   {(trackDetailQuery.data?.benchmarks ?? []).map((b) => (
                     <option key={b.benchmark_id} value={b.benchmark_id}>
@@ -704,7 +702,7 @@ export function MetaHarnessPage(): React.JSX.Element {
                     setProposeTargetFile(nextFile);
                     setProposeContent(harnessFiles[nextFile] ?? "");
                   }}
-                  className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 font-mono-tech"
+                  className="ui-input w-full px-3 py-1.5 font-mono-tech"
                 >
                   {fileNames.map((f) => (
                     <option key={f} value={f}>
@@ -724,7 +722,7 @@ export function MetaHarnessPage(): React.JSX.Element {
                 value={proposeRationale}
                 onChange={(e) => setProposeRationale(e.target.value)}
                 placeholder="Explain expected outer harness improvement..."
-                className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs"
+                className="ui-input w-full px-3 py-1.5 text-xs"
               />
             </div>
 
@@ -736,7 +734,7 @@ export function MetaHarnessPage(): React.JSX.Element {
                 rows={10}
                 value={proposeContent}
                 onChange={(e) => setProposeContent(e.target.value)}
-                className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] p-2.5 font-mono-tech text-xs"
+                className="ui-input w-full p-2.5 font-mono-tech text-xs"
               />
             </div>
 
@@ -747,7 +745,7 @@ export function MetaHarnessPage(): React.JSX.Element {
                   setProposeError(null);
                   setProposeModalOpen(false);
                 }}
-                className="rounded border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+                className="btn-secondary-soft px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)]"
               >
                 Cancel
               </button>
@@ -763,7 +761,7 @@ export function MetaHarnessPage(): React.JSX.Element {
                   proposeMutation.isPending
                 }
                 onClick={() => proposeMutation.mutate()}
-                className="rounded bg-[#38BDF8] px-3 py-1.5 text-xs font-semibold text-[#090B10] disabled:opacity-40"
+                className="btn-primary-soft px-4 py-1.5 text-xs font-semibold"
               >
                 {proposeMutation.isPending ? "Submitting..." : "Submit Proposal"}
               </button>

@@ -190,14 +190,21 @@ export function SseProvider({
     setLastSeqByJob({});
   }, []);
 
-  // Clear local stream state when session locks
+  // Clear local stream state and cached SSE entries when session locks
   useEffect(() => {
     if (!isUnlocked) {
       if (abortRef.current) {
         abortRef.current.abort();
         abortRef.current = null;
       }
+      setActiveJobId(null);
+      writeActiveJobToSession(null);
+      clearSseSessionKeys();
+      setDrawerOpen(false);
       setConnectionStatus("idle");
+      setStreamError(null);
+      setEntriesByJob({});
+      setLastSeqByJob({});
     }
   }, [isUnlocked]);
 

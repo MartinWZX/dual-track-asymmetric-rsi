@@ -9,7 +9,9 @@ import {
   RefreshCw,
   Square,
   Terminal,
+  X,
 } from "lucide-react";
+import { RsiApiClientError } from "../api/client";
 import { useAuth } from "../state/auth";
 import { useLocale } from "../state/i18n";
 import { useSse } from "../state/sseStore";
@@ -32,6 +34,7 @@ export function SseDrawer({
     entriesByJob,
     lastSeqByJob,
     reconnectActiveStream,
+    clearAllStreams,
   } = useSse();
   const [copiedJobRef, setCopiedJobRef] = useState(false);
 
@@ -89,7 +92,11 @@ export function SseDrawer({
             {t("SSE Stream", "SSE 实时流")}
           </span>
           <span
-            className="h-2 w-2 shrink-0 rounded-full"
+            className={
+              connectionStatus === "streaming"
+                ? "status-dot-live h-2 w-2 shrink-0 rounded-full"
+                : "h-2 w-2 shrink-0 rounded-full"
+            }
             style={{
               backgroundColor:
                 connectionStatus === "streaming"
@@ -154,6 +161,16 @@ export function SseDrawer({
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
                 <span>{t("Jobs View", "任务视图")}</span>
               </button>
+              <button
+                type="button"
+                data-testid="sse-drawer-clear"
+                aria-label="Clear Active Job Stream"
+                onClick={clearAllStreams}
+                className="btn-secondary-soft inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-[var(--text-secondary)]"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+                <span>{t("Clear", "清除")}</span>
+              </button>
             </>
           ) : null}
 
@@ -178,6 +195,31 @@ export function SseDrawer({
           data-testid="sse-drawer-events"
           className="h-[calc(280px-36px)] overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/85 p-3 font-mono-tech text-xs"
         >
+          {jobQuery.error instanceof RsiApiClientError && jobQuery.error.status === 404 ? (
+            <div
+              data-testid="sse-drawer-job-not-found"
+              className="mb-2 flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[var(--accent-track-b)]"
+              style={{
+                backgroundColor: "var(--pastel-amber-bg)",
+                borderColor: "var(--pastel-amber-border)",
+              }}
+            >
+              <span>
+                {t(
+                  `Job ${activeJobId} no longer exists on the server (workspace may have been reset).`,
+                  `服务端已不存在任务 ${activeJobId}（可能已重置工作区）。`
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={clearAllStreams}
+                className="btn-secondary-soft rounded-full px-2 py-0.5 text-[10px]"
+              >
+                {t("Dismiss", "关闭")}
+              </button>
+            </div>
+          ) : null}
+
           {streamError ? (
             <div
               className="mb-2 rounded-xl border px-3 py-1.5 text-[var(--accent-danger)]"

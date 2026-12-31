@@ -209,7 +209,7 @@ export function GenerationalComparisonPanel({
           name: t("Baseline Ratchet", "基线棘轮"),
           type: "line",
           step: "end",
-          lineStyle: { color: "#94A3B8", type: "dashed", width: 1.5 },
+          lineStyle: { color: "#94A3B8", type: "dashed", width: 1.75 },
           itemStyle: { color: "#94A3B8" },
           data: baselineSeries,
         },
@@ -217,9 +217,17 @@ export function GenerationalComparisonPanel({
           name: t("Candidate Score", "候选得分"),
           type: "line",
           smooth: false,
-          lineStyle: { color: "#38BDF8", width: 2 },
-          itemStyle: { color: "#10B981" },
-          symbolSize: 7,
+          lineStyle: {
+            color: "#38BDF8",
+            width: 2.5,
+            shadowBlur: 8,
+            shadowColor: "rgba(56, 189, 248, 0.35)",
+          },
+          areaStyle: {
+            color: "rgba(56, 189, 248, 0.08)",
+          },
+          itemStyle: { color: "#10B981", borderColor: "#ffffff", borderWidth: 1.5 },
+          symbolSize: 8,
           data: candidateSeries,
         },
       ],
@@ -253,14 +261,14 @@ export function GenerationalComparisonPanel({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 font-mono-tech text-xs sm:grid-cols-4">
-        <div className="surface-inset p-2.5">
+      <div className="grid grid-cols-2 gap-2.5 font-mono-tech text-xs sm:grid-cols-4">
+        <div className="surface-inset card-3d-hover p-2.5">
           <div className="text-[10px] text-[var(--text-muted)]">
             {t("Generations", "迭代代数")}
           </div>
           <div className="text-base font-bold text-[var(--text-primary)]">{summary.total}</div>
         </div>
-        <div className="surface-inset p-2.5">
+        <div className="surface-inset card-3d-hover p-2.5">
           <div className="text-[10px] text-[var(--text-muted)]">
             {t("Promoted", "已晋升基线")}
           </div>
@@ -268,7 +276,7 @@ export function GenerationalComparisonPanel({
             {summary.promotedCount}
           </div>
         </div>
-        <div className="surface-inset p-2.5">
+        <div className="surface-inset card-3d-hover p-2.5">
           <div className="text-[10px] text-[var(--text-muted)]">
             {t("Rolled Back", "已回退")}
           </div>
@@ -276,7 +284,7 @@ export function GenerationalComparisonPanel({
             {summary.rolledBackCount}
           </div>
         </div>
-        <div className="surface-inset p-2.5">
+        <div className="surface-inset card-3d-hover p-2.5">
           <div className="text-[10px] text-[var(--text-muted)]">
             {t("Best Baseline", "最优基线得分")}
           </div>
@@ -306,7 +314,7 @@ export function GenerationalComparisonPanel({
       <div className="overflow-x-auto">
         <table
           data-testid="generational-comparison-table"
-          className="w-full text-left text-xs"
+          className="table-observatory w-full text-left text-xs"
         >
           <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
             <tr>

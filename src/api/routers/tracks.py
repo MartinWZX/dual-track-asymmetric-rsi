@@ -34,6 +34,7 @@ from src.contracts.schemas.api import (
 )
 from src.contracts.schemas.common import TrackId
 from src.contracts.schemas.config import BenchmarkSpec, ExtrapolationBenchConfig, SystemConfig
+from src.orchestrator.island_ratchet import get_track_repo_lock
 from src.orchestrator.patch_engine import (
     MD_END_MARKER,
     MD_START_MARKER,
@@ -169,33 +170,34 @@ def _read_frontier_axis_file(
 ) -> tuple[str, str] | None:
     ws_root = services.get_workspace_root(sys_cfg)
     track_repo = ws_root / track_id.value / "track_repo"
-    if not (track_repo / ".git").exists():
-        return None
-    ref_proc = subprocess.run(
-        ["git", "rev-parse", "--verify", f"refs/heads/frontier-{benchmark_id}"],
-        cwd=track_repo,
-        capture_output=True,
-        text=True,
-        timeout=30.0,
-        check=False,
-    )
-    if ref_proc.returncode != 0:
-        return None
-    commit_sha = ref_proc.stdout.strip()
-    if not commit_sha:
-        return None
-    show_proc = subprocess.run(
-        ["git", "show", f"{commit_sha}:{file_path}"],
-        cwd=track_repo,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30.0,
-        check=False,
-    )
-    if show_proc.returncode != 0:
-        return None
-    return commit_sha[:12], show_proc.stdout
+    with get_track_repo_lock(track_repo):
+        if not (track_repo / ".git").exists():
+            return None
+        ref_proc = subprocess.run(
+            ["git", "rev-parse", "--verify", f"refs/heads/frontier-{benchmark_id}"],
+            cwd=track_repo,
+            capture_output=True,
+            text=True,
+            timeout=30.0,
+            check=False,
+        )
+        if ref_proc.returncode != 0:
+            return None
+        commit_sha = ref_proc.stdout.strip()
+        if not commit_sha:
+            return None
+        show_proc = subprocess.run(
+            ["git", "show", f"{commit_sha}:{file_path}"],
+            cwd=track_repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30.0,
+            check=False,
+        )
+        if show_proc.returncode != 0:
+            return None
+        return commit_sha[:12], show_proc.stdout
 
 
 @router.get("/{track_id}/axis-file", response_model=ApiResponse[TrackAxisFileResponse])
@@ -366,17 +368,31 @@ def export_track_model(
     track_repo = ws_root / tid.value / "track_repo"
 
     commit_hash = "bootstrap"
-    if (track_repo / ".git").exists():
-        ref_proc = subprocess.run(
-            ["git", "rev-parse", "--verify", f"refs/heads/frontier-{body.benchmark_id}"],
-            cwd=track_repo,
-            capture_output=True,
-            text=True,
-            timeout=30.0,
-            check=False,
-        )
-        if ref_proc.returncode == 0 and ref_proc.stdout.strip():
-            commit_hash = ref_proc.stdout.strip()
+    file_contents_map: dict[str, bytes] = {}
+    with get_track_repo_lock(track_repo):
+        if (track_repo / ".git").exists():
+            ref_proc = subprocess.run(
+                ["git", "rev-parse", "--verify", f"refs/heads/frontier-{body.benchmark_id}"],
+                cwd=track_repo,
+                capture_output=True,
+                text=True,
+                timeout=30.0,
+                check=False,
+            )
+            if ref_proc.returncode == 0 and ref_proc.stdout.strip():
+                commit_hash = ref_proc.stdout.strip()
+        if commit_hash != "bootstrap" and (track_repo / ".git").exists():
+            for axis in schedule.axes:
+                for rel_file in axis.mutable_files:
+                    show_proc = subprocess.run(
+                        ["git", "show", f"{commit_hash}:{rel_file}"],
+                        cwd=track_repo,
+                        capture_output=True,
+                        timeout=30.0,
+                        check=False,
+                    )
+                    if show_proc.returncode == 0:
+                        file_contents_map[rel_file] = show_proc.stdout
 
     exports_root = (ws_root / "exports").resolve()
     bench_exports_root = (exports_root / tid.value / body.benchmark_id).resolve()
@@ -396,17 +412,7 @@ def export_track_model(
     file_hashes: dict[str, str] = {}
     for axis in schedule.axes:
         for rel_file in axis.mutable_files:
-            content_bytes: bytes | None = None
-            if commit_hash != "bootstrap" and (track_repo / ".git").exists():
-                show_proc = subprocess.run(
-                    ["git", "show", f"{commit_hash}:{rel_file}"],
-                    cwd=track_repo,
-                    capture_output=True,
-                    timeout=30.0,
-                    check=False,
-                )
-                if show_proc.returncode == 0:
-                    content_bytes = show_proc.stdout
+            content_bytes: bytes | None = file_contents_map.get(rel_file)
             if content_bytes is None:
                 fallback = resolve_safe_subpath(
                     services.config.repo_root, rel_file, must_exist=True
